@@ -1,0 +1,62 @@
+{
+  "text_sha256": "d0fbc9f6b1b866f92123daf6342c6a76db4a3b1c53069a7a5ae6dc91e5742900",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-08T16:47:30.892151+00:00",
+  "audio_sha256": "67814db57eb840e8bcdad02dafcb9333637dbec99b7b2b33142990e2255cdf6c",
+  "duration_seconds": 4.464,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "灵感",
+      "offset": 976250,
+      "duration": 4285830
+    },
+    {
+      "text": "来自于",
+      "offset": 5500000,
+      "duration": 5237910
+    },
+    {
+      "text": "DSH",
+      "offset": 10976250,
+      "duration": 6666660
+    },
+    {
+      "text": "的",
+      "offset": 17642910,
+      "duration": 952500
+    },
+    {
+      "text": "余额",
+      "offset": 18833330,
+      "duration": 2500000
+    },
+    {
+      "text": "挂件",
+      "offset": 21452500,
+      "duration": 5000000
+    },
+    {
+      "text": "感谢",
+      "offset": 28595410,
+      "duration": 3928750
+    },
+    {
+      "text": "原",
+      "offset": 32642910,
+      "duration": 2023750
+    },
+    {
+      "text": "作者",
+      "offset": 34666660,
+      "duration": 4523750
+    }
+  ]
+}

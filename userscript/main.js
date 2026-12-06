@@ -4,6 +4,7 @@ import "../extension/content-controller.js";
 import "../extension/popup-view.js";
 import "../extension/player-assets.js";
 import "../extension/player-panel.js";
+import "../extension/skip-notice.js";
 import "../extension/pet-state.js";
 import "../extension/pet-assets.js";
 import "../extension/pet.js";
@@ -12,6 +13,7 @@ import { UserscriptRuntime, SETTINGS_KEY } from "./runtime.js";
 import { createPanel } from "./panel.js";
 import { userscriptAsr } from "./asr.js";
 import { createGMFetch } from "./network.js";
+import { gatewayConfig } from "../extension/lib/gateway.js";
 
 async function start() {
   const [major, minor] = String(GM.info.version).split(".").map(Number);
@@ -21,8 +23,9 @@ async function start() {
     "请使用 Tampermonkey 5.4+ 运行本脚本。",
   );
   let controller;
+  let notice;
   let pet;
-  const fetcher = createGMFetch(GM);
+  const fetcher = createGMFetch(GM, async () => gatewayConfig(await GM.getValue(SETTINGS_KEY, {})));
   const asr = userscriptAsr(GM, fetcher);
   const runtime = new UserscriptRuntime({
     gm: GM,
@@ -74,6 +77,12 @@ async function start() {
       subscribe: (listener) => runtime.subscribe(listener),
     });
     panel.sync();
+    notice = globalThis.BiliSkipNotice?.({
+      observe: controller.observe,
+      control: (data) => controller.control(data),
+      openOptions: () => panel.open(true),
+      id: "biliskip-userscript-notice",
+    });
     pet = globalThis.BiliSkipPet({
       observe: controller.observe,
       openPanel: () => panel.open(),
@@ -82,6 +91,7 @@ async function start() {
   }
   const conflictTimer = setInterval(() => {
     if (controller && hasExtension()) {
+      notice?.destroy();
       pet?.destroy();
       panel.destroy();
       controller.destroy();
@@ -109,6 +119,7 @@ async function start() {
   window.addEventListener(
     "pagehide",
     () => {
+      notice?.destroy();
       pet?.destroy();
       panel.destroy();
       asr.close();

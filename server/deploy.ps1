@@ -1,6 +1,7 @@
 param(
     [string]$SshTarget = 'root@175.178.13.169',
-    [string]$ExtensionArchive = ''
+    [string]$ExtensionArchive = '',
+    [string]$JumpHost = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,6 +9,10 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $tempRoot = Join-Path $projectRoot '.tmp'
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=yes')
 if ($SshTarget -notmatch '^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$') { throw 'Invalid SSH target.' }
+if ($JumpHost) {
+    if ($JumpHost -notmatch '^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+(:[0-9]{1,5})?$') { throw 'Invalid jump host.' }
+    $sshOptions += @('-J', $JumpHost)
+}
 
 Push-Location $projectRoot
 try {

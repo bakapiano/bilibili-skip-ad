@@ -137,10 +137,16 @@ test("homepage navigation tracks section offsets, batches updates and restores a
 });
 
 test("navigation deployment stays within static assets and the existing same-origin CSP", async () => {
-  for (const name of ["site.sh", "install.sh"]) {
-    const script = await readFile(new URL(`../server/deploy/${name}`, import.meta.url), "utf8");
-    assert.ok(script.includes("site/assets/navigation.js"));
-  }
+  const installScript = await readFile(
+    new URL("../server/deploy/install.sh", import.meta.url),
+    "utf8",
+  );
+  const siteScript = await readFile(new URL("../server/deploy/site.sh", import.meta.url), "utf8");
+  assert.ok(installScript.includes("site/assets/navigation.js"));
+  const siteAssetRule = siteScript.match(/\[\[\s*\$file\s*=~\s*(\^site\/assets\/[^\s]+)\s*&&/);
+  assert.ok(siteAssetRule, "site.sh must declare an explicit site/assets allowlist pattern");
+  assert.match("site/assets/navigation.js", new RegExp(siteAssetRule[1]));
+  assert.ok(siteScript.includes("$file != *..*"));
   assert.doesNotMatch(source, /\bfetch\(|xmlHttpRequest|localStorage|sendBeacon/);
   const nginx = await readFile(new URL("../server/deploy/nginx.conf", import.meta.url), "utf8");
   assert.match(nginx, /location \/assets\//);

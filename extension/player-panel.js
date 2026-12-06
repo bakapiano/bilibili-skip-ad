@@ -48,9 +48,8 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
     // Static repository templates only. Model, subtitle and video data use textContent in views.
     root.innerHTML = `<style>${assets.css.replace(":root", ":host")}\n${extraCss}</style>
       <section class="biliskip-drawer" role="dialog" aria-label="BiliSkip 视频面板" style="pointer-events:auto">
-        <div class="drawer-toolbar"><span>视频助手</span><button id="close-panel" type="button" aria-label="关闭面板">×</button></div>
+        <button id="close-panel" type="button" aria-label="关闭面板"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
         <div class="drawer-scroll">${assets.html}${extraHtml}</div>
-        <nav class="project-links" aria-label="项目链接"><a href="https://biliskipad.bakapiano.com/" target="_blank" rel="noopener noreferrer"><span class="project-link-icon" aria-hidden="true">${assets.homeIcon}</span>项目主页</a><a href="https://github.com/bakapiano/bilibili-skip-ad" target="_blank" rel="noopener noreferrer"><span class="project-link-icon" aria-hidden="true">${assets.githubIcon}</span>GitHub</a></nav>
       </section>`;
     parent().append(host);
     button?.setAttribute("aria-expanded", "true");

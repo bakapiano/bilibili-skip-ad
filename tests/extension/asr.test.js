@@ -8,7 +8,17 @@ import { ASR_MODEL, exemptVideo } from "../../extension/lib/asr-config.js";
 import { audioUrl, audioTrack } from "../../extension/lib/audio.js";
 import { LocalDB } from "../../extension/lib/db.js";
 import { IDBFactory } from "fake-indexeddb";
-import { body, video, ref, defaults, database, labels, context, json } from "./fixtures.js";
+import {
+  body,
+  video,
+  ref,
+  defaults,
+  database,
+  labels,
+  sharedMatch,
+  context,
+  json,
+} from "./fixtures.js";
 
 function fixture(settings = {}) {
   const state = { ...defaults, asrEnabled: true, asrConcurrency: 2, ...settings };
@@ -141,14 +151,15 @@ test("explicit keyless cache lookup transcribes locally and applies shared label
   const f = fixture({ apiKey: "", consent: false, sharedRead: true });
   f.service.shared.lookup = async (ctx) => {
     f.count.shared++;
-    return labels(ctx);
+    return ctx.transcript_sha256 ? sharedMatch(ctx) : null;
   };
   const offered = await f.service.prepare(ref);
   assert.equal(offered.asrRequired, true);
-  assert.match(offered.notice, /手动转写后查询共享缓存/);
+  assert.match(offered.notice, /本地转写后查询共享缓存/);
   assert.equal(f.count.asr, 0);
   const result = await f.service.prepare(ref, { preferShared: true, transcribeForCache: true });
   assert.equal(result.record.source, "shared");
+  assert.equal(result.record.decisionMode, "confirmed");
   assert.equal(f.count.asr, 1);
   assert.equal(f.count.model, 0);
   assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
@@ -167,7 +178,7 @@ test("keyless local transcription respects opt-outs and a miss leaves model call
   const f = fixture({ apiKey: "", consent: false, sharedRead: true });
   const miss = await f.service.prepare(ref, { transcribeForCache: true });
   assert.equal(miss.record, null);
-  assert.match(miss.notice, /共享缓存暂未收录/);
+  assert.match(miss.notice, /线上暂无该视频缓存/);
   assert.equal(f.count.asr, 1);
   assert.equal(f.count.model, 0);
 });

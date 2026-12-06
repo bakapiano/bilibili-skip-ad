@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { sampleSummary } from "../data.js";
-import { evaluateRun } from "../metrics.js";
+import { CONFIRMED_METRIC_POLICY, evaluateRun } from "../metrics.js";
 import { annotateRun } from "../observations.js";
 
 async function fixture(t) {
@@ -375,6 +375,28 @@ test("experiment detail displays real stage requests and treats generated text a
   assert.match(root.textContent, /synthetic-review/);
   assert.equal(root.querySelector("img"), null);
   assert.equal(root.textContent.includes("snapshot-input-11"), false);
+});
+
+test("confirmed two-tier results display decision origins without fabricating confidence", async (t) => {
+  const f = await resultFixture(t);
+  f.run.metricPolicy = CONFIRMED_METRIC_POLICY;
+  const row = f.run.results[11];
+  row.segments = [
+    { start: 10, end: 15, subject: "合成首轮对象", reason: "合成说明", source: "first-pass" },
+    { start: 15, end: 20, subject: "合成复核对象", reason: "合成说明", source: "thinking-review" },
+  ];
+  f.filter("run-history", f.run.id);
+  await new Promise((resolve) => setImmediate(resolve));
+  f.$("outlier-table").querySelector("tbody button").click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const root = f.$("outlier-detail");
+  assert.match(root.textContent, /本轮确认广告（无数字评分）/);
+  assert.match(root.textContent, /合成首轮对象/);
+  assert.deepEqual(
+    [...root.querySelectorAll("tbody tr td:last-child")].map((cell) => cell.textContent),
+    ["首轮确认", "思考复核确认"],
+  );
+  assert.ok(row.segments.every((segment) => !Object.hasOwn(segment, "confidence")));
 });
 
 test("subtitle-review notes only annotate the captured baseline and preserve model data", () => {

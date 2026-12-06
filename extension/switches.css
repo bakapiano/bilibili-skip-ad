@@ -3,19 +3,17 @@ input[type="checkbox"][role="switch"] {
   appearance: none;
   display: inline-block;
   position: relative;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 22px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 20px;
   margin: 0;
   padding: 0;
-  border: 1px solid #b8c6d4;
-  border-radius: 999px;
-  background: #bdc9d6;
+  border: 0;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--border-hover, #cdd3dc);
   cursor: pointer;
   vertical-align: middle;
-  transition:
-    background 140ms ease,
-    border-color 140ms ease;
+  transition: background 150ms ease;
 }
 input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -25,20 +23,19 @@ input[type="checkbox"][role="switch"]::after {
   left: 2px;
   top: 2px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px #172b4d26;
-  transition: transform 140ms ease;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 1px 2px #18191c33;
+  transition: transform 150ms ease;
 }
 input[type="checkbox"][role="switch"]:checked {
-  background: #079ed1;
-  border-color: #079ed1;
+  background: var(--accent, #00aeec);
 }
 input[type="checkbox"][role="switch"]:checked::after {
   transform: translateX(16px);
 }
 input[type="checkbox"][role="switch"]:focus-visible {
-  outline: 3px solid #079ed155;
-  outline-offset: 3px;
+  outline: 2px solid var(--accent, #00aeec);
+  outline-offset: 2px;
 }
 input[type="checkbox"][role="switch"]:disabled {
   opacity: 0.45;

@@ -2,6 +2,11 @@ __pycache__/
 .venv/
 .models/
 .runtime/
+*-service-account.json
+*AccessKey*.csv
+*SecretKey*.csv
+docs/ops.local.md
+*.local.md
 data/
 runs/
 *.log

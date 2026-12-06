@@ -1,0 +1,34 @@
+{
+  "extensionVersion": "0.1.10",
+  "captureDate": "2026-10-03",
+  "websiteVersionAtCapture": "0.1.9",
+  "captureEvidence": "public/capture.json",
+  "historicalModelRequest": {
+    "date": "2026-10-02",
+    "bvid": "BV1Lmd2BAEad",
+    "videoDurationSeconds": 526,
+    "subtitleCueCount": 214,
+    "model": "deepseek-flash",
+    "promptVersion": "ad-cues-v6-json",
+    "promptTokens": 2865,
+    "outputTokens": 131,
+    "inputCacheHitTokens": 2688,
+    "inputCacheMissTokens": 177,
+    "estimatedOffPeakCny": 0.00075476,
+    "estimatedPeakCny": 0.00150952,
+    "pricingSnapshotDate": "2026-09-29",
+    "sourceReport": "../docs/testing/release-0.1.9-2026-10-02.md",
+    "note": "单次历史请求，含提供方输入缓存命中；区间为当时两档价格估算。"
+  },
+  "sharedCacheCapture": {
+    "apiKeyConfigured": false,
+    "modelRequests": 0,
+    "modelCostCny": 0
+  },
+  "references": [
+    { "name": "小电视空降助手", "repository": "hanydd/BilibiliSponsorBlock" },
+    { "name": "bilijump-ai", "repository": "qingmeng1/bilijump-ai" },
+    { "name": "biliadskip", "repository": "chemhunter/biliadskip" },
+    { "name": "bilibili-ai-subtitle", "repository": "ccBilly-aipm/bilibili-ai-subtitle" }
+  ]
+}

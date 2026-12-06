@@ -9,6 +9,13 @@ import {
 import { modelSource } from "./asr-config.js";
 import { validatePetSettings } from "./pet-config.js";
 import { selectUsagePrice } from "./pricing.js";
+import {
+  GATEWAY_ENDPOINTS,
+  GATEWAY_PROTOCOLS,
+  gatewayBase,
+  gatewayConfig,
+  validGatewayModel,
+} from "./gateway.js";
 
 export class AppError extends Error {
   constructor(code, message, details = undefined) {
@@ -113,8 +120,8 @@ export async function normalize(videoInput, body, source = "bilibili:ai-zh") {
     transcript_sha256: await hash({ video, cues }),
   };
 }
-export function cacheKey(context) {
-  return `${context.video_key}:${context.transcript_sha256}:${MODEL}:${PROMPT_VERSION}`;
+export function cacheKey(context, promptVersion = PROMPT_VERSION) {
+  return `${context.video_key}:${context.transcript_sha256}:${MODEL}:${promptVersion}`;
 }
 function exactKeys(value, expected) {
   return (
@@ -240,14 +247,41 @@ export function migrateSharedSettings(input = {}, version = 0) {
 }
 
 export function validateSettings(input = {}) {
-  const merged = { ...DEFAULT_SETTINGS, ...input };
+  const definedInput = Object.fromEntries(
+    Object.entries(input || {}).filter(([, value]) => value !== undefined),
+  );
+  const merged = { ...DEFAULT_SETTINGS, ...definedInput };
   const settings = Object.fromEntries(
     Object.keys(DEFAULT_SETTINGS).map((key) => [key, merged[key]]),
   );
+  assert(["auto", "light", "dark"].includes(settings.theme), "SETTINGS", "界面外观设置异常。");
+  assert(["deepseek", "compatible"].includes(settings.modelProvider), "SETTINGS", "模型来源异常。");
+  assert(GATEWAY_PROTOCOLS.includes(settings.gatewayProtocol), "SETTINGS", "接口协议设置异常。");
+  assert(GATEWAY_ENDPOINTS.includes(settings.gatewayEndpoint), "SETTINGS", "接口路径设置异常。");
+  assert(typeof settings.gatewayUrl === "string", "SETTINGS", "网关地址格式异常。");
+  assert(typeof settings.gatewayModel === "string", "SETTINGS", "网关模型格式异常。");
+  try {
+    if (settings.gatewayUrl) {
+      settings.gatewayUrl = gatewayBase(settings.gatewayUrl);
+    }
+    if (settings.gatewayModel) {
+      assert(validGatewayModel(settings.gatewayModel), "SETTINGS", "网关模型 ID 格式异常。");
+    }
+    const gateway = gatewayConfig(settings);
+    if (gateway) {
+      settings.gatewayUrl = gateway.base;
+    }
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    throw new AppError("SETTINGS", error?.message || "网关设置格式异常。");
+  }
   for (const key of [
     "consent",
     "autoAnalyze",
     "autoSkip",
+    "gatewayNoKey",
     "sharedRead",
     "sharedUpload",
     "autoUpload",
@@ -342,7 +376,12 @@ export function publicRecord(record, source = record.source) {
     segments: record.segments,
     model: record.model,
     promptVersion: record.promptVersion,
+    ...(record.decisionMode ? { decisionMode: record.decisionMode } : {}),
+    ...(record.localOnly ? { localOnly: true } : {}),
+    ...(record.skipSetId ? { skipSetId: record.skipSetId } : {}),
+    ...(record.sharedSource ? { sharedSource: record.sharedSource } : {}),
     createdAt: record.createdAt,
+    ...(record.updatedAt ? { updatedAt: record.updatedAt } : {}),
     cueCount: record.cueCount,
     usage:
       record.usage && Object.hasOwn(record.usage, "costCny")

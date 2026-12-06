@@ -1,0 +1,107 @@
+{
+  "text_sha256": "e55e6795d86964d040f4f56bed0d22d83478fcd53085a6e2028171bffe33889d",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:57:59.284661+00:00",
+  "audio_sha256": "c808026be9489bc8b34efc6f55bf91fc2a10cb67571f931d0a61ddf5aaf3e27c",
+  "duration_seconds": 5.784,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "搓",
+      "offset": 954580,
+      "duration": 2272500
+    },
+    {
+      "text": "了",
+      "offset": 3227080,
+      "duration": 681660
+    },
+    {
+      "text": "一个",
+      "offset": 4022910,
+      "duration": 1704580
+    },
+    {
+      "text": "小",
+      "offset": 5840830,
+      "duration": 1818330
+    },
+    {
+      "text": "插件",
+      "offset": 7659160,
+      "duration": 4886250
+    },
+    {
+      "text": "用",
+      "offset": 15045410,
+      "duration": 2386250
+    },
+    {
+      "text": "DeepSeek",
+      "offset": 17659160,
+      "duration": 6136250
+    },
+    {
+      "text": "识别",
+      "offset": 24704580,
+      "duration": 4090830
+    },
+    {
+      "text": "并",
+      "offset": 29022910,
+      "duration": 1363750
+    },
+    {
+      "text": "跳",
+      "offset": 30500000,
+      "duration": 2159160
+    },
+    {
+      "text": "过",
+      "offset": 32659160,
+      "duration": 2159160
+    },
+    {
+      "text": "B",
+      "offset": 35045410,
+      "duration": 1704580
+    },
+    {
+      "text": "站",
+      "offset": 36750000,
+      "duration": 1590830
+    },
+    {
+      "text": "视频",
+      "offset": 38454580,
+      "duration": 3522500
+    },
+    {
+      "text": "里",
+      "offset": 41977080,
+      "duration": 1136250
+    },
+    {
+      "text": "的",
+      "offset": 43113750,
+      "duration": 909160
+    },
+    {
+      "text": "恰饭",
+      "offset": 44250000,
+      "duration": 3636250
+    },
+    {
+      "text": "片段",
+      "offset": 48000000,
+      "duration": 4545410
+    }
+  ]
+}

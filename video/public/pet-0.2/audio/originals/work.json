@@ -1,0 +1,92 @@
+{
+  "text_sha256": "1ee607055d48d0d9d8e7bc1f807060c9452fd9d1fb13ce9f5f9112a409d1f1ad",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-08T16:47:30.265217+00:00",
+  "audio_sha256": "be1705bafdb10d0610a63b63deb5227cffb4975906fcb800c0b4af2911cce0da",
+  "duration_seconds": 5.208,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "让",
+      "offset": 976250,
+      "duration": 2142910
+    },
+    {
+      "text": "这个",
+      "offset": 3237910,
+      "duration": 2023750
+    },
+    {
+      "text": "大肥鱼",
+      "offset": 5380830,
+      "duration": 6666660
+    },
+    {
+      "text": "帮",
+      "offset": 13000000,
+      "duration": 1904580
+    },
+    {
+      "text": "你",
+      "offset": 14904580,
+      "duration": 1190410
+    },
+    {
+      "text": "自动",
+      "offset": 16214160,
+      "duration": 3095410
+    },
+    {
+      "text": "识别",
+      "offset": 19428750,
+      "duration": 5237910
+    },
+    {
+      "text": "并",
+      "offset": 25619160,
+      "duration": 1785830
+    },
+    {
+      "text": "跳",
+      "offset": 27523750,
+      "duration": 2142910
+    },
+    {
+      "text": "过",
+      "offset": 29666660,
+      "duration": 1309580
+    },
+    {
+      "text": "视频",
+      "offset": 31214160,
+      "duration": 3809580
+    },
+    {
+      "text": "中",
+      "offset": 35023750,
+      "duration": 1547500
+    },
+    {
+      "text": "的",
+      "offset": 36571250,
+      "duration": 952500
+    },
+    {
+      "text": "恰饭",
+      "offset": 37762080,
+      "duration": 3690410
+    },
+    {
+      "text": "片段",
+      "offset": 41571250,
+      "duration": 4880830
+    }
+  ]
+}

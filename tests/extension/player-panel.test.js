@@ -222,7 +222,7 @@ test("pet observes the real controller and simulated provider result, then cache
   assert.equal(f.document.querySelectorAll(".biliskip-pet").length, 1);
 });
 
-test("Chrome pet announces automatic playback skips, undo and repeated explicit seeks", async (t) => {
+test("Chrome pet announces automatic playback skips, undo and natural re-entry after leaving", async (t) => {
   const f = await fixture(t, { petPreview: true });
   await waitForPetTitle(f, "大肥鱼吃了你");
   await f.emit(f.document.querySelector(".biliskip-pet-open"), "click");
@@ -242,12 +242,18 @@ test("Chrome pet announces automatic playback skips, undo and repeated explicit 
     f.document.querySelector(".biliskip-pet-title").textContent,
     /跳过 \d+ 秒恰饭片段/,
   );
-  video.paused = true;
+  // Direct seek into the ad stays in manual-visit mode without bouncing.
   video.currentTime = 14;
   await f.emit(video, "seeking");
   await f.emit(video, "seeked");
+  assert.equal(video.currentTime, 14);
+  // Seeking before the ad and playing naturally into it triggers auto-skip and pet announcement.
+  video.currentTime = 8;
+  await f.emit(video, "seeking");
+  await f.emit(video, "seeked");
+  video.currentTime = 14;
+  f.tick();
   assert.equal(video.currentTime, 20.05);
-  assert.equal(video.paused, true);
   assert.match(f.document.querySelector(".biliskip-pet-title").textContent, /跳过 6 秒恰饭片段/);
 });
 
@@ -260,12 +266,11 @@ test("Chrome native entry opens a private right drawer with safe settings naviga
   assert.equal(f.panel(), undefined);
   await f.emit(button, "click");
   assert.equal(f.panel().querySelector("[role=dialog]").getAttribute("aria-modal"), null);
+  assert.equal(f.panel().querySelectorAll(".drawer-toolbar").length, 0);
+  assert.equal(f.panel().querySelectorAll("main > header").length, 1);
+  assert.equal(f.panel().getElementById("close-panel").parentElement.className, "biliskip-drawer");
   assert.equal(f.document.getElementById("biliskip-extension-panel").shadowRoot, null);
-  assert.equal(f.panel().querySelectorAll(".project-links a").length, 2);
-  const projectIcons = f.panel().querySelectorAll(".project-links a svg");
-  assert.equal(projectIcons.length, 2);
-  assert.equal(projectIcons[0].getAttribute("viewBox"), "0 0 24 24");
-  assert.equal(projectIcons[1].getAttribute("viewBox"), "0 0 16 16");
+  assert.equal(f.panel().querySelectorAll(".project-links").length, 0);
   assert.doesNotMatch(f.panel().textContent, /test-only-placeholder/);
   const messages = [];
   const request = f.runtime.request.bind(f.runtime);

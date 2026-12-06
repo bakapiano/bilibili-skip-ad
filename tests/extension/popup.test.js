@@ -74,10 +74,20 @@ test("native popup renders markers, language, metrics and all playback/cache act
   const f = await setup();
   assert.equal(f.get("source").textContent, "线上缓存");
   assert.equal(f.get("video-title").textContent, "弹窗测试视频");
-  assert.match(f.get("meta").textContent, /字幕：英文（en）/);
+  assert.match(f.get("meta").textContent, /字幕：英文（4 句）/);
   assert.match(f.get("meta").textContent, /模型请求 1 次/);
   assert.equal(f.get("meter").children[0].style.left, "10%");
-  assert.match(f.get("upload-status").textContent, /自动上传：开/);
+  assert.equal(f.get("meter-flags").children[0].textContent, "1");
+  assert.match(f.get("upload-status").textContent, /自动上传共享：已开启/);
+  const segment = f.get("segments").children[0];
+  assert.equal(segment.children[0].className, "segment-head");
+  assert.equal(segment.children[0].children[0].textContent, "1");
+  assert.equal(segment.children[0].children[2].textContent, "00:10–00:20");
+  assert.equal(segment.children[2].children[0].textContent, "试听");
+  assert.equal(segment.children[2].children[0]["aria-label"], "试听第 1 段边界");
+  assert.equal(segment.children[2].children[1].textContent, "跳至结束");
+  assert.equal(segment.children[2].children[1]["aria-label"], "跳至第 1 段结束");
+  assert.equal(segment.children[2].children[3].textContent, "不是广告");
   for (const action of ["analyze", "refresh", "online", "toggle", "skip", "undo", "upload"]) {
     await f.get(action).emit("click");
     await flush();
@@ -95,6 +105,46 @@ test("native popup renders markers, language, metrics and all playback/cache act
   assert.equal(f.options(), 1);
 });
 
+test("UI fixture textContent reads descendants and clears children on assignment", async (t) => {
+  const fixture = await setup();
+  t.after(() => fixture.close());
+  const create = fixture.sandbox.document.createElement;
+  const parent = create("div");
+  const child = create("strong");
+  child.textContent = "思考复核确认";
+  parent.append(child);
+  assert.equal(parent.textContent, "思考复核确认");
+  parent.textContent = "替换内容";
+  assert.equal(parent.children.length, 0);
+  assert.equal(parent.textContent, "替换内容");
+  parent.replaceChildren(child);
+  assert.equal(parent.textContent, "思考复核确认");
+});
+
+test("local two-tier popup renders confirmation without a score and suppresses sharing", async () => {
+  const f = await setup();
+  const state = sample();
+  state.recordToken = "local-two-tier";
+  state.record.decisionMode = "two-tier";
+  state.record.localOnly = true;
+  delete state.record.segments[0].confidence;
+  state.record.segments[0].decisionSource = "thinking-review";
+  Object.assign(state.settings, {
+    localOnly: true,
+    sharedRead: false,
+    sharedUpload: false,
+    autoUpload: false,
+  });
+  f.setState(state);
+  await f.poll();
+  assert.match(f.get("segments").children[0].children[0].textContent, /已复核/);
+  assert.equal(f.get("upload").hidden, true);
+  assert.equal(f.get("online").disabled, true);
+  assert.match(f.get("upload-status").textContent, /结果仅保存在本机/);
+  assert.match(f.get("meta").textContent, /字幕：英文/);
+  f.close();
+});
+
 test("keyless popup offers cache lookup and keeps shared-marker playback actions available", async () => {
   const f = await setup();
   const state = sample();
@@ -105,7 +155,7 @@ test("keyless popup offers cache lookup and keeps shared-marker playback actions
   assert.equal(f.get("analyze").textContent, "查询共享缓存");
   assert.equal(f.get("skip").disabled, false);
   assert.equal(f.get("toggle").disabled, false);
-  assert.match(f.get("meta").textContent, /缓存模式/);
+  assert.match(f.get("meta").textContent, /复用已有缓存/);
   await f.get("analyze").emit("click");
   await flush();
   assert.equal(f.requests.at(-1).action, "analyze");
@@ -165,7 +215,7 @@ test("popup explains unavailable or outdated page controllers and ordinary tabs"
       throw new Error("synthetic disconnected");
     },
   });
-  assert.match(f.get("status").textContent, /请刷新 B站视频页/);
+  assert.match(f.get("status").textContent, /未连接到视频页/);
   assert.equal(f.get("analyze").disabled, true);
   const g = await setup({ video: null });
   assert.equal(g.requests.length, 0);
@@ -192,6 +242,64 @@ test("a stale poll response cannot replace the state returned by a newer command
   await flush();
   gate.resolve({ ok: true, data: sample() });
   await poll;
-  assert.equal(f.get("toggle").textContent, "自动跳过广告");
+  assert.equal(f.get("toggle").textContent, "自动跳过");
   assert.equal(f.get("toggle")["aria-checked"], "false");
+});
+
+test("popup requests gateway host permission inline and retries analysis when granted", async () => {
+  const permissionRequests = [];
+  const state = sample();
+  state.record = null;
+  state.recordToken = "";
+  state.stage = "error";
+  state.errorCode = "GATEWAY_PERMISSION";
+  state.message = "需要授权本机网关";
+  state.settings.modelProvider = "compatible";
+  state.settings.gatewayUrl = "http://127.0.0.1:7863/v1";
+  const requests = [];
+  const f = uiFixture("popup", {
+    permissions: {
+      request: async (req) => {
+        permissionRequests.push(req);
+        return true;
+      },
+    },
+    runtime: {
+      sendMessage: async () => ({
+        ok: true,
+        data: { video: ref, tabId: 7, settings: state.settings },
+      }),
+      openOptionsPage: async () => {},
+    },
+    tabs: {
+      sendMessage: async (_tabId, message) => {
+        requests.push(message);
+        return { ok: true, data: state };
+      },
+    },
+  });
+  await flush();
+  const authBtn = f.get("error-actions").children[0];
+  assert.equal(authBtn.textContent, "一键授权本机网关");
+  await authBtn.emit("click");
+  await flush();
+  assert.deepEqual(structuredClone(permissionRequests), [{ origins: ["http://127.0.0.1/*"] }]);
+  assert.equal(requests.at(-1).action, "analyze");
+  f.close();
+});
+
+test("popup offers cancel action while analyzing so slow gateway calls never trap the UI", async () => {
+  const f = await setup();
+  const state = sample();
+  state.busy = true;
+  state.analyzing = true;
+  f.setState(state);
+  await f.poll();
+  assert.equal(f.get("analyze").disabled, false);
+  assert.equal(f.get("analyze").textContent, "停止识别");
+  assert.equal(f.get("refresh").disabled, true);
+  await f.get("analyze").emit("click");
+  await flush();
+  assert.equal(f.requests.at(-1).action, "cancel");
+  f.close();
 });

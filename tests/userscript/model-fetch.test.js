@@ -3,30 +3,32 @@ import assert from "node:assert/strict";
 import { createModelFetch } from "../../userscript/model-fetch.js";
 import { ASR_MODEL, ASR_MODEL_SOURCES } from "../../extension/lib/asr-config.js";
 
-test("GM model fetch is exact-host GET, anonymous, redirect-rejecting and reports progress", async () => {
-  const progress = [];
-  const fetcher = createModelFetch({
-    xmlHttpRequest(options) {
-      assert.equal(options.url, ASR_MODEL.url);
-      assert.equal(options.anonymous, true);
-      assert.equal(options.redirect, "error");
-      assert.equal(options.headers, undefined);
-      options.onprogress({ loaded: 3 });
-      const request = Promise.resolve({
-        finalUrl: ASR_MODEL.url,
-        status: 200,
-        response: new Uint8Array([1, 2, 3]).buffer,
-      });
-      request.abort = () => {};
-      return request;
-    },
-  });
-  const result = await fetcher(ASR_MODEL.url, {
-    onDownloadProgress: (value) => progress.push(value),
-  });
-  assert.deepEqual([...new Uint8Array(await result.arrayBuffer())], [1, 2, 3]);
-  assert.deepEqual(progress, [3]);
-  assert.throws(() => fetcher("https://huggingface.co/other"), { code: "HOST" });
+test("GM model fetch supports both CDN and origin URLs as anonymous non-redirected GET", async () => {
+  for (const targetUrl of [ASR_MODEL.cdnUrl, ASR_MODEL.url]) {
+    const progress = [];
+    const fetcher = createModelFetch({
+      xmlHttpRequest(options) {
+        assert.equal(options.url, targetUrl);
+        assert.equal(options.anonymous, true);
+        assert.equal(options.redirect, "error");
+        assert.equal(options.headers, undefined);
+        options.onprogress({ loaded: 3 });
+        const request = Promise.resolve({
+          finalUrl: targetUrl,
+          status: 200,
+          response: new Uint8Array([1, 2, 3]).buffer,
+        });
+        request.abort = () => {};
+        return request;
+      },
+    });
+    const result = await fetcher(targetUrl, {
+      onDownloadProgress: (value) => progress.push(value),
+    });
+    assert.deepEqual([...new Uint8Array(await result.arrayBuffer())], [1, 2, 3]);
+    assert.deepEqual(progress, [3]);
+    assert.throws(() => fetcher("https://huggingface.co/other"), { code: "HOST" });
+  }
 });
 
 test("mirror choices allow reviewed anonymous CDN redirects and reject unrelated destinations", async () => {

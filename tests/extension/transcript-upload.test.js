@@ -16,10 +16,11 @@ function fixture(t, patch = {}, responseStatus = 201) {
   const shared = new SharedClient(
     async (url, options) => {
       requests.push({ url, options });
-      if (url.includes("/v1/segments?")) {
-        return json({}, { status: 404 });
+      const pathname = new URL(url).pathname;
+      if (pathname.startsWith("/v2/skip/")) {
+        return json({ schema_version: 2, prefix: pathname.slice("/v2/skip/".length), videos: {} });
       }
-      assert.equal(new URL(url).pathname, "/v1/transcripts");
+      assert.equal(pathname, "/v1/transcripts");
       const payload = JSON.parse(options.body);
       validateTranscript(payload, options.headers["Idempotency-Key"]);
       return json(
@@ -122,7 +123,10 @@ test("transcript sharing failures preserve subtitles, ad analysis and an isolate
 test("keyless manual ASR follows its upload switch while cache-only lookup uses zero model calls", async (t) => {
   const f = fixture(t, { apiKey: "", consent: false, sharedRead: true });
   await f.service.prepare(ref);
-  assert.equal(f.requests.length, 0);
+  assert.equal(
+    f.requests.filter((row) => new URL(row.url).pathname === "/v1/transcripts").length,
+    0,
+  );
   const result = await f.service.prepare(ref, { transcribeForCache: true });
   assert.equal(result.record, null);
   assert.equal(

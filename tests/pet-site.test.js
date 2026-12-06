@@ -47,11 +47,16 @@ test("README and homepage explain pet availability and use the same actual UI sc
 });
 
 test("pet screenshots are explicit same-origin build and deployment assets", async () => {
+  const installScript = (await read("server/deploy/install.sh")).toString();
+  const siteScript = (await read("server/deploy/site.sh")).toString();
+  const siteAssetRule = siteScript.match(/\[\[\s*\$file\s*=~\s*(\^site\/assets\/[^\s]+)\s*&&/);
+  assert.ok(siteAssetRule, "site.sh must declare an explicit site/assets allowlist pattern");
+  const siteAssetPattern = new RegExp(siteAssetRule[1]);
+  assert.ok(siteScript.includes("$file != *..*"));
   for (const name of screenshots) {
     assert.ok(SITE_FILES.includes(`assets/${name}`));
-    for (const installer of ["server/deploy/site.sh", "server/deploy/install.sh"]) {
-      assert.ok((await read(installer)).toString().includes(`site/assets/${name}`));
-    }
+    assert.ok(installScript.includes(`site/assets/${name}`));
+    assert.match(`site/assets/${name}`, siteAssetPattern);
   }
   const css = (await read("server/site/site.css")).toString();
   assert.match(css, /\.pet-layout/);

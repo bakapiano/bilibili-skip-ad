@@ -10,11 +10,21 @@ import {
 } from "./lib/core.js";
 import { BilibiliClient } from "./lib/bilibili.js";
 import { LocalDB } from "./lib/db.js";
-import { DeepSeekClient, SharedClient } from "./lib/providers.js";
+import { SharedClient } from "./lib/providers.js";
+import { TwoTierClient } from "./lib/two-tier-client.js";
+import { TWO_TIER_PROMPT_VERSION } from "./lib/two-tier.js";
 import { AnalysisService } from "./lib/service.js";
 import { OffscreenAsr } from "./lib/offscreen-asr.js";
 import { publicSettings, trustedUI, verifyPage, verifyPageSource } from "./lib/messaging.js";
 import { PET_DIALOGUE_VERSION } from "./lib/pet-config.js";
+import {
+  gatewayConfig,
+  gatewayKeyFor,
+  gatewaySecret,
+  gatewayNamespace,
+  gatewayHostPattern,
+} from "./lib/gateway.js";
+import { listGatewayModels } from "./lib/gateway-probe.js";
 
 const db = new LocalDB();
 let asr;
@@ -50,20 +60,39 @@ async function fullSettings() {
   const data = await chrome.storage.local.get([
     "settings",
     "deepseekKey",
+    "gatewaySecret",
     "sharedToken",
     "sharedTokenOrigin",
   ]);
   const settings = validateSettings(data.settings || DEFAULT_SETTINGS);
+  const gateway = gatewayConfig(settings);
+  const savedGatewayKey = gateway ? gatewayKeyFor(data.gatewaySecret, { base: gateway.base }) : "";
+  const gatewayReady = Boolean(gateway && gateway.model && (gateway.noKey || savedGatewayKey));
+  const modelReady =
+    settings.modelProvider === "compatible" ? gatewayReady : Boolean(data.deepseekKey);
+  const apiKey =
+    settings.modelProvider === "compatible"
+      ? gatewayReady && !gateway.noKey
+        ? savedGatewayKey
+        : ""
+      : data.deepseekKey || "";
   return {
     ...settings,
-    apiKey: data.deepseekKey || "",
+    promptVersion: TWO_TIER_PROMPT_VERSION,
+    apiKey,
+    modelReady,
+    hasGatewayKey: Boolean(savedGatewayKey),
+    consent: modelReady,
+    autoAnalyze: Boolean(modelReady && settings.autoAnalyze),
     sharedToken: data.sharedTokenOrigin === settings.sharedBaseUrl ? data.sharedToken || "" : "",
   };
 }
 const service = new AnalysisService({
   db,
   bili: new BilibiliClient(),
-  model: new DeepSeekClient(),
+  model: new TwoTierClient(fetch, {
+    keepAlive: () => chrome.storage.local.get(["settingsVersion"]),
+  }),
   asr: {
     transcribe(...args) {
       asr ||= new OffscreenAsr();
@@ -71,6 +100,8 @@ const service = new AnalysisService({
     },
   },
   settings: fullSettings,
+  gatewayPermission: ({ base }) =>
+    chrome.permissions.contains({ origins: [gatewayHostPattern(base)] }),
   shared: new SharedClient(fetch, (origin) => chrome.permissions.contains({ origins: [origin] })),
   notify(route, payload) {
     for (const tabId of subscribers.get(route) || []) {
@@ -109,6 +140,11 @@ async function handle(message, sender) {
   await ready;
   assert(message && typeof message.type === "string", "MESSAGE", "请求格式异常。");
   const ui = trustedUI(sender, chrome.runtime);
+  if (message.type === "LIST_GATEWAY_MODELS") {
+    assert(ui, "SENDER", "只允许扩展设置页测试网关。");
+    const { gatewaySecret: previous } = await chrome.storage.local.get("gatewaySecret");
+    return listGatewayModels(message.draft, previous, fetch, service.gatewayPermission);
+  }
   if (message.type === "GET_SETTINGS") {
     assert(ui, "SENDER", "设置仅供扩展页面读取。");
     return publicSettings(await fullSettings());
@@ -126,6 +162,11 @@ async function handle(message, sender) {
     assert(ui, "SENDER", "设置仅供扩展页面修改。");
     const current = await fullSettings();
     const settings = validateSettings({ ...current, ...message.settings });
+    const gateway = gatewayConfig(settings);
+    if (gatewayNamespace(gateway) !== gatewayNamespace(gatewayConfig(current))) {
+      settings.consent = false;
+      settings.autoAnalyze = false;
+    }
     if (settings.sharedRead || settings.sharedUpload || settings.asrUpload) {
       assert(
         await chrome.permissions.contains({ origins: [`${settings.sharedBaseUrl}/*`] }),
@@ -134,6 +175,32 @@ async function handle(message, sender) {
       );
     }
     const changes = { settings };
+    if (message.gatewayKey !== undefined) {
+      assert(gateway, "SETTINGS", "请先选择兼容网关。");
+      const previous = await chrome.storage.local.get("gatewaySecret");
+      try {
+        changes.gatewaySecret = gatewaySecret(
+          gateway.base,
+          message.gatewayKey,
+          previous.gatewaySecret,
+        );
+      } catch (error) {
+        throw error instanceof AppError
+          ? error
+          : new AppError("SETTINGS", error?.message || "网关 Key 格式异常。");
+      }
+    }
+    if (message.clearGatewayKey === true) {
+      assert(
+        gateway &&
+          message.gatewayBase === gateway.base &&
+          gatewayConfig(current)?.base === gateway.base,
+        "SETTINGS",
+        "网关地址已变化，请刷新后重试。",
+      );
+      changes.gatewaySecret = null;
+      settings.autoAnalyze = false;
+    }
     for (const [field, incoming] of [
       ["deepseekKey", message.apiKey],
       ["sharedToken", message.sharedToken],
@@ -155,6 +222,9 @@ async function handle(message, sender) {
     }
     if (message.clearKey === true) {
       changes.deepseekKey = "";
+      if (!gateway) {
+        settings.autoAnalyze = false;
+      }
     }
     if (message.clearSharedToken === true) {
       changes.sharedToken = "";
@@ -237,6 +307,10 @@ async function handle(message, sender) {
       settings: publicSettings(await fullSettings()),
     };
   }
+  if (message.type === "ABORT_ANALYZE") {
+    const ref = await pageIdentity(sender, message.video);
+    return { aborted: service.abort(ref) };
+  }
   if (message.type === "SET_AUTO_SKIP") {
     await pageIdentity(sender, message.video);
     assert(typeof message.enabled === "boolean", "SETTINGS", "开关状态异常。");
@@ -244,6 +318,13 @@ async function handle(message, sender) {
     await chrome.storage.local.set({ settings });
     await broadcastSettings();
     return publicSettings(await fullSettings());
+  }
+  if (message.type === "UPDATE_RECORD_SEGMENTS") {
+    const ref = await pageIdentity(sender, message.video);
+    return {
+      ...(await service.updateSegments(ref, message)),
+      settings: publicSettings(await fullSettings()),
+    };
   }
   if (message.type === "UPLOAD") {
     if (!ui) {
@@ -268,7 +349,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     : handle(message, sender);
   result.then(
     (data) => sendResponse({ ok: true, data }),
-    (error) => sendResponse({ ok: false, error: safeError(error) }),
+    (error) => {
+      if (!(error instanceof AppError)) {
+        console.error("[BiliSkip]", message?.type || "UNKNOWN", error?.name || "Error");
+      }
+      sendResponse({ ok: false, error: safeError(error) });
+    },
   );
   return true;
 });

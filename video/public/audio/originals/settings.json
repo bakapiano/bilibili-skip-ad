@@ -1,0 +1,127 @@
+{
+  "text_sha256": "000bbd8084c7be583feb491bf23320de4b5af9f5308a9ed6303293f8f1bee658",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:01.195385+00:00",
+  "audio_sha256": "31ed777d04ef5c658e8762d2e29caf26efca2bfc52ff94d4f55fbbed87fa0f5b",
+  "duration_seconds": 9.96,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "填好",
+      "offset": 954580,
+      "duration": 4318330
+    },
+    {
+      "text": "DeepSeek",
+      "offset": 5500000,
+      "duration": 5000000
+    },
+    {
+      "text": "的",
+      "offset": 10500000,
+      "duration": 1931660
+    },
+    {
+      "text": "API",
+      "offset": 13340830,
+      "duration": 4659160
+    },
+    {
+      "text": "Key",
+      "offset": 18113750,
+      "duration": 2613750
+    },
+    {
+      "text": "确认",
+      "offset": 23000000,
+      "duration": 3636250
+    },
+    {
+      "text": "字幕",
+      "offset": 26863750,
+      "duration": 2045410
+    },
+    {
+      "text": "授权",
+      "offset": 29022910,
+      "duration": 5454580
+    },
+    {
+      "text": "再",
+      "offset": 36181660,
+      "duration": 1363750
+    },
+    {
+      "text": "开",
+      "offset": 37545410,
+      "duration": 1704580
+    },
+    {
+      "text": "自动",
+      "offset": 39477080,
+      "duration": 3068330
+    },
+    {
+      "text": "分析",
+      "offset": 42659160,
+      "duration": 4318330
+    },
+    {
+      "text": "新版",
+      "offset": 52159160,
+      "duration": 4090830
+    },
+    {
+      "text": "设置",
+      "offset": 56363750,
+      "duration": 3977080
+    },
+    {
+      "text": "改完",
+      "offset": 60568330,
+      "duration": 3295410
+    },
+    {
+      "text": "自动",
+      "offset": 64090830,
+      "duration": 2500000
+    },
+    {
+      "text": "保存",
+      "offset": 66704580,
+      "duration": 4886250
+    },
+    {
+      "text": "左侧",
+      "offset": 74318330,
+      "duration": 5000000
+    },
+    {
+      "text": "可以",
+      "offset": 80227080,
+      "duration": 2386250
+    },
+    {
+      "text": "快速",
+      "offset": 82727080,
+      "duration": 3636250
+    },
+    {
+      "text": "切换",
+      "offset": 86477080,
+      "duration": 3295410
+    },
+    {
+      "text": "分区",
+      "offset": 89886250,
+      "duration": 4545410
+    }
+  ]
+}

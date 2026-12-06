@@ -331,6 +331,23 @@ function fixture(t, save = async () => {}) {
   return { window, binding, get, emit, upload, patches, revoked, draws };
 }
 
+test("pet uploads expose one label button per focusable native file control", (t) => {
+  const view = fixture(t);
+  for (const id of ["audio-file", "image-file"]) {
+    const input = view.get(id);
+    assert.equal(input.type, "file");
+    assert.equal(input.className, "sr-only");
+    assert.equal(input.hidden, false);
+    assert.equal(input.disabled, false);
+    const label = input.closest("label.pet-upload");
+    assert.ok(label);
+    assert.equal(label.htmlFor, input.id);
+    assert.equal(label.querySelectorAll('input[type="file"]').length, 1);
+    input.focus();
+    assert.equal(view.window.document.activeElement, input);
+  }
+});
+
 test("pet settings render every scene, preview safe text and save trusted field-scoped edits", async (t) => {
   const f = fixture(t);
   assert.equal(f.get("enabled").checked, true);

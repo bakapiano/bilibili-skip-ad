@@ -1,0 +1,137 @@
+{
+  "text_sha256": "5e7eba119895a816927461d67ea5e1b54e201faa170aab9d9d32effe9f5783d1",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:05.824522+00:00",
+  "audio_sha256": "2bb2f155f0b982bc6d667f65769b45205a07d5d8d12028e42d86e0c2be484e20",
+  "duration_seconds": 9.72,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "这个",
+      "offset": 954580,
+      "duration": 2386250
+    },
+    {
+      "text": "项目",
+      "offset": 3454580,
+      "duration": 3181660
+    },
+    {
+      "text": "调研",
+      "offset": 6863750,
+      "duration": 4318330
+    },
+    {
+      "text": "参考",
+      "offset": 11295410,
+      "duration": 3636250
+    },
+    {
+      "text": "了",
+      "offset": 14931660,
+      "duration": 1022910
+    },
+    {
+      "text": "小",
+      "offset": 16181660,
+      "duration": 1704580
+    },
+    {
+      "text": "电视",
+      "offset": 17886250,
+      "duration": 3181660
+    },
+    {
+      "text": "空降",
+      "offset": 21295410,
+      "duration": 3636250
+    },
+    {
+      "text": "助手",
+      "offset": 25045410,
+      "duration": 4318330
+    },
+    {
+      "text": "Bili",
+      "offset": 31863750,
+      "duration": 2727080
+    },
+    {
+      "text": "Jump",
+      "offset": 34704580,
+      "duration": 3068330
+    },
+    {
+      "text": "AI",
+      "offset": 37886250,
+      "duration": 4318330
+    },
+    {
+      "text": "Bili",
+      "offset": 44363750,
+      "duration": 3181660
+    },
+    {
+      "text": "Ad",
+      "offset": 47659160,
+      "duration": 1818330
+    },
+    {
+      "text": "Skip",
+      "offset": 49704580,
+      "duration": 4659160
+    },
+    {
+      "text": "和",
+      "offset": 55272910,
+      "duration": 2045410
+    },
+    {
+      "text": "Bilibili",
+      "offset": 57431660,
+      "duration": 5795410
+    },
+    {
+      "text": "AI",
+      "offset": 63340830,
+      "duration": 3522910
+    },
+    {
+      "text": "Subtitle",
+      "offset": 66977080,
+      "duration": 7045410
+    },
+    {
+      "text": "感谢",
+      "offset": 76136250,
+      "duration": 3863750
+    },
+    {
+      "text": "这些",
+      "offset": 80113750,
+      "duration": 2613750
+    },
+    {
+      "text": "项目",
+      "offset": 82840830,
+      "duration": 3181660
+    },
+    {
+      "text": "的",
+      "offset": 86022910,
+      "duration": 795410
+    },
+    {
+      "text": "作者",
+      "offset": 86931660,
+      "duration": 4886250
+    }
+  ]
+}

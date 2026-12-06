@@ -1,4 +1,5 @@
 // Deterministic GM/storage/network/Web Locks stand-ins. No live credentials or API calls.
+import { createHash } from "node:crypto";
 import { body, jsonOutput, jsonZeroOutput, ref, usage, video } from "../extension/fixtures.js";
 
 export function lockFixture() {
@@ -119,6 +120,32 @@ export function gmFixture({
             receipt = JSON.parse(details.data);
             data = { schema_version: 1, status: "accepted", submission_id: "synthetic-receipt" };
             break;
+          case "/v2/segments": {
+            const bodyData = JSON.parse(details.data);
+            const prefix = createHash("sha256").update(bodyData.bvid).digest("hex").slice(0, 4);
+            receipt = { ...bodyData, id: 101, prefix };
+            data = {
+              schema_version: 2,
+              status: "accepted",
+              id: 101,
+              prefix,
+              priority: bodyData.source === "custom" ? 20 : 30,
+              created: true,
+            };
+            break;
+          }
+          case "/v2/feedback": {
+            const fb = JSON.parse(details.data);
+            data = {
+              schema_version: 2,
+              status: "recorded",
+              skip_set_id: fb.skip_set_id,
+              counted: true,
+              downvotes: 1,
+              active: true,
+            };
+            break;
+          }
           case "/v1/transcripts":
             data = {
               schema_version: 1,
@@ -127,6 +154,30 @@ export function gmFixture({
             };
             break;
           default:
+            if (/^\/v2\/skip\/[a-f0-9]{4}$/.test(url.pathname)) {
+              const prefix = url.pathname.slice("/v2/skip/".length);
+              const videos =
+                receipt && receipt.prefix === prefix
+                  ? {
+                      [receipt.bvid]: [
+                        {
+                          id: receipt.id,
+                          cid: receipt.cid,
+                          duration: receipt.duration,
+                          source: receipt.source,
+                          source_version: receipt.source_version,
+                          model: receipt.model,
+                          priority: receipt.source === "custom" ? 20 : 30,
+                          tsha: receipt.transcript_sha256,
+                          summary: receipt.summary,
+                          s: receipt.segments,
+                        },
+                      ],
+                    }
+                  : {};
+              data = { schema_version: 2, prefix, videos };
+              break;
+            }
             throw new Error(`Unmocked endpoint: ${url.pathname}`);
         }
         return {

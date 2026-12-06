@@ -1,0 +1,177 @@
+[
+  {
+    "file": "audio/asr.wav",
+    "bytes": 575134,
+    "sha256": "2a1c5cb1b0abd49c2bc3dced8ebb1c340d51daf6de54d68ef30badb9e99e20cb"
+  },
+  {
+    "file": "audio/cost.wav",
+    "bytes": 843262,
+    "sha256": "2d7932ca843018eb4f61aca8e66406f93ce0747a0bc795beed73d9c6c39fa22e"
+  },
+  {
+    "file": "audio/demo.wav",
+    "bytes": 854502,
+    "sha256": "bffbde16c3c7d6f600684adc93fc116aef519fa849df68dfd7801613a4c07910"
+  },
+  {
+    "file": "audio/install.wav",
+    "bytes": 510754,
+    "sha256": "255b7ce4849051cc85540caaa2cfc4a332546e670ec63d85555b3c6d373dbf16"
+  },
+  {
+    "file": "audio/intro.wav",
+    "bytes": 470878,
+    "sha256": "19394c97e1e93251aeee541a28dcc5c8a4d17b2a10216a644a0834f7b7f8ebbf"
+  },
+  {
+    "file": "audio/narration.wav",
+    "bytes": 5625678,
+    "sha256": "bb6fd39d4d3d3d71d38698e5b2e973abcbb592a282018cd657041e66db574880"
+  },
+  {
+    "file": "audio/originals/asr.json",
+    "bytes": 2352,
+    "sha256": "c979644dcb89d3ff369c00da706b38c1be032ae9598f34c39f3d4c873fd06e82"
+  },
+  {
+    "file": "audio/originals/asr.mp3",
+    "bytes": 41904,
+    "sha256": "876876da2e6343d1bb3a25e1c9bf0115946a7b0c18800cfcf69b46b25eb5e0b7"
+  },
+  {
+    "file": "audio/originals/cost.json",
+    "bytes": 3212,
+    "sha256": "37de163ac45357c31076fe8848b62865405972556bba5f54e112894bdc316e48"
+  },
+  {
+    "file": "audio/originals/cost.mp3",
+    "bytes": 60192,
+    "sha256": "ea83e561ff0d00455736584618eb32fc5b68cd7861e6ae6d85ae70bb76590b3c"
+  },
+  {
+    "file": "audio/originals/demo.json",
+    "bytes": 2888,
+    "sha256": "b13fbec22289cb091d47992729abbc121ac6cca8b61fe4a2737eca7868c1c97f"
+  },
+  {
+    "file": "audio/originals/demo.mp3",
+    "bytes": 60912,
+    "sha256": "15602fbadefa8ac774c60e39327379b9766bbe211eed07cb249d7148454e277d"
+  },
+  {
+    "file": "audio/originals/install.json",
+    "bytes": 2003,
+    "sha256": "ed6f0a1f0e16fe22a419b481345a826f8254e096224e61d9def43cd7d275ec2c"
+  },
+  {
+    "file": "audio/originals/install.mp3",
+    "bytes": 37152,
+    "sha256": "208e2ca36ba745b9483afe940ecfabff8b55b93f45e56801e3a4275375ccd274"
+  },
+  {
+    "file": "audio/originals/intro.json",
+    "bytes": 2076,
+    "sha256": "aab52c4aa3e63e2446b408520a3f952546c1bf8f081db839417db76c2d951df4"
+  },
+  {
+    "file": "audio/originals/intro.mp3",
+    "bytes": 34704,
+    "sha256": "c808026be9489bc8b34efc6f55bf91fc2a10cb67571f931d0a61ddf5aaf3e27c"
+  },
+  {
+    "file": "audio/originals/outro.json",
+    "bytes": 1824,
+    "sha256": "79e82fb463577f6bdace2ca8f206de826e9d7eeac1d9303f4abe7476f7f8b226"
+  },
+  {
+    "file": "audio/originals/outro.mp3",
+    "bytes": 34560,
+    "sha256": "4351263b80e4ef66fc483a8aa6151d54e00cf8f436fb505faa4356ceb0cb8fce"
+  },
+  {
+    "file": "audio/originals/references.json",
+    "bytes": 2617,
+    "sha256": "aa92a9fe554a7596f1c24ed1bfa28f4ff3d9b34abb530f88884156bd548bd903"
+  },
+  {
+    "file": "audio/originals/references.mp3",
+    "bytes": 58320,
+    "sha256": "2bb2f155f0b982bc6d667f65769b45205a07d5d8d12028e42d86e0c2be484e20"
+  },
+  {
+    "file": "audio/originals/settings.json",
+    "bytes": 2456,
+    "sha256": "3c91e1be889e6fb2f9a9b8f995ce10056702d2434e3514c173edaa08911e22dc"
+  },
+  {
+    "file": "audio/originals/settings.mp3",
+    "bytes": 59760,
+    "sha256": "31ed777d04ef5c658e8762d2e29caf26efca2bfc52ff94d4f55fbbed87fa0f5b"
+  },
+  {
+    "file": "audio/outro.wav",
+    "bytes": 470064,
+    "sha256": "57dea7ccbf9b7c2f89dfabf6cd90c960158c72d90c874d3e21e459d9a26d0b28"
+  },
+  {
+    "file": "audio/references.wav",
+    "bytes": 811594,
+    "sha256": "847d61ff87299099e751f590c248755193f3ee752fcb3ccf69da9b864d04a261"
+  },
+  {
+    "file": "audio/settings.wav",
+    "bytes": 837780,
+    "sha256": "641a4992a2986d410edf71268d40002a1d0b1b464979d6630fffa1e9f40dc06e"
+  },
+  {
+    "file": "capture.json",
+    "bytes": 1687,
+    "sha256": "ab086648949b162c32f4cec3e47c85f89e513f357cb8d8e2e91bd72e83c67c5c"
+  },
+  {
+    "file": "clips/player-demo.webm",
+    "bytes": 1062493,
+    "sha256": "f6db7bff9f51bda5d801aad955e2a720d89bd6afc270770c2e29bcaf6eb444b3"
+  },
+  {
+    "file": "fonts/NotoSansSC-VF.ttf",
+    "bytes": 17773244,
+    "sha256": "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a"
+  },
+  {
+    "file": "fonts/OFL.txt",
+    "bytes": 4387,
+    "sha256": "babcfe66c8a098b2fa279bc724a3a342f8124f77ce18941fbcc1bbb39823cded"
+  },
+  {
+    "file": "images/asr.png",
+    "bytes": 46462,
+    "sha256": "34e90a2f64150672af64c08349a14d76d4885c9edff712f64fb89fcc02775931"
+  },
+  {
+    "file": "images/install.png",
+    "bytes": 54368,
+    "sha256": "1b11049aa966c10cd10e786a39b9422efa59eb5a6b536aef90b656d7019ac45a"
+  },
+  {
+    "file": "images/logo.svg",
+    "bytes": 4231,
+    "sha256": "8b9592569e66e40f39427a1c55d181d40c496d7eaad4e3de43b7aff2d3b3a070"
+  },
+  {
+    "file": "images/player-panel.png",
+    "bytes": 476035,
+    "sha256": "5c0f2c2c6e33928466068e7d7dbcde6706b49373cebad05a9e9f79893d7ebc3e"
+  },
+  {
+    "file": "images/settings.png",
+    "bytes": 97280,
+    "sha256": "c576399b932befae0c47e47d4a0fdf13d5d2c7ac87d7d498df071c7d92f930a7"
+  },
+  {
+    "file": "images/website.png",
+    "bytes": 87011,
+    "sha256": "e5737ce9d99a1d0185e4825941480d80390b4800116e2e4bd4a71b6d2a0a49a4"
+  }
+]

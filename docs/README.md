@@ -5,6 +5,7 @@
 
 ## 使用与开发
 
+- [项目待办](todo.md)：后续功能需求与待确定事项。
 - [宠物本地预览](pet-preview.md)：气泡动画、单次费用、分组台词、镜像贴边与图片上传裁剪。
 - [宠物默认资源](../assets/pet/README.md)：默认角色与音效、校验清单及来源说明。
 - [本地Prompt评测环境](../prompt/README.md)：`prompt/`下的614份有效字幕、三项指标、并发试跑及新旧Prompt回归对比。
@@ -13,12 +14,14 @@
 - [共享缓存 API 协议](shared-cache-api.md)
 - [后端运行与管理](../server/README.md)
 - [线上部署配置与操作记录](../server/DEPLOYMENT.md)
+- [线上统计临时空间修复](testing/stats-temp-space-2026-11-01.md)：大payload排序优化、16MiB环境验证、数据备份与仅存储模块发布。
 - [模型输入输出精简方案与决策](compact-prompt-plan.md)
 - [本地语音识别接入设计](local-asr-integration.md)
 - [本地ASR试用说明](asr-trial.md)
 - [0.1.9更新日志](releases/0.1.9.md)
 - [0.1.10更新日志](releases/0.1.10.md)
 - [0.2.0更新日志](releases/0.2.0.md)
+- [1.0.0更新日志](releases/1.0.0.md)
 - [语音模型自有域名与提前下载验收](testing/model-download-2026-10-01.md)
 - [油猴WASM/VAD资源与SRI瘦身](testing/userscript-sri-2026-10-01.md)
 
@@ -27,13 +30,20 @@
 - [Chrome 商店打包与材料](chrome-web-store.md)
 - [商店素材文件说明](../store/README.md)
 - [一分钟介绍视频稿](../store/intro-video-script.md)
+- [Remotion 宣传视频工程](../video/README.md)：最新版图标、官网和扩展实机画面，微软晓晓女声，源素材可重建。
 
 ## 验证记录
+
+- [两档本地试用](testing/two-tier-local-2026-11-08.md)：Chrome扩展接入二元确认、单次格式重试、本地缓存隔离及共享上传硬拦截。
+
+- [共享后端 Node 安全更新](testing/node-security-update-2026-10-23.md)：Node 24.22.1、Brotli 回移修复、数据备份与宿主包后续状态。
 
 - [宠物介绍与首页截图](testing/pet-site-0.2.md)：README、官网实机截图、移动端排版与静态部署。
 
 - [0.2.0打包验收](testing/release-0.2.0-2026-10-08.md)：版本一致性、正式扩展与油猴包、完整性校验和提交范围。
 - [宠物验收](testing/pet-preview-2026-10-08.md)：默认资源、分组台词、自定义音频、启动就绪与首帧布局。
+
+- [官网首页侧边导航](testing/home-sidebar-2026-10-03.md)：桌面／窄屏目录、键盘跳转、滚动高亮、统计故障与无脚本回退。
 
 - [图标与自动保存UI预览](testing/ui-preview-2026-10-03.md)：保持版本号的本地预览，播放器右侧面板、自动保存、开关和全屏回归。
 

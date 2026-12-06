@@ -306,9 +306,9 @@ test("hidden controller exposes the selected subtitle language without adding a 
     assert.equal(f.host.children.length, 0);
     assert.equal(f.snapshot().subtitleSource, "bilibili:en");
     const labels = f.sandbox.BiliSkipPlayer;
-    assert.equal(labels.subtitleLabel("bilibili:ai-zh"), "字幕：中文（AI · ai-zh）");
-    assert.equal(labels.subtitleLabel("bilibili:ja"), "字幕：日文（ja）");
-    assert.equal(labels.subtitleLabel("bilibili:fr"), "字幕：fr（fr）");
+    assert.equal(labels.subtitleLabel("bilibili:ai-zh"), "字幕：中文（AI）");
+    assert.equal(labels.subtitleLabel("bilibili:ja"), "字幕：日文");
+    assert.equal(labels.subtitleLabel("bilibili:fr"), "字幕：fr");
     assert.equal(labels.subtitleLabel(undefined), "");
     f.location.href = "https://www.bilibili.com/video/BV1pFUDBKE8Y/";
     f.tick();
@@ -660,22 +660,32 @@ test("subtitle error preserves public key status and remains a visible error", a
   assert.equal(f.requests.filter((r) => r.type === "ANALYZE").length, 0);
   assert.equal(f.button("跳过当前广告").disabled, true);
 });
-test("clicking back into an already-skipped ad skips again", async () => {
+test("seeking directly into an ad enters manual-visit mode; natural playback re-entry auto-skips", async () => {
   const f = await ready({ settings: { autoSkip: true } });
   assert.equal(f.video.currentTime, 20.05);
   f.finishInternalSeek();
+  // Manually seeking inside the ad stays there instead of bouncing out.
   f.externalSeek(13);
+  assert.equal(f.video.currentTime, 13);
+  assert.equal(f.snapshot().player.canSkip, true);
+  assert.equal(f.snapshot().player.activeSegment?.index, 0);
+  // Nudging inside the same ad keeps manual-visit mode.
+  f.externalSeek(14);
+  assert.equal(f.video.currentTime, 14);
+  // Leaving the ad (seeking before start) resets manual-visit, so natural playback auto-skips again.
+  f.externalSeek(9);
+  assert.equal(f.video.currentTime, 9);
+  f.video.currentTime = 11;
+  f.tick();
   assert.equal(f.video.currentTime, 20.05);
   f.finishInternalSeek();
   f.button("撤销跳过").click();
   f.finishInternalSeek();
   f.tick();
-  assert.equal(f.video.currentTime, 13);
-  f.externalSeek(14);
-  assert.equal(f.video.currentTime, 20.05);
+  assert.equal(f.video.currentTime, 11);
 });
 
-test("playback snapshots identify automatic skips, repeated seeks and manual actions", async () => {
+test("playback snapshots identify automatic skips, natural re-entries and manual actions", async () => {
   const f = await ready({ settings: { autoSkip: true } });
   const first = f.snapshot().player.lastSkip;
   assert.equal(first.automatic, true);
@@ -684,8 +694,9 @@ test("playback snapshots identify automatic skips, repeated seeks and manual act
   first.seconds = 999;
   assert.equal(f.snapshot().player.lastSkip.seconds, 8, "observers receive a copy");
   f.finishInternalSeek();
-  f.video.paused = true;
-  f.externalSeek(14);
+  f.externalSeek(8);
+  f.video.currentTime = 14;
+  f.tick();
   const second = f.snapshot().player.lastSkip;
   assert.ok(second.id > first.id);
   assert.equal(second.automatic, true);
@@ -700,13 +711,17 @@ test("playback snapshots identify automatic skips, repeated seeks and manual act
   f.tick();
   assert.equal(f.snapshot().player.lastSkip, null);
 });
-test("explicit seek skips while paused and preserves the paused state", async () => {
+test("explicit seek into an ad while paused stays in place and exposes manual skip", async () => {
   const f = fixture({ settings: { autoSkip: true } });
   f.video.paused = true;
   await flush();
   f.tick();
   assert.equal(f.video.currentTime, 12);
   f.externalSeek(14);
+  assert.equal(f.video.currentTime, 14);
+  assert.equal(f.video.paused, true);
+  assert.equal(f.snapshot().player.canSkip, true);
+  f.button("跳过当前广告").click();
   assert.equal(f.video.currentTime, 20.05);
   assert.equal(f.video.paused, true);
   f.finishInternalSeek();
@@ -726,7 +741,7 @@ test("external seeking respects disabled auto mode and low-confidence safeguards
   g.externalSeek(14);
   assert.equal(g.video.currentTime, 14);
 });
-test("seeking through intermediate drag positions waits for the settled seek", async () => {
+test("seeking through intermediate drag positions settles without bouncing out of the target ad", async () => {
   const f = fixture({ settings: { autoSkip: true } });
   f.video.paused = true;
   await flush();
@@ -741,9 +756,10 @@ test("seeking through intermediate drag positions waits for the settled seek", a
   }
   f.video.seeking = false;
   f.video.emit("seeked");
-  assert.equal(f.video.currentTime, 20.05);
+  assert.equal(f.video.currentTime, 18);
+  assert.equal(f.snapshot().player.canSkip, true);
 });
-test("preview and slow internal undo retain suppression until an external seek", async () => {
+test("preview and slow internal undo retain suppression until leaving and re-entering naturally", async () => {
   const f = await ready({ settings: { autoSkip: true } });
   f.finishInternalSeek();
   f.button("试听第 1 段边界").click();
@@ -751,7 +767,9 @@ test("preview and slow internal undo retain suppression until an external seek",
   f.video.currentTime = 12;
   f.tick();
   assert.equal(f.video.currentTime, 12);
-  f.externalSeek(14);
+  f.externalSeek(8);
+  f.video.currentTime = 14;
+  f.tick();
   f.finishInternalSeek();
   f.button("撤销跳过").click();
   f.video.seeking = true;

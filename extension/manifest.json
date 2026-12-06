@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "BiliSkip · AI 广告跳过",
-  "version": "0.2.0",
+  "version": "1.0.0",
+  "version_name": "1.0.0",
   "description": "读取 B站字幕和线上共享缓存，直连个人 DeepSeek API 识别广告，在进度条标记区间并按需跳过。",
   "minimum_chrome_version": "120",
   "icons": {
@@ -23,9 +24,10 @@
     "https://*.bilivideo.com/*",
     "https://*.bilivideo.cn/*",
     "https://api.deepseek.com/*",
-    "https://biliskipad.bakapiano.com/*"
+    "https://biliskipad.bakapiano.com/*",
+    "https://cdn.biliskipad.bakapiano.com/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
     {
@@ -37,6 +39,7 @@
         "popup-view.js",
         "player-assets.js",
         "player-panel.js",
+        "skip-notice.js",
         "pet-state.js",
         "pet-assets.js",
         "pet.js",

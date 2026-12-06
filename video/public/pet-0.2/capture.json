@@ -1,0 +1,70 @@
+{
+  "capturedAt": "2026-10-08T16:32:03.975Z",
+  "modelRequests": 0,
+  "apiKeyConfigured": false,
+  "events": [
+    {
+      "kind": "automatic-skip",
+      "seconds": 2.994999999999999,
+      "from": 126.051787,
+      "to": 175.75,
+      "caption": "跳过 49.6 秒恰饭片段~ 吃点白饭不过分吧！"
+    },
+    {
+      "kind": "pet-clicks",
+      "times": [0.6819999999999986, 3.0519999999999996],
+      "caption": "好模型..."
+    }
+  ],
+  "clips": {
+    "work": {
+      "file": "pet-0.2/clips/work.mp4",
+      "seconds": 9.011999999999999,
+      "continuous": true,
+      "muted": true,
+      "crop": "crop=1040:696:0:64"
+    },
+    "work-detail": {
+      "file": "pet-0.2/clips/work-detail.mp4",
+      "seconds": 9.011999999999999,
+      "continuous": true,
+      "muted": true,
+      "crop": "crop=360:430:0:330"
+    },
+    "pat": {
+      "file": "pet-0.2/clips/pat.mp4",
+      "seconds": 6.253,
+      "continuous": true,
+      "muted": true,
+      "crop": "crop=360:430:0:330"
+    }
+  },
+  "attempts": [
+    {
+      "bvid": "BV1Lmd2BAEad",
+      "stage": "ready",
+      "source": "shared",
+      "segments": 2
+    }
+  ],
+  "version": "0.2.0",
+  "video": {
+    "bvid": "BV1Lmd2BAEad",
+    "title": "【MC整合包评测】7.5分,《逆转未来》评测：七转巅峰",
+    "source": "shared",
+    "duration": 526,
+    "segments": [
+      {
+        "start": 0.12,
+        "end": 1.66,
+        "brand": "得物"
+      },
+      {
+        "start": 125.97,
+        "end": 175.7,
+        "brand": "得物"
+      }
+    ]
+  },
+  "status": "passed"
+}

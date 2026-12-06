@@ -5,18 +5,14 @@ import { GMStore } from "../../userscript/storage.js";
 import { normalize, hash } from "../../extension/lib/core.js";
 import { AsrResourceGate, loadAsrResources } from "../../userscript/asr-resources.js";
 import { ASR_VERSION } from "../../extension/lib/asr-config.js";
-import { MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
-import { gmFixture, lockFixture } from "./fixtures.js";
 import {
-  ref,
-  body,
-  video,
-  labels,
-  deferred,
-  flush,
-  jsonOutput,
-  usage,
-} from "../extension/fixtures.js";
+  DEFAULT_CDN_URL,
+  DEFAULT_SHARED_URL,
+  MODEL,
+  PROMPT_VERSION,
+} from "../../extension/lib/constants.js";
+import { gmFixture, lockFixture } from "./fixtures.js";
+import { ref, body, video, deferred, flush, jsonOutput, usage } from "../extension/fixtures.js";
 
 function setup(options = {}) {
   const f = gmFixture(options);
@@ -55,10 +51,12 @@ test("real clients through GM: English subtitles -> model -> local cache -> auto
   assert.equal(request.anonymous, true);
   assert.equal(request.headers.authorization, "Bearer test-only-placeholder");
   assert.equal(JSON.parse(request.data).model, "deepseek-flash");
-  const upload = calls(f, "/v1/candidates")[0].details;
+  const upload = calls(f, "/v2/segments")[0].details;
+  assert.equal(new URL(upload.url).origin, DEFAULT_SHARED_URL);
   assert.equal(upload.anonymous, true);
   assert.equal(upload.headers.authorization, undefined);
   assert.doesNotMatch(upload.data, /test-only-placeholder/);
+  assert.equal(JSON.parse(upload.data).source, "official");
   assert.equal((await f.runtime.db.all("outbox"))[0].status, "sent");
   assert.equal(
     [...f.values.keys()].some((key) => key.includes(":contexts:")),
@@ -68,9 +66,9 @@ test("real clients through GM: English subtitles -> model -> local cache -> auto
   const cached = await analyze(second.runtime);
   assert.equal(cached.record.source, "local-cache");
   assert.equal(calls(second, "/chat/completions").length, 0);
-  assert.equal(calls(second, "/v1/candidates").length, 0);
+  assert.equal(calls(second, "/v2/segments").length, 0);
   await second.runtime.handle({ type: "UPLOAD", video: ref, key: result.record.key });
-  assert.equal(calls(second, "/v1/candidates").length, 0);
+  assert.equal(calls(second, "/v2/segments").length, 0);
 });
 
 test("zero-ad results are uploaded and both upload switches are honored", async () => {
@@ -78,50 +76,128 @@ test("zero-ad results are uploaded and both upload switches are honored", async 
   await authorize(f);
   const result = await analyze(f.runtime);
   assert.deepEqual(result.record.segments, []);
-  assert.deepEqual(JSON.parse(calls(f, "/v1/candidates")[0].details.data).segments, []);
+  assert.deepEqual(JSON.parse(calls(f, "/v2/segments")[0].details.data).segments, []);
   const off = setup();
   await authorize(off);
   await off.runtime.saveSettings({ autoUpload: false });
   const local = await analyze(off.runtime);
-  assert.equal(calls(off, "/v1/candidates").length, 0);
+  assert.equal(calls(off, "/v2/segments").length, 0);
   await off.runtime.handle({ type: "UPLOAD", video: ref, key: local.record.key });
-  assert.equal(calls(off, "/v1/candidates").length, 1);
+  assert.equal(calls(off, "/v2/segments").length, 1);
   await off.runtime.saveSettings({ sharedUpload: false });
   await assert.rejects(off.runtime.handle({ type: "UPLOAD", video: ref, key: local.record.key }), {
     code: "SHARED_DISABLED",
   });
 });
 
-test("shared cache works with a fresh GM store and no configured key", async () => {
+test("shared cache works with a fresh GM store, CDN fallback and no configured key", async () => {
   const first = setup();
   await authorize(first);
   const resultKey = (await analyze(first.runtime)).record.key;
   const record = await first.runtime.db.get("records", resultKey);
+  const prefix = (await hash(ref.bvid)).slice(0, 4);
+  const origins = [];
   const f = setup({
-    handler: async (details) =>
-      new URL(details.url).pathname === "/v1/segments"
-        ? {
-            status: 200,
-            response: new TextEncoder().encode(
-              JSON.stringify({
-                schema_version: 1,
-                status: "published",
-                model: record.model,
-                prompt_version: record.promptVersion,
-                labels: record.labels,
-              }),
-            ).buffer,
-          }
-        : undefined,
+    handler: async (details) => {
+      const url = new URL(details.url);
+      if (url.pathname === `/v2/skip/${prefix}`) {
+        origins.push(url.origin);
+        if (url.origin === DEFAULT_CDN_URL) {
+          return { status: 403, response: new ArrayBuffer(0) };
+        }
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              schema_version: 2,
+              prefix,
+              videos: {
+                [ref.bvid]: [
+                  {
+                    id: 333,
+                    cid: record.video.cid,
+                    duration: record.video.duration,
+                    source: "official",
+                    source_version: record.promptVersion,
+                    model: record.model,
+                    priority: 30,
+                    tsha: record.transcript_sha256,
+                    summary: record.summary,
+                    s: record.segments.map((s) => [s.start, s.end, s.brand, s.reason]),
+                  },
+                ],
+              },
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
   });
   const result = await f.runtime.handle({ type: "GET_PAGE_STATE", video: ref });
   assert.equal(result.record.source, "shared");
+  assert.equal(result.record.decisionMode, "confirmed");
+  assert.equal(result.record.skipSetId, 333);
   assert.equal(result.settings.hasKey, false);
+  assert.deepEqual(origins, [DEFAULT_CDN_URL, DEFAULT_SHARED_URL]);
+  assert.equal(calls(f, "/chat/completions").length, 0);
+});
+
+test("BSBSB historical record hits in userscript with no subtitles and no API key", async () => {
+  const prefix = (await hash(ref.bvid)).slice(0, 4);
+  const f = setup({
+    handler: (details) => {
+      const url = new URL(details.url);
+      if (url.pathname === "/x/player/wbi/v2") {
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({ code: 0, data: { subtitle: { subtitles: [] } } }),
+          ).buffer,
+        };
+      }
+      if (url.pathname === `/v2/skip/${prefix}`) {
+        assert.equal(url.origin, DEFAULT_CDN_URL);
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              schema_version: 2,
+              prefix,
+              videos: {
+                [ref.bvid]: [
+                  {
+                    id: 444,
+                    cid: video.cid,
+                    duration: video.duration,
+                    source: "bsbsb",
+                    source_version: "bsbsb-2026-11-22",
+                    model: "bsbsb",
+                    priority: 25,
+                    tsha: null,
+                    summary: "",
+                    s: [[10, 20, "赞助广告", "BSBSB 历史标记"]],
+                  },
+                ],
+              },
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const result = await f.runtime.handle({ type: "GET_PAGE_STATE", video: ref });
+  assert.equal(result.record.source, "shared");
+  assert.equal(result.record.decisionMode, "confirmed");
+  assert.equal(result.record.sharedSource, "bsbsb");
+  assert.equal(result.record.segments.length, 1);
   assert.equal(calls(f, "/chat/completions").length, 0);
 });
 
 test("keyless userscript explicitly transcribes for shared cache with DeepSeek consent disabled", async () => {
   const ctx = await normalize(video, body, `local-asr:${ASR_VERSION}`);
+  const prefix = (await hash(ref.bvid)).slice(0, 4);
   let asrCalls = 0;
   const f = setup({
     asr: {
@@ -150,15 +226,27 @@ test("keyless userscript explicitly transcribes for shared cache with DeepSeek c
             },
           },
         };
-      } else if (url.pathname === "/v1/segments") {
-        assert.equal(url.searchParams.get("transcript_sha256"), ctx.transcript_sha256);
+      } else if (url.pathname === `/v2/skip/${prefix}`) {
         assert.equal(details.headers.authorization, undefined);
         payload = {
-          schema_version: 1,
-          status: "published",
-          model: MODEL,
-          prompt_version: PROMPT_VERSION,
-          labels: labels(ctx),
+          schema_version: 2,
+          prefix,
+          videos: {
+            [ref.bvid]: [
+              {
+                id: 505,
+                cid: ctx.video.cid,
+                duration: ctx.video.duration,
+                source: "official",
+                source_version: PROMPT_VERSION,
+                model: MODEL,
+                priority: 30,
+                tsha: ctx.transcript_sha256,
+                summary: "ASR共享命中",
+                s: [[10, 20, "测试品牌", "赞助口播"]],
+              },
+            ],
+          },
         };
       }
       return payload
@@ -181,7 +269,7 @@ test("keyless userscript explicitly transcribes for shared cache with DeepSeek c
   assert.equal(result.record.source, "shared");
   assert.equal(asrCalls, 1);
   assert.equal(calls(f, "/chat/completions").length, 0);
-  assert.equal(calls(f, "/v1/candidates").length, 0);
+  assert.equal(calls(f, "/v2/segments").length, 0);
   assert.equal(f.locks.held.size, 0);
   await assert.rejects(
     f.runtime.handle({ type: "GET_PAGE_STATE", video: ref, transcribeForCache: "true" }),
@@ -193,7 +281,7 @@ test("failed auto upload preserves validated records and an explicit retry sends
   let rejectUpload = true;
   const f = setup({
     handler: async (details) => {
-      if (new URL(details.url).pathname === "/v1/candidates" && rejectUpload) {
+      if (new URL(details.url).pathname === "/v2/segments" && rejectUpload) {
         return { status: 429, response: new ArrayBuffer(0) };
       }
     },
@@ -472,7 +560,7 @@ test("ASR resource failure gates audio/model work while subtitles, caches and sa
   const analyzed = await analyze(f.runtime);
   assert.equal(analyzed.record.source, "deepseek");
   assert.equal(analyzed.record.segments.length, 1);
-  assert.equal(calls(f, "/v1/candidates").length, 1);
+  assert.equal(calls(f, "/v2/segments").length, 1);
   assert.equal(calls(f, "/chat/completions").length, 1);
   assert.equal(reads, 1);
   assert.equal((await analyze(f.runtime)).record.source, "local-cache");
@@ -490,4 +578,86 @@ test("ASR resource failure gates audio/model work while subtitles, caches and sa
   assert.equal(cached.subtitleSource, `local-asr:${ASR_VERSION}`);
   assert.equal(reads, 1);
   assert.equal(calls(f, "/x/player/playurl").length, 0);
+});
+
+test("userscript supports arbitrary HTTPS Anthropic gateway and keyless Ollama gateway", async () => {
+  // 1. Custom HTTPS Anthropic gateway
+  const f = setup({
+    handler: (details) => {
+      const url = new URL(details.url);
+      if (url.href === "https://relay.example.com/v1/messages") {
+        assert.equal(details.headers["anthropic-version"], "2023-06-01");
+        assert.equal(details.headers["x-api-key"], "ant-relay-key");
+        assert.equal(details.headers.authorization, undefined);
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              stop_reason: "end_turn",
+              content: [{ type: "text", text: jsonOutput }],
+              usage: { input_tokens: 400, output_tokens: 40 },
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const saved = await f.runtime.saveSettings(
+    {
+      modelProvider: "compatible",
+      gatewayUrl: "https://relay.example.com/v1",
+      gatewayModel: "claude-sonnet-4-20250514",
+      gatewayProtocol: "anthropic",
+      gatewayNoKey: false,
+      consent: true,
+    },
+    "ant-relay-key",
+  );
+  assert.equal(saved.hasKey, true);
+  assert.equal(saved.autoAnalyze, false);
+  const autoOn = await f.runtime.saveSettings({ autoAnalyze: true });
+  assert.equal(autoOn.autoAnalyze, true);
+  const analyzed = await analyze(f.runtime);
+  assert.equal(analyzed.record.model, "claude-sonnet-4-20250514");
+  assert.equal(analyzed.record.segments.length, 1);
+
+  // 2. Keyless Ollama gateway (no Authorization header, autoAnalyze enabled)
+  const ollama = setup({
+    handler: (details) => {
+      const url = new URL(details.url);
+      if (url.href === "http://127.0.0.1:11434/v1/chat/completions") {
+        assert.equal(details.headers.authorization, undefined);
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const ollamaSaved = await ollama.runtime.saveSettings({
+    modelProvider: "compatible",
+    gatewayUrl: "http://127.0.0.1:11434/v1",
+    gatewayModel: "qwen2.5:14b",
+    gatewayProtocol: "openai",
+    gatewayNoKey: true,
+    consent: true,
+  });
+  assert.equal(ollamaSaved.hasKey, true);
+  assert.equal(ollamaSaved.autoAnalyze, false);
+  const ollamaAuto = await ollama.runtime.saveSettings({ autoAnalyze: true });
+  assert.equal(ollamaAuto.autoAnalyze, true);
+  const ollamaRes = await ollama.runtime.handle({
+    type: "ANALYZE",
+    video: ref,
+    force: false,
+    automatic: true,
+  });
+  assert.equal(ollamaRes.record.model, "qwen2.5:14b");
+  assert.equal(ollamaRes.record.segments.length, 1);
 });

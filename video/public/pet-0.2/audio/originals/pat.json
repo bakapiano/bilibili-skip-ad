@@ -1,0 +1,47 @@
+{
+  "text_sha256": "271f047f50b18aca8d2181cc8da698905442b618682c0fcbf7fef4cfad0c6d83",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-08T16:17:42.508817+00:00",
+  "audio_sha256": "a51551bd9278b2717a7170363675a455f4609a670f9cf28b1d9027b7e8aaa876",
+  "duration_seconds": 2.688,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "无聊的时候",
+      "offset": 976250,
+      "duration": 9166660
+    },
+    {
+      "text": "也",
+      "offset": 11095410,
+      "duration": 1071250
+    },
+    {
+      "text": "可以",
+      "offset": 12285830,
+      "duration": 2380830
+    },
+    {
+      "text": "戳",
+      "offset": 14785830,
+      "duration": 2142910
+    },
+    {
+      "text": "一",
+      "offset": 16928750,
+      "duration": 1190410
+    },
+    {
+      "text": "戳",
+      "offset": 18119160,
+      "duration": 3214160
+    }
+  ]
+}

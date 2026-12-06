@@ -1,0 +1,79 @@
+{
+  "capturedAt": "2026-10-03T15:46:52.271Z",
+  "extensionVersion": "0.1.10",
+  "apiKeyConfigured": false,
+  "modelRequests": 0,
+  "screenshots": [
+    {
+      "file": "images/website.png",
+      "url": "https://biliskipad.bakapiano.com/"
+    },
+    {
+      "file": "images/install.png",
+      "url": "https://biliskipad.bakapiano.com/#install"
+    },
+    {
+      "file": "images/settings.png",
+      "source": "original extension options, empty API key"
+    },
+    {
+      "file": "images/asr.png",
+      "source": "original extension options, ASR remains disabled"
+    },
+    {
+      "file": "images/player-panel.png",
+      "url": "https://www.bilibili.com/video/BV1Lmd2BAEad/",
+      "crop": {
+        "x": 41,
+        "y": 113,
+        "width": 1387,
+        "height": 661
+      }
+    }
+  ],
+  "events": [
+    {
+      "kind": "automatic-skip",
+      "clipTime": 3.1109999999999998,
+      "from": 125.97,
+      "to": 175.75
+    },
+    {
+      "kind": "manual-seek-skip",
+      "clipTime": 5.935999999999999,
+      "from": 140,
+      "to": 175.75
+    }
+  ],
+  "video": {
+    "bvid": "BV1Lmd2BAEad",
+    "title": "【MC整合包评测】7.5分,《逆转未来》评测：七转巅峰",
+    "duration": 526,
+    "source": "shared",
+    "segments": [
+      {
+        "start": 0.12,
+        "end": 1.66,
+        "brand": "得物"
+      },
+      {
+        "start": 125.97,
+        "end": 175.7,
+        "brand": "得物"
+      }
+    ]
+  },
+  "clip": {
+    "file": "clips/player-demo.webm",
+    "duration": 7.6450000000000005,
+    "crop": {
+      "x": 41,
+      "y": 113,
+      "width": 1386,
+      "height": 660
+    },
+    "continuous": true,
+    "muted": true
+  },
+  "status": "passed"
+}

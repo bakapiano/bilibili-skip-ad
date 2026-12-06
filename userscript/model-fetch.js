@@ -1,9 +1,13 @@
-import { ASR_MODEL, ASR_MODEL_SOURCES, allowedModelDownload } from "../extension/lib/asr-config.js";
+import {
+  ASR_MODEL,
+  allowedModelDownload,
+  modelDownloadTarget,
+} from "../extension/lib/asr-config.js";
 import { AppError, assert } from "../extension/lib/core.js";
 
 export function createModelFetch(gm) {
   return (url, options = {}) => {
-    const source = ASR_MODEL_SOURCES.find((item) => item.url === url);
+    const source = modelDownloadTarget(url);
     assert(source, "HOST", "模型地址应匹配内置下载源快照。");
     return new Promise((resolve, reject) => {
       let request;
@@ -35,7 +39,7 @@ export function createModelFetch(gm) {
           method: "GET",
           anonymous: true,
           responseType: "arraybuffer",
-          redirect: source.id === "biliskip" ? "error" : "follow",
+          redirect: source.allowRedirect ? "follow" : "error",
           onprogress: (event) => {
             if (finished) {
               return;

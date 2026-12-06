@@ -65,9 +65,16 @@ test("background startup, sender checks and network-error response preserve secr
     const result = await request({ type: "GET_PAGE_STATE", video: ref });
     assert.equal(result.ok, true);
     assert.equal(result.data.error.code, "BILI_NETWORK");
-    assert.match(result.data.error.message, /视频元数据接口/);
+    assert.match(result.data.error.message, /读取 B 站字幕失败/);
     assert.equal(result.data.settings.hasKey, true);
     assert.equal(result.data.settings.consent, true);
+    assert.equal(result.data.settings.localOnly, undefined);
+    assert.equal(result.data.settings.promptVersion, "topic-quotation-v1-local-retry1");
+    assert.equal(result.data.settings.sharedUpload, true);
+    assert.equal(result.data.settings.sharedRead, true);
+    assert.equal(result.data.settings.autoUpload, true);
+    assert.equal(result.data.settings.asrUpload, true);
+    assert.equal(data.settings.sharedUpload, true, "stored preferences are preserved");
     assert.equal(JSON.stringify(result).includes("private-"), false);
     assert.deepEqual(access, [
       { accessLevel: "TRUSTED_CONTEXTS" },
@@ -148,6 +155,47 @@ test("background startup, sender checks and network-error response preserve secr
     );
     assert.equal(invalidPet.error.code, "SETTINGS");
     assert.equal(data.settings.petImage, "");
+    const invalidGateway = await request(
+      {
+        type: "SAVE_SETTINGS",
+        settings: { modelProvider: "compatible", gatewayUrl: "not a url" },
+      },
+      ui,
+    );
+    assert.equal(invalidGateway.ok, false);
+    assert.equal(invalidGateway.error.code, "SETTINGS");
+    assert.doesNotMatch(invalidGateway.error.message, /操作暂未完成/);
+    const ollamaSaved = await request(
+      {
+        type: "SAVE_SETTINGS",
+        settings: {
+          modelProvider: "compatible",
+          gatewayUrl: "http://127.0.0.1:11434/v1",
+          gatewayProtocol: "openai",
+          gatewayNoKey: true,
+          gatewayEndpoint: "",
+          gatewayModel: "",
+        },
+      },
+      ui,
+    );
+    assert.equal(ollamaSaved.ok, true);
+    assert.equal(ollamaSaved.data.gatewayUrl, "http://127.0.0.1:11434/v1");
+    assert.equal(ollamaSaved.data.gatewayNoKey, true);
+    const customCleared = await request(
+      {
+        type: "SAVE_SETTINGS",
+        settings: {
+          modelProvider: "compatible",
+          gatewayUrl: "",
+          gatewayModel: "",
+          gatewayEndpoint: "",
+        },
+      },
+      ui,
+    );
+    assert.equal(customCleared.ok, true);
+    assert.equal(customCleared.data.gatewayUrl, "");
   } finally {
     Object.assign(globalThis, original);
   }

@@ -2,6 +2,21 @@
 
 本文命令和代码路径以仓库根目录为基准。更多文档见 [文档索引](README.md)。
 
+### 可选：OpenAI 兼容模型接口
+
+在「设置 → 模型与隐私」选择「OpenAI 兼容接口」，填写地址及专用 Key。Key 输入完成并离开输入框后自动保存；右侧清除按钮仅在当前地址已存有 Key 时可用。点「获取模型列表」后选择模型即保存，目录不可用时可手动填写模型 ID。获取列表只读，不发字幕或调用推理。手动分析会把标题和字幕发送给所选服务，不再另设授权勾选；前台自动分析仍单独控制，更换服务、地址或模型不会自动开启。
+
+地址可省略协议：例如 `api.openai.com/v1` 默认 HTTPS，`127.0.0.1:7863/v1` 或 `localhost:7863/v1` 默认 HTTP。本机支持显式 HTTPS；远程 HTTP 被拒绝，HTTPS 失败不会降级为 HTTP。
+
+| 服务               | Base URL                    | 模型                                                                                                      |
+| ------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 本机 WorkBuddy2API | `http://127.0.0.1:7863/v1`  | `cn:deepseek-v4.1-flash`                                                                                  |
+| OpenAI 官方        | `https://api.openai.com/v1` | 选账号有权使用、支持 Chat Completions 和 JSON 输出的模型；Chrome 两阶段复核还需支持 high reasoning effort |
+
+调用地址为 Base URL 加 `/chat/completions`，认证头为 `Authorization: Bearer <该服务的 API Key>`，不使用上游登录 Cookie。网关 Key 仅供本人使用，绑定到完整 Base URL，切换地址不会转发旧 Key；不要将管理员 Key 写入发布包。Chrome 支持经授权的 HTTPS 网关和本机回环 HTTP。油猴版为保持网络白名单，仅支持 localhost、127.0.0.1 或 api.openai.com。局域网其他设备不能通过自己的 127.0.0.1 访问这台电脑。
+
+网关沿用各平台已有字幕标注协议，不更改生产 Prompt。结果按服务地址、模型和 Prompt 版本在本机隔离，不上传为 DeepSeek 共享标记；积分仅使用网关返回的 `usage.credit`，缺失时不将 token 折算为 DeepSeek 费用。个人 Key 不应放进普通网站的前端代码；如提供多人共用的托管服务，请在服务端保管上游 Key。
+
 当前源码 `0.2.0` 使用仅广告JSON v2提示词，输入仅含标题和编号字幕，输出`topic`与独立广告`blocks`，保留穿插正文。
 `extension/lib/prompt.js` 和 `extension/lib/model-output.js` 由油猴版共同复用；
 请求发起时复制完整上下文，收到结果后在本地补齐视频身份、字幕哈希并校验时间区间。

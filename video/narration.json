@@ -1,0 +1,71 @@
+[
+  {
+    "id": "intro",
+    "scene": "intro",
+    "text": "搓了一个小插件，用 DeepSeek 识别并跳过B站视频里的恰饭片段。",
+    "captions": ["搓了一个小插件", "用 DeepSeek 识别并跳过", "B站视频里的恰饭片段"]
+  },
+  {
+    "id": "install",
+    "scene": "install",
+    "text": "油猴和 Chrome 扩展都可以用，官网能选择安装方式，也能直接下载 ZIP。",
+    "captions": ["油猴和 Chrome 扩展都可以用", "官网能选择安装方式", "也能直接下载 ZIP"]
+  },
+  {
+    "id": "settings",
+    "scene": "settings",
+    "text": "填好 DeepSeek 的 API Key，确认字幕授权，再开自动分析。新版设置改完自动保存，左侧可以快速切换分区。",
+    "captions": [
+      "填好 DeepSeek 的 API Key",
+      "确认字幕授权，再开自动分析",
+      "新版设置改完自动保存",
+      "左侧可以快速切换分区"
+    ]
+  },
+  {
+    "id": "demo",
+    "scene": "demo",
+    "text": "点播放器里的小电视，就能打开右侧面板。广告会标在进度条上，播放到广告，或者手动点进去，都会自动跳到末尾。",
+    "captions": [
+      "点播放器里的小电视",
+      "就能打开右侧面板",
+      "广告会标在进度条上",
+      "播放到广告，或者手动点进去",
+      "都会自动跳到末尾"
+    ]
+  },
+  {
+    "id": "cost",
+    "scene": "cost",
+    "text": "共享缓存没填 Key 也能用。之前八分钟的视频，识别只花了不到一分钱；命中共享缓存，这轮模型费用就是零。",
+    "captions": [
+      "共享缓存没填 Key 也能用",
+      "之前八分钟的视频",
+      "识别只花了不到一分钱",
+      "命中共享缓存，这轮模型费用就是零"
+    ]
+  },
+  {
+    "id": "asr",
+    "scene": "asr",
+    "text": "遇到没有字幕的视频，还可以按需开启本地语音转写，音频就在自己的电脑里处理。",
+    "captions": ["遇到没有字幕的视频", "还可以按需开启本地语音转写", "音频就在自己的电脑里处理"]
+  },
+  {
+    "id": "references",
+    "scene": "references",
+    "text": "这个项目调研参考了小电视空降助手、Bili Jump AI、Bili Ad Skip 和 Bilibili AI Subtitle，感谢这些项目的作者。",
+    "captions": [
+      "这个项目调研参考了小电视空降助手",
+      "bilijump-ai、biliadskip",
+      "和 bilibili-ai-subtitle",
+      "感谢这些项目的作者"
+    ]
+  },
+  {
+    "id": "outro",
+    "scene": "outro",
+    "text": "官网和 GitHub 放在简介，欢迎来试试，也欢迎提问题、交代码。",
+    "captions": ["官网和 GitHub 放在简介", "欢迎来试试", "也欢迎提问题、交代码"]
+  }
+]

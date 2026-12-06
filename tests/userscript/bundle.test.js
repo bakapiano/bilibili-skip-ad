@@ -165,13 +165,28 @@ function browserFixture(options = {}) {
     },
     click(element) {
       for (const callback of clicks.get(element) || []) {
-        callback({ isTrusted: true, preventDefault() {}, stopPropagation() {} });
+        callback.call(element, {
+          type: "click",
+          target: element,
+          currentTarget: element,
+          isTrusted: true,
+          preventDefault() {},
+          stopPropagation() {},
+        });
       }
     },
     async change(element, isTrusted = true) {
       for (const callback of changes.get(element) || []) {
-        await callback({ isTrusted, preventDefault() {}, stopPropagation() {} });
+        await callback.call(element, {
+          type: "change",
+          target: element,
+          currentTarget: element,
+          isTrusted,
+          preventDefault() {},
+          stopPropagation() {},
+        });
       }
+      await flush();
     },
     close() {
       window.dispatchEvent(new window.Event("pagehide"));
@@ -200,7 +215,7 @@ test("local pet preview userscript renders actual simulated usage and yields to 
     );
     f.click(f.document.querySelector(".biliskip-pet-open"));
     await settle(() => Boolean(f.panel()));
-    await settle(() => f.panel().getElementById("source").textContent === "DeepSeek Flash");
+    await settle(() => f.panel().getElementById("source").textContent === "DeepSeek");
     f.click(f.panel().getElementById("refresh"));
     await settle(() => f.document.querySelector(".biliskip-pet-title").textContent === "");
     assert.equal(f.document.querySelector(".biliskip-pet-bubble").hidden, true);
@@ -281,9 +296,17 @@ test("single-file artifact declares scoped grants and bundles shared business/pl
     assert.ok(bundle.code.includes(`// @grant        ${grant}`));
   }
   assert.match(bundle.code, /@noframes/);
-  assert.doesNotMatch(bundle.code, /@connect\s+\*|@require|@grant\s+unsafeWindow/);
-  for (const domain of ["hf-mirror.com", "huggingface.co", "hf.co"]) {
-    assert.ok(bundle.code.includes(`// @connect      ${domain}`));
+  assert.doesNotMatch(bundle.code, /@require|@grant\s+unsafeWindow/);
+  for (const domain of [
+    "hf-mirror.com",
+    "huggingface.co",
+    "hf.co",
+    "api.anthropic.com",
+    "openrouter.ai",
+    "cdn.biliskipad.bakapiano.com",
+    "*",
+  ]) {
+    assert.ok(bundle.code.includes(`// @connect      ${domain}`), domain);
   }
   assert.doesNotMatch(bundle.code, /\bsk-[a-zA-Z0-9]{24,}\b|\bchrome\.(runtime|tabs|storage)/);
   assert.doesNotThrow(() => new vm.Script(bundle.code));
@@ -308,7 +331,7 @@ test("single-file artifact declares scoped grants and bundles shared business/pl
   );
 });
 
-test("bundled userscript: subtitles/model/upload -> markers -> explicit seek skip -> undo/preview -> SPA", async (t) => {
+test("bundled userscript: subtitles/model/upload -> markers -> manual seek & natural skip -> undo/preview -> SPA", async (t) => {
   const f = browserFixture();
   t.after(() => f.close());
   await settle(
@@ -321,20 +344,25 @@ test("bundled userscript: subtitles/model/upload -> markers -> explicit seek ski
     f.requests.filter(({ details }) => details.url.includes("/chat/completions")).length,
     1,
   );
-  assert.equal(
-    f.requests.filter(({ details }) => details.url.includes("/v1/candidates")).length,
-    1,
-  );
+  assert.equal(f.requests.filter(({ details }) => details.url.includes("/v2/segments")).length, 1);
+  // Manual seek directly into an ad stays there instead of bouncing out.
   f.video.paused = true;
   f.video.currentTime = 12;
   f.video.seeking = true;
   f.video.dispatchEvent(new f.window.Event("seeking"));
   f.video.seeking = false;
   f.video.dispatchEvent(new f.window.Event("seeked"));
-  assert.equal(f.video.currentTime, 20.05);
+  assert.equal(f.video.currentTime, 12);
   assert.equal(f.video.paused, true);
+  // Natural playback crossing from before the ad into it auto-skips cleanly.
+  f.video.paused = false;
+  f.video.currentTime = 8;
+  f.video.dispatchEvent(new f.window.Event("seeked"));
+  f.video.currentTime = 12;
+  f.tick();
+  assert.equal(f.video.currentTime, 20.05);
   await f.menu("BiliSkip · 打开面板");
-  await settle(() => f.panel()?.getElementById("source").textContent === "DeepSeek Flash");
+  await settle(() => f.panel()?.getElementById("source").textContent === "DeepSeek");
   const root = f.panel();
   assert.equal(f.document.getElementById("biliskip-userscript-panel").shadowRoot, null);
   assert.doesNotMatch(root.textContent, /test-only-placeholder/);
@@ -387,15 +415,15 @@ test("bundle menus configure a GM-only key and cleanup listeners/controllers on 
     assert.equal(f.panel().getElementById("settings-panel").hidden, false);
     assert.equal(
       f.panel().getElementById("short-minutes").closest("section").id,
-      "short-video-section",
+      "general-section",
     );
     assert.equal(
       f.panel().getElementById("setting-shortVideoExempt").closest("section").id,
-      "short-video-section",
+      "general-section",
     );
-    assert.notEqual(
+    assert.equal(
       f.panel().getElementById("asr-concurrency").closest("section").id,
-      "short-video-section",
+      "assist-section",
     );
     f.setPrompt("different-synthetic-key");
     await f.menu("BiliSkip · 配置 DeepSeek Key");
@@ -422,7 +450,7 @@ test("bundle starts in raw/default environments and yields playback ownership to
       () => active.document.getElementById("biliskip-userscript-root")?.dataset.state === "ready",
     );
     await active.menu("BiliSkip · 打开面板");
-    await settle(() => active.panel()?.getElementById("source").textContent === "DeepSeek Flash");
+    await settle(() => active.panel()?.getElementById("source").textContent === "DeepSeek");
     assert.equal(active.menus.has("BiliSkip · 查看启动提示"), false);
     assert.equal(active.alerts.length, 0);
     assert.equal(active.values.get("biliskip:v1:deepseekKey"), "test-only-placeholder");
@@ -488,7 +516,7 @@ test("missing ASR resources leave the full subtitle, upload, marker, skip and ca
   assert.equal(root.getElementById("asr-resource-controls").disabled, true);
   assert.equal(root.getElementById("download-model").matches(":disabled"), true);
   assert.equal(root.getElementById("setting-asrUpload").disabled, false);
-  assert.equal(root.getElementById("setting-consent").disabled, false);
+  assert.equal(root.getElementById("setting-consent"), null);
   assert.equal(root.getElementById("setting-autoSkip").disabled, false);
   assert.equal(root.getElementById("setting-sharedRead").disabled, false);
   assert.equal(root.getElementById("check-asr-resources").disabled, false);
@@ -496,8 +524,10 @@ test("missing ASR resources leave the full subtitle, upload, marker, skip and ca
   assert.equal(f.menus.has("BiliSkip · 查看启动提示"), false);
   f.tick();
   assert.equal(f.document.querySelectorAll(".biliskip-native-marker").length, 2);
-  f.video.currentTime = 12;
+  f.video.currentTime = 8;
   f.video.dispatchEvent(new f.window.Event("seeked"));
+  f.video.currentTime = 12;
+  f.tick();
   assert.equal(f.video.currentTime, 20.05);
   f.click(root.getElementById("undo"));
   await flush();
@@ -596,7 +626,7 @@ test("combined shared-service and ASR-resource outages preserve analysis, local 
       settings: { asrEnabled: true },
       network: {
         handler: (details) =>
-          new URL(details.url).hostname === "biliskipad.bakapiano.com"
+          new URL(details.url).hostname.endsWith("biliskipad.bakapiano.com")
             ? { status: 503, response: new ArrayBuffer(0) }
             : undefined,
       },
@@ -622,10 +652,12 @@ test("combined shared-service and ASR-resource outages preserve analysis, local 
     );
     f.tick();
     if (key) {
-      assert.equal(root.getElementById("source").textContent, "DeepSeek Flash");
+      assert.equal(root.getElementById("source").textContent, "DeepSeek");
       assert.equal(f.document.querySelectorAll(".biliskip-native-marker").length, 2);
-      f.video.currentTime = 12;
+      f.video.currentTime = 8;
       f.video.dispatchEvent(new f.window.Event("seeked"));
+      f.video.currentTime = 12;
+      f.tick();
       assert.equal(f.video.currentTime, 20.05);
       f.click(root.getElementById("online"));
       await settle(() => {
@@ -645,6 +677,87 @@ test("combined shared-service and ASR-resource outages preserve analysis, local 
   }
 });
 
+for (const provider of ["deepseek", "compatible"]) {
+  test(`userscript provider fields stay exclusive from ${provider} through switches and remount`, async (t) => {
+    const fixture = browserFixture({
+      key: "",
+      settings: {
+        modelProvider: provider,
+        gatewayUrl: "http://127.0.0.1:7654/v1",
+        autoAnalyze: false,
+        sharedRead: false,
+      },
+    });
+    t.after(() => fixture.close());
+    await fixture.menu("BiliSkip · 设置");
+    const root = fixture.panel();
+    await settle(
+      () =>
+        root.getElementById("provider").value === provider &&
+        root.getElementById("key-state").textContent,
+    );
+    const assertFields = (selected) => {
+      assert.equal(root.getElementById("deepseek-fields").hidden, selected === "compatible");
+      assert.equal(root.getElementById("gateway-fields").hidden, selected !== "compatible");
+    };
+    assertFields(provider);
+    for (const selected of ["compatible", "deepseek", "compatible"]) {
+      root.getElementById("provider").value = selected;
+      await fixture.change(root.getElementById("provider"));
+      assertFields(selected);
+    }
+    fixture.click(root.getElementById("close-panel"));
+    await fixture.menu("BiliSkip · 设置");
+    await settle(() => fixture.panel().getElementById("provider").value === "compatible");
+    assert.equal(fixture.panel().getElementById("deepseek-fields").hidden, true);
+    assert.equal(fixture.panel().getElementById("gateway-fields").hidden, false);
+  });
+}
+
+test("userscript unified settings header, tabs and theme switch work cleanly", async (t) => {
+  const fixture = browserFixture({ key: "", settings: { autoAnalyze: false, sharedRead: false } });
+  t.after(() => fixture.close());
+  await fixture.menu("BiliSkip · 设置");
+  const root = fixture.panel();
+  const header = root.querySelector(".bs-drawer-top");
+  for (const id of ["back-to-video", "settings-status", "retry-save"]) {
+    assert.ok(header.contains(root.getElementById(id)));
+  }
+  const tabs = [...root.querySelectorAll('.bs-drawer-tabs[aria-label="设置分区"] button')];
+  assert.deepEqual(
+    tabs.map((btn) => btn.textContent),
+    ["常规与跳过", "AI 模型", "共享与转写", "桌宠挂件", "本地记录"],
+  );
+  const expectedSections = [
+    "general-section",
+    "model-section",
+    "assist-section",
+    "pet-section",
+    "cache-section",
+  ];
+  for (const [index, tab] of tabs.entries()) {
+    assert.ok(tab.querySelector("svg.bs-icon"));
+    fixture.click(tab);
+    await flush();
+    assert.equal(tab.getAttribute("aria-current"), "page");
+    assert.equal(root.getElementById(expectedSections[index]).hidden, false);
+  }
+  fixture.click(tabs[0]);
+  await flush();
+  fixture.click(root.getElementById("theme-light"));
+  await flush();
+  assert.equal(root.host.dataset.theme, "light");
+  assert.equal(fixture.values.get(SETTINGS_KEY).theme, "light");
+  fixture.click(root.getElementById("theme-dark"));
+  await flush();
+  assert.equal(root.host.dataset.theme, "dark");
+  assert.equal(fixture.values.get(SETTINGS_KEY).theme, "dark");
+  assert.equal(fixture.window.location.hash, "");
+  fixture.click(root.getElementById("back-to-video"));
+  assert.equal(root.getElementById("settings-panel").hidden, true);
+  assert.equal(root.querySelector("main").hidden, false);
+});
+
 test("userscript switches and number controls auto-save and preserve an unrelated failed field", async (t) => {
   const f = browserFixture();
   t.after(() => f.close());
@@ -653,16 +766,10 @@ test("userscript switches and number controls auto-save and preserve an unrelate
   await settle(() => root.getElementById("key-state").textContent.includes("已配置"));
   const toggle = root.getElementById("setting-asrUpload");
   assert.equal(toggle.getAttribute("role"), "switch");
-  const titles = root.querySelectorAll("#settings-panel .settings-section > h3");
-  assert.equal(titles.length, 7);
-  assert.equal(root.querySelector("#pet-section > h3").textContent.trim(), "宠物");
-  for (const title of titles) {
-    assert.ok(title.querySelector(".section-icon svg"));
-    assert.equal(title.querySelector(".section-icon").getAttribute("aria-hidden"), "true");
-  }
-  for (const row of root.querySelectorAll(".switch-row")) {
-    assert.equal(row.firstElementChild.getAttribute("role"), "switch");
-    assert.equal(row.lastElementChild.tagName, "SPAN");
+  const sections = root.querySelectorAll("#settings-panel section");
+  assert.equal(sections.length, 5);
+  for (const input of root.querySelectorAll(".bs-switch")) {
+    assert.equal(input.getAttribute("role"), "switch");
   }
   toggle.checked = false;
   await f.change(toggle, false);
@@ -696,7 +803,7 @@ test("native userscript button opens the drawer, remounts once and yields to an 
   f.click(button);
   await settle(() => f.panel());
   assert.equal(button.getAttribute("aria-expanded"), "true");
-  assert.equal(f.panel().querySelectorAll(".project-links a").length, 2);
+  assert.equal(f.panel().querySelectorAll(".project-links").length, 0);
   f.click(button);
   assert.equal(f.panel(), undefined);
   const controls = f.document.querySelector(".bpx-player-control-bottom-right");

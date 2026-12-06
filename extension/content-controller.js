@@ -30,6 +30,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
   let skipSequence = 0;
   const ignored = new Set();
   const completed = new Set();
+  const manualVisit = new Set();
   const autoAttempted = new Set();
   let seekIntent = null;
   let externalSeek = false;
@@ -99,6 +100,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       externalSeek = true;
       ignored.clear();
       completed.clear();
+      manualVisit.clear();
       lastSkip = null;
     }
   }
@@ -112,17 +114,14 @@ globalThis.BiliSkipContent = function startContent(transport) {
     if (explicit) {
       ignored.clear();
       completed.clear();
+      manualVisit.clear();
       lastSkip = null;
       host.dataset.lastAction = "seek";
-      // An explicit timeline seek is also honored while the player is paused.
-      const segment = currentSegment();
-      if (
-        segment &&
-        settings.autoSkip &&
-        P.automatic(state.record, segment, settings.confidenceThreshold)
-      ) {
-        jump(segment, true);
-        return;
+      // Match SponsorBlock default: manually seeking inside an ad enters manual-visit mode
+      // instead of bouncing the user out, while showing the in-player skip/dismiss notice.
+      const landed = currentSegment();
+      if (landed && state.record) {
+        manualVisit.add(state.record.segments.indexOf(landed));
       }
     }
     render();
@@ -136,6 +135,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
       id: ++skipSequence,
       automatic,
       index,
+      brand: segment.brand || "广告",
+      start: segment.start,
+      end: segment.end,
       from: video.currentTime,
       to: Math.min(video.duration, segment.end + 0.05),
       seconds: Math.max(0, Math.min(video.duration, segment.end) - video.currentTime),
@@ -168,6 +170,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
     if (value) {
       ignored.clear();
       completed.clear();
+      manualVisit.clear();
       lastSkip = null;
     }
     render();
@@ -186,7 +189,8 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     const changed =
       state.record?.key !== result.record?.key ||
-      state.record?.createdAt !== result.record?.createdAt;
+      state.record?.createdAt !== result.record?.createdAt ||
+      state.record?.updatedAt !== result.record?.updatedAt;
     state = result;
     if (result.settings) {
       settings = result.settings;
@@ -195,16 +199,20 @@ globalThis.BiliSkipContent = function startContent(transport) {
     host.dataset.build = settings.buildVersion || "";
     host.dataset.errorCode = result.error?.code || "";
     stage = result.error ? "error" : result.record ? "ready" : "idle";
+    const activeCount = result.record
+      ? result.record.segments.filter((item) => !item.dismissed).length
+      : 0;
     message =
       result.error?.message ||
       result.warning ||
       result.notice ||
       (result.record
-        ? `${result.record.segments.length} 个广告区间已就绪。`
+        ? `${activeCount} 个广告区间已就绪。`
         : `已读取 ${result.cueCount} 条字幕，等待分析。`);
     if (changed) {
       ignored.clear();
       completed.clear();
+      manualVisit.clear();
       lastSkip = null;
     }
     render();
@@ -261,6 +269,18 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
     }
   }
+  function cancelAnalysis() {
+    if (!ref || !analyzing) {
+      return;
+    }
+    const target = ref;
+    analyzing = false;
+    stage = state.record ? "ready" : "idle";
+    host.dataset.errorCode = "";
+    message = "已停止广告识别，可随时重新开始。";
+    render();
+    send({ type: "ABORT_ANALYZE", video: target }).catch(() => {});
+  }
   async function analyze(force, automatic) {
     if (!ref || analyzing || loading) {
       return;
@@ -275,7 +295,14 @@ globalThis.BiliSkipContent = function startContent(transport) {
       apply(await send({ type: "ANALYZE", video: ref, force, automatic }), epoch);
     } catch (error) {
       if (epoch === generation) {
-        showError(error);
+        if (error.code === "CANCELLED") {
+          stage = state.record ? "ready" : "idle";
+          host.dataset.errorCode = "";
+          message = error.message;
+          render();
+        } else {
+          showError(error);
+        }
       }
     } finally {
       if (epoch === generation) {
@@ -334,8 +361,115 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
     }
   }
+  async function mutateSegment(payload) {
+    if (!ref) {
+      return;
+    }
+    const epoch = generation;
+    const previousRecord = state.record;
+    const { action, index, start, end, brand, seekBack } = payload;
+    const now = Date.now();
+    // Apply optimistic local update immediately so timeline and playback react without waiting on IPC.
+    if (state.record && ["dismiss", "restore", "edit"].includes(action)) {
+      const segments = state.record.segments.map((item) => ({ ...item }));
+      const target = segments[index];
+      if (!target) {
+        return;
+      }
+      if (action === "dismiss") {
+        target.dismissed = true;
+        ignored.add(index);
+        if (seekBack && lastSkip && lastSkip.route === ref.route && lastSkip.index === index) {
+          const backTo = Math.max(0, lastSkip.from);
+          lastSkip = null;
+          if (video && !video.seeking) {
+            seekTo(backTo, "undo");
+          }
+        } else if (lastSkip?.index === index) {
+          lastSkip = null;
+        }
+        host.dataset.lastAction = "dismiss";
+      } else if (action === "restore") {
+        target.dismissed = false;
+        ignored.delete(index);
+        completed.delete(index);
+        host.dataset.lastAction = "restore";
+      } else if (action === "edit") {
+        const duration = Number(state.record.video?.duration || video?.duration || 0);
+        const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
+        const nextEnd = Math.round(Math.min(duration, Number(end)) * 10) / 10;
+        if (!Number.isFinite(nextStart) || !Number.isFinite(nextEnd) || nextEnd - nextStart < 1) {
+          return;
+        }
+        target.start = nextStart;
+        target.end = nextEnd;
+        target.edited = true;
+        target.dismissed = false;
+        ignored.delete(index);
+        completed.delete(index);
+        host.dataset.lastAction = "edit";
+      }
+      state = {
+        ...state,
+        record: { ...state.record, segments, localOnly: true, updatedAt: now },
+      };
+      const activeCount = segments.filter((item) => !item.dismissed).length;
+      message =
+        action === "dismiss"
+          ? "已取消该误标广告区间（本地已保存）。"
+          : action === "restore"
+            ? `已恢复该广告区间，共 ${activeCount} 段生效。`
+            : "已微调广告区间边界（本地已保存）。";
+      render();
+    }
+    try {
+      const response = await send({
+        type: "UPDATE_RECORD_SEGMENTS",
+        video: ref,
+        key: previousRecord?.key || "",
+        action,
+        index,
+        start,
+        end,
+        brand,
+        duration: video?.duration || previousRecord?.video?.duration || 0,
+        title: document.title || state.video?.title || "",
+      });
+      if (epoch !== generation) {
+        return;
+      }
+      if (response?.record) {
+        state = {
+          ...state,
+          record: response.record,
+          ...(response.settings ? { settings: response.settings } : {}),
+        };
+        if (action === "add") {
+          host.dataset.lastAction = "add";
+          stage = "ready";
+          message = "已保存手动标记的广告区间。";
+        }
+        render();
+      }
+    } catch (error) {
+      if (epoch === generation) {
+        state = { ...state, record: previousRecord };
+        showError(error);
+      }
+    }
+  }
   function render() {
+    if (valid() && manualVisit.size && state.record?.segments) {
+      const time = video.currentTime;
+      for (const index of [...manualVisit]) {
+        const item = state.record.segments[index];
+        if (!item || time < item.start || time >= item.end) {
+          manualVisit.delete(index);
+        }
+      }
+    }
     const segment = currentSegment();
+    const segmentIndex = segment && state.record ? state.record.segments.indexOf(segment) : -1;
     if (
       segment &&
       settings.autoSkip &&
@@ -343,7 +477,8 @@ globalThis.BiliSkipContent = function startContent(transport) {
       !video.paused &&
       !video.seeking &&
       !externalSeek &&
-      !completed.has(state.record.segments.indexOf(segment)) &&
+      !completed.has(segmentIndex) &&
+      !manualVisit.has(segmentIndex) &&
       P.automatic(state.record, segment, settings.confidenceThreshold)
     ) {
       jump(segment, true);
@@ -354,24 +489,29 @@ globalThis.BiliSkipContent = function startContent(transport) {
     host.dataset.subtitleSource = state.subtitleSource || "";
     host.dataset.video = ref?.route || "";
     const playback = segment
-      ? "当前广告：" + segment.brand + " · " + P.stamp(segment.start) + " → " + P.stamp(segment.end)
+      ? `当前广告：${segment.brand} ${P.formatClock(segment.start)}–${P.formatClock(segment.end)}`
       : lastSkip
-        ? "已跳过 " + (state.record?.segments[lastSkip.index]?.brand || "广告") + "，可撤销返回。"
+        ? `已跳过 ${state.record?.segments[lastSkip.index]?.brand || "广告"}，可随时撤销`
         : "";
     displayedMessage =
       stage === "error" || loading || analyzing || uploading
         ? message
         : awaitMedia
-          ? "等待新视频媒体就绪…"
+          ? "视频正在加载，请稍候…"
           : playback || message;
     const markerRecord = valid() ? state.record : null;
     const markerSegments = markerRecord
       ? markerRecord.segments.filter(
           (item, index) =>
-            !ignored.has(index) && P.automatic(markerRecord, item, settings.confidenceThreshold),
+            !item.dismissed &&
+            !ignored.has(index) &&
+            P.automatic(markerRecord, item, settings.confidenceThreshold),
         )
       : [];
-    timeline.sync(markerRecord, video, markerSegments);
+    const netInfo = markerRecord
+      ? P.netDuration?.(markerRecord, settings.confidenceThreshold) || null
+      : null;
+    timeline.sync(markerRecord, video, markerSegments, netInfo);
     if (state.metrics) {
       host.dataset.apiCalls = String(state.metrics.apiCalls);
       host.dataset.cacheHits = String(state.metrics.cacheHits);
@@ -387,8 +527,28 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
     }
   }
+  function activeVisibleSegment() {
+    if (!valid() || !state.record?.segments?.length) {
+      return null;
+    }
+    const time = video.currentTime;
+    for (const [index, item] of state.record.segments.entries()) {
+      if (!item.dismissed && time >= item.start && time < item.end) {
+        return {
+          index,
+          start: item.start,
+          end: item.end,
+          brand: item.brand || "广告",
+          automatic: P.automatic(state.record, item, settings.confidenceThreshold),
+          ignored: ignored.has(index),
+        };
+      }
+    }
+    return null;
+  }
   function snapshot() {
     const busy = loading || analyzing || uploading;
+    const activeSeg = activeVisibleSegment();
     return {
       ...state,
       activityId,
@@ -397,17 +557,22 @@ globalThis.BiliSkipContent = function startContent(transport) {
       settings,
       settingsReady,
       stage,
+      errorCode: host.dataset.errorCode || "",
       message: displayedMessage,
       busy,
       analyzing,
       uploading,
-      recordToken: state.record ? state.record.key + ":" + state.record.createdAt : "",
+      recordToken: state.record
+        ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}`
+        : "",
       player: {
         ready: valid() && !video.seeking,
         canSkip: Boolean(currentSegment() && !video?.seeking),
         canUndo: Boolean(lastSkip && valid() && !video.seeking),
         lastSkip: lastSkip && valid() ? { ...lastSkip } : null,
+        activeSegment: activeSeg,
         currentTime: video?.currentTime || 0,
+        duration: Number.isFinite(video?.duration) ? video.duration : 0,
         paused: video?.paused ?? true,
       },
     };
@@ -424,20 +589,34 @@ globalThis.BiliSkipContent = function startContent(transport) {
     if (!ref || data.route !== ref.route) {
       fail("SENDER", "视频已切换，请等待弹窗更新后重试。");
     }
+    if (data.action === "cancel") {
+      cancelAnalysis();
+      return snapshot();
+    }
     if (loading || analyzing || uploading) {
       fail("BUSY", "当前任务正在进行，请稍后操作。");
     }
     if (state.exempt && ["analyze", "skip", "preview", "jump", "upload"].includes(data.action)) {
-      fail("EXEMPT", "当前视频已按时长豁免，可在设置中调整分钟数。");
+      fail("EXEMPT", "视频短于设定时长，已按设置跳过识别");
     }
     if (
-      ["analyze", "skip", "undo", "preview", "jump", "upload"].includes(data.action) &&
+      [
+        "analyze",
+        "skip",
+        "undo",
+        "preview",
+        "jump",
+        "upload",
+        "dismiss",
+        "restore",
+        "edit",
+      ].includes(data.action) &&
       data.recordToken !== snapshot().recordToken
     ) {
-      fail("CACHE", "广告标记已更新，请等待弹窗更新后重试。");
+      fail("CACHE", "广告标记已更新，请等待面板刷新后重试");
     }
     if (["skip", "undo", "preview", "jump"].includes(data.action) && (!valid() || video.seeking)) {
-      fail("PLAYER", "请等待当前视频媒体就绪。");
+      fail("PLAYER", "视频正在加载，请稍候…");
     }
     switch (data.action) {
       case "analyze":
@@ -460,7 +639,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
         toggleSkip();
         break;
       case "skip": {
-        const segment = currentSegment();
+        const segment =
+          currentSegment() ||
+          (activeVisibleSegment() ? state.record.segments[activeVisibleSegment().index] : null);
         if (segment) {
           jump(segment);
         }
@@ -484,6 +665,34 @@ globalThis.BiliSkipContent = function startContent(transport) {
           host.dataset.lastAction = "preview";
           render();
         }
+        break;
+      }
+      case "dismiss":
+      case "restore":
+      case "edit": {
+        const index = data.index;
+        if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+          fail("MESSAGE", "广告区间编号异常。");
+        }
+        mutateSegment({
+          action: data.action,
+          index,
+          start: data.start,
+          end: data.end,
+          seekBack: data.seekBack === true,
+        });
+        break;
+      }
+      case "add": {
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+          fail("PLAYER", "请等待当前视频媒体就绪。");
+        }
+        mutateSegment({
+          action: "add",
+          start: data.start,
+          end: data.end,
+          brand: data.brand,
+        });
         break;
       }
       case "upload":
@@ -525,6 +734,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
           return y.width * y.height - x.width * x.height;
         })[0] || null;
     if (next?.route !== ref?.route) {
+      if (analyzing && ref) {
+        send({ type: "ABORT_ANALYZE", video: ref }).catch(() => {});
+      }
       awaitMedia = Boolean(
         ref &&
         candidate &&
@@ -547,6 +759,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       uploading = false;
       ignored.clear();
       completed.clear();
+      manualVisit.clear();
       stage = "loading";
       message = "正在准备当前视频…";
       if (!ref) {

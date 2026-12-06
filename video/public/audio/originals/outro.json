@@ -1,0 +1,92 @@
+{
+  "text_sha256": "a3578c0cba868e474e2ab3751d475dba20579bd150c49024a158ef8d5cbf2733",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:06.877679+00:00",
+  "audio_sha256": "4351263b80e4ef66fc483a8aa6151d54e00cf8f436fb505faa4356ceb0cb8fce",
+  "duration_seconds": 5.76,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "官网",
+      "offset": 954580,
+      "duration": 3750000
+    },
+    {
+      "text": "和",
+      "offset": 4818330,
+      "duration": 1477080
+    },
+    {
+      "text": "GitHub",
+      "offset": 6409160,
+      "duration": 5000000
+    },
+    {
+      "text": "放",
+      "offset": 11636250,
+      "duration": 1590830
+    },
+    {
+      "text": "在",
+      "offset": 13227080,
+      "duration": 1136250
+    },
+    {
+      "text": "简介",
+      "offset": 14477080,
+      "duration": 4886250
+    },
+    {
+      "text": "欢迎",
+      "offset": 21863750,
+      "duration": 2954580
+    },
+    {
+      "text": "来",
+      "offset": 24931660,
+      "duration": 1590830
+    },
+    {
+      "text": "试试",
+      "offset": 26522910,
+      "duration": 4659160
+    },
+    {
+      "text": "也",
+      "offset": 33568330,
+      "duration": 1363750
+    },
+    {
+      "text": "欢迎",
+      "offset": 35045410,
+      "duration": 3068330
+    },
+    {
+      "text": "提",
+      "offset": 38227080,
+      "duration": 1590830
+    },
+    {
+      "text": "问题",
+      "offset": 39818330,
+      "duration": 4659160
+    },
+    {
+      "text": "交",
+      "offset": 46068330,
+      "duration": 1931660
+    },
+    {
+      "text": "代码",
+      "offset": 48000000,
+      "duration": 4318330
+    }
+  ]
+}

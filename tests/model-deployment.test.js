@@ -53,3 +53,19 @@ test("both deployment packages include the badge module required by the cache AP
     assert.ok(text.includes("server/badges.js"), file);
   }
 });
+
+test("store-only deployment limits its package and checks statistics and both data tables", async () => {
+  const ps = await readFile(new URL("../server/deploy-api.ps1", import.meta.url), "utf8");
+  const shell = await readFile(new URL("../server/deploy/api.sh", import.meta.url), "utf8");
+  assert.match(ps, /\[switch\]\$StoreOnly/);
+  assert.match(ps, /if \(\$StoreOnly\) \{\s*\$files = @\('server\/store\.js'\)/);
+  assert.ok(shell.includes("[[ $mode == full || $mode == store-only ]]"));
+  assert.ok(shell.includes('[[ $(tar -tzf "$bundle") == server/store.js ]]'));
+  assert.ok(shell.includes('diff -qr "$previous/site" "$release_dir/site"'));
+  assert.match(shell, /if \[\[ \$mode == full \]\]; then\s*nginx_changed=1/);
+  assert.ok(shell.includes("snapshot.transcripts"));
+  assert.ok(shell.includes("assert.equal(changedTranscripts, 0)"));
+  assert.ok(shell.includes("https://biliskipad.bakapiano.com/v1/stats"));
+  assert.ok(shell.includes("latest-active-per-video-part-ad-duration"));
+  assert.ok(shell.includes("trap rollback EXIT"));
+});

@@ -1,8 +1,54 @@
 # 线上部署记录与操作说明
 
+## 统计接口临时空间修复（2026-11-01）
+
+22:08（北京时间）通过`server/deploy-api.ps1 -StoreOnly`部署release `20261101-220808-798d3505c255`。
+只替换`server/store.js`：统计排序仅携带记录ID，取出最新有效记录后再聚合，解决16MiB临时挂载耗尽导致统计及徽章500的问题。
+数据库、网站、下载包、Nginx、Compose及其余运行模块保留。
+
+- 部署前备份`/srv/biliskipad/data/backups/pre-20261101-220808-798d3505c255.sqlite`，11,771条缓存；既有缓存和1,525条转写逐条核对变化/缺失0条。
+- `npm run verify`通过461项测试；原临时空间配置下真实只读预检通过，独立汇总一致；公网统计、三个徽章及已有共享缓存GET均200。
+- 详见[统计修复验收](../docs/testing/stats-temp-space-2026-11-01.md)。
+
+## Node 安全更新（2026-10-23）
+
+线上 API 已于 2026-10-23 15:57（北京时间）更新至 Node.js 24.22.1，固定镜像 digest：
+`sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205`。
+该安全版回移 CVE-2026-111497 的 Brotli 修复，内置 Brotli 版本字符串仍为 1.2.0。
+当前代码 release 继续为 `20261009-011233-0fb908d968f4`，站点、下载、Nginx 配置与数据库内容保持原样。
+升级前一致性备份包含 7,769 条广告缓存和 855 条转写，升级后逐条核对既有记录变化为 0。
+API、统计、徽章及缓存查询检查通过；宿主 Brotli 1.1.0-4.oc9 的发行版仓库尚仅提供原版本，宿主包保持待处理。
+详见 [安全更新验收](../docs/testing/node-security-update-2026-10-23.md)。
+
+## 官网GitHub标志（2026-10-03）
+
+当前release：`20261003-232519-689a31e481fc`。通过`server/deploy-site.ps1`将首页、隐私页顶部GitHub入口的代码符号替换为Primer Octicons GitHub标志，同源文件`/assets/github.svg`内保留MIT许可。
+
+- 前置验证342项测试通过；公网浏览器读取的新图标与扩展中的许可源文件SHA-256一致。
+- 部署前备份`/srv/biliskipad/data/backups/pre-site-20261003-232519-689a31e481fc.sqlite`，778条广告缓存，SHA-256为`81609c8066c22721365a12cd2c94667bc9e822b0f649d90ed2ab164d49991fa7`；原记录变更／缺失0条。
+- 官网固定0.1.9 ZIP继续保持既有哈希`0aa49c3301162f2aedfeab9ff3fdbb425a7aaab0a184df0c070ce82976aec20f`，本轮新版UI包单独交付供试用。
+- 日志`.tmp/website-github-icon-deploy.log`；公网验收`.tmp/brand-handoff-live.json`。GitHub README采用确认后的电视SVG，单独提交`c13cb2b`已推送。
+
+## 官网侧边导航（2026-10-03）
+
+该次release：`20261003-231011-0b5ae190d096`，通过`server/deploy-site.ps1`上线六个带图标的分区锚点导航。桌面固定左侧，960px及以下横向排列，支持滚动高亮与键盘跳转；导航脚本为同源`/assets/navigation.js`。
+
+- 全量341项测试通过，真实公网页面1440／960／390／320px验收、统计503隔离模拟和关闭JavaScript回退通过，报告`.tmp/home-sidebar-HPLSXU/report.json`。
+- 部署前备份`/srv/biliskipad/data/backups/pre-site-20261003-231011-0b5ae190d096.sqlite`，772条广告缓存；备份SHA-256为`f0a45508ea7331dbdbfdfd4b0c35c5e183d8b911f7c5ebbdd6565ca83c308836`。部署后原记录变更／缺失0条。
+- 固定ZIP继续为0.1.9，SHA-256保持`0aa49c3301162f2aedfeab9ff3fdbb425a7aaab0a184df0c070ce82976aec20f`；容器`healthy`。本地扩展／油猴预览保持独立发布。
+- 日志`.tmp/home-sidebar-deploy.log`，页面及静态脚本公网HTTP核验通过。
+
+## 官网新图标（2026-10-03）
+
+该次release：`20261003-225600-bb71f274ab19`。通过`server/deploy-site.ps1`发布官网素材：介绍区、页眉、隐私页品牌及favicon使用蓝色电视／金币SVG，资源URL增加内容哈希查询参数。
+
+- 官网公开ZIP继续为0.1.9，固定下载SHA-256保持`0aa49c3301162f2aedfeab9ff3fdbb425a7aaab0a184df0c070ce82976aec20f`；本地扩展／油猴UI预览按独立发布流程处理。
+- 部署前备份：`/srv/biliskipad/data/backups/pre-site-20261003-225600-bb71f274ab19.sqlite`，765条广告缓存，SHA-256为`a396503d11eee40b9cfa4fd3e6de0dc750c05ef3fa12970be7c4a7f1fdaceedc`；部署后逐条比对变更／缺失0条。
+- 前置全量验证337项通过；公网SVG与`store/icons/biliskip-tv-coin.svg`逐字节哈希一致，官网健康检查通过。日志`.tmp/site-branding-deploy.log`。
+
 ## 当前官网下载版本：0.1.9（2026-10-03）
 
-当前release：`20261003-215743-016fbdab9cc5`。使用`server/deploy.ps1`发布经验证的扩展ZIP及官网，
+该次release：`20261003-215743-016fbdab9cc5`。使用`server/deploy.ps1`发布经验证的扩展ZIP及官网，
 固定下载`/downloads/biliskip.zip`、版本下载`/downloads/biliskip-0.1.9.zip`和各自SHA-256文件同步更新。
 首页及隐私页版本说明均使用0.1.9。旧`/downloads/biliskip-0.1.6.zip`及校验文件保留。
 
@@ -51,7 +97,7 @@ Chrome 扩展
   → /srv/biliskipad/current/site/（静态介绍页、隐私页、截图与扩展下载）
 ```
 
-- 镜像：Node 24.21.0 Debian bookworm-slim，Compose 固定镜像 SHA-256。
+- 镜像：Node 24.22.1 Debian bookworm-slim，Compose 固定镜像 SHA-256。
 - 独立 Compose 项目名：`biliskipad`；服务名：`api`。
 - Linux host 网络；应用只监听本机回环地址。
 - 进程 UID/GID：`1000:1000`；只读根文件系统、256MiB 内存上限、0.5 CPU、64 PID 上限。

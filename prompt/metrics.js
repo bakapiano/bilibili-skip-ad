@@ -8,6 +8,14 @@ export const METRIC_POLICY = Object.freeze({
   iouAggregation: "macro-positive-reference",
   rateAggregation: "summed-seconds",
 });
+export const CONFIRMED_METRIC_POLICY = Object.freeze({
+  version: "confirmed-time-rates-v1",
+  confidenceThreshold: null,
+  selection: "first-pass-ad-or-review-yes",
+  protection: "confirmed-segment-duration>=50%",
+  iouAggregation: "macro-positive-reference",
+  rateAggregation: "summed-seconds",
+});
 const EPSILON = 0.001;
 const ratio = (numerator, denominator) => (denominator > 0 ? numerator / denominator : null);
 const ranges = (items, duration) => {
@@ -56,6 +64,29 @@ export function evaluate(video, segments, reference) {
   const effective = segments.filter((s) =>
     globalThis.BiliSkipPlayer.automatic({ video, segments }, s, METRIC_POLICY.confidenceThreshold),
   );
+  return scoreIntervals(video, segments, effective, reference, protectedByCoverage);
+}
+
+export function evaluateConfirmed(video, segments, reference) {
+  if (!Number.isFinite(video.duration) || video.duration <= 0) {
+    throw new Error("评测视频时长异常。");
+  }
+  ranges(segments, video.duration);
+  if (segments.some((segment) => Object.hasOwn(segment, "confidence"))) {
+    throw new Error("二元确认结果不应包含伪造的数字评分。");
+  }
+  const protectedByCoverage =
+    segments.reduce((sum, segment) => sum + segment.end - segment.start, 0) >= video.duration * 0.5;
+  return scoreIntervals(
+    video,
+    segments,
+    protectedByCoverage ? [] : segments,
+    reference,
+    protectedByCoverage,
+  );
+}
+
+function scoreIntervals(video, segments, effective, reference, protectedByCoverage) {
   const preserve = ranges(reference.preserve || [], video.duration);
   const bodyPreserveOverlap = intervalDiff(effective, preserve).overlapSeconds;
   if (!reference.available) {
@@ -123,11 +154,16 @@ export function aggregateMetrics(results) {
 }
 
 export function evaluateRun(run) {
+  const confirmed = run.metricPolicy?.version === CONFIRMED_METRIC_POLICY.version;
+  if (confirmed && digest(run.metricPolicy) !== digest(CONFIRMED_METRIC_POLICY)) {
+    throw new Error("二元确认评测口径不匹配。");
+  }
+  const scorer = confirmed ? evaluateConfirmed : evaluate;
   const results = run.results.map((row) => {
     if (row.status !== "done" || !row.referenceSnapshot || !row.video) {
       return row;
     }
-    return { ...row, evaluation: evaluate(row.video, row.segments, row.referenceSnapshot) };
+    return { ...row, evaluation: scorer(row.video, row.segments, row.referenceSnapshot) };
   });
   return { ...run, results, metrics: aggregateMetrics(results) };
 }

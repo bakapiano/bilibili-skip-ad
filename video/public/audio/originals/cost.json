@@ -1,0 +1,172 @@
+{
+  "text_sha256": "b80ffd1dadcbd1311ad09fb1b6e86e165f66237bb44da991ba3c9b1e4d294721",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:03.784013+00:00",
+  "audio_sha256": "ea83e561ff0d00455736584618eb32fc5b68cd7861e6ae6d85ae70bb76590b3c",
+  "duration_seconds": 10.032,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "共享",
+      "offset": 954580,
+      "duration": 3295410
+    },
+    {
+      "text": "缓存",
+      "offset": 4363750,
+      "duration": 5227080
+    },
+    {
+      "text": "没",
+      "offset": 10500000,
+      "duration": 1590830
+    },
+    {
+      "text": "填",
+      "offset": 12090830,
+      "duration": 2045410
+    },
+    {
+      "text": "Key",
+      "offset": 14136250,
+      "duration": 1931660
+    },
+    {
+      "text": "也",
+      "offset": 16295410,
+      "duration": 1250000
+    },
+    {
+      "text": "能",
+      "offset": 17545410,
+      "duration": 1590830
+    },
+    {
+      "text": "用",
+      "offset": 19136250,
+      "duration": 2500000
+    },
+    {
+      "text": "之前",
+      "offset": 26704580,
+      "duration": 3750000
+    },
+    {
+      "text": "八分钟",
+      "offset": 30681660,
+      "duration": 4204580
+    },
+    {
+      "text": "的",
+      "offset": 34886250,
+      "duration": 681660
+    },
+    {
+      "text": "视频",
+      "offset": 35681660,
+      "duration": 5113750
+    },
+    {
+      "text": "识别",
+      "offset": 43068330,
+      "duration": 3408750
+    },
+    {
+      "text": "只",
+      "offset": 46477080,
+      "duration": 2840830
+    },
+    {
+      "text": "花",
+      "offset": 50113750,
+      "duration": 1931660
+    },
+    {
+      "text": "了",
+      "offset": 52045410,
+      "duration": 681660
+    },
+    {
+      "text": "不",
+      "offset": 52954580,
+      "duration": 795410
+    },
+    {
+      "text": "到",
+      "offset": 53750000,
+      "duration": 1363750
+    },
+    {
+      "text": "一",
+      "offset": 55227080,
+      "duration": 1136250
+    },
+    {
+      "text": "分",
+      "offset": 56363750,
+      "duration": 1817910
+    },
+    {
+      "text": "钱",
+      "offset": 58181660,
+      "duration": 3295410
+    },
+    {
+      "text": "命中",
+      "offset": 64886250,
+      "duration": 3068330
+    },
+    {
+      "text": "共享",
+      "offset": 68181660,
+      "duration": 3181660
+    },
+    {
+      "text": "缓存",
+      "offset": 71477080,
+      "duration": 5227080
+    },
+    {
+      "text": "这",
+      "offset": 79318330,
+      "duration": 1477080
+    },
+    {
+      "text": "轮",
+      "offset": 80795410,
+      "duration": 1250000
+    },
+    {
+      "text": "模型",
+      "offset": 82159160,
+      "duration": 3863750
+    },
+    {
+      "text": "费用",
+      "offset": 86136250,
+      "duration": 3295410
+    },
+    {
+      "text": "就",
+      "offset": 89659160,
+      "duration": 1136250
+    },
+    {
+      "text": "是",
+      "offset": 90795410,
+      "duration": 1363750
+    },
+    {
+      "text": "零",
+      "offset": 92159160,
+      "duration": 2954580
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "durationInFrames": 565,
+  "voice": "AI 配音 · 微软晓晓",
+  "voiceId": "zh-CN-XiaoxiaoNeural",
+  "ttsRate": "+5%",
+  "captionTiming": "Microsoft WordBoundary / 100ns",
+  "speed": 1,
+  "rawSeconds": 17.871375,
+  "pacing": {
+    "introFrames": 3,
+    "gapFrames": 3,
+    "endFrames": 9,
+    "headMarginSeconds": 0.06,
+    "tailMarginSeconds": 0.1
+  },
+  "segments": [
+    {
+      "id": "arrival",
+      "scene": "arrival",
+      "from": 3,
+      "durationInFrames": 84,
+      "audioDuration": 2.680271,
+      "rawDuration": 2.683792,
+      "trimStart": 0.037625000000000006,
+      "audio": "pet-0.2/audio/arrival.wav",
+      "captions": [
+        {
+          "text": "吃白饭但是干活的",
+          "from": 4,
+          "durationInFrames": 46
+        },
+        {
+          "text": "大肥鱼来了",
+          "from": 50,
+          "durationInFrames": 34
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "scene": "work",
+      "from": 87,
+      "durationInFrames": 145,
+      "audioDuration": 4.702146,
+      "rawDuration": 4.707583,
+      "trimStart": 0.037625000000000006,
+      "audio": "pet-0.2/audio/work.wav",
+      "captions": [
+        {
+          "text": "让这个大肥鱼",
+          "from": 88,
+          "durationInFrames": 36
+        },
+        {
+          "text": "帮你自动识别并跳过",
+          "from": 124,
+          "durationInFrames": 54
+        },
+        {
+          "text": "视频中的恰饭片段",
+          "from": 178,
+          "durationInFrames": 51
+        }
+      ]
+    },
+    {
+      "id": "pat",
+      "scene": "pat",
+      "from": 232,
+      "durationInFrames": 69,
+      "audioDuration": 2.192854,
+      "rawDuration": 2.195708,
+      "trimStart": 0.037625000000000006,
+      "audio": "pet-0.2/audio/pat.wav",
+      "captions": [
+        {
+          "text": "无聊的时候",
+          "from": 233,
+          "durationInFrames": 30
+        },
+        {
+          "text": "也可以戳一戳",
+          "from": 263,
+          "durationInFrames": 35
+        }
+      ]
+    },
+    {
+      "id": "thanks",
+      "scene": "thanks",
+      "from": 301,
+      "durationInFrames": 123,
+      "audioDuration": 3.977438,
+      "rawDuration": 3.981417,
+      "trimStart": 0.037625000000000006,
+      "audio": "pet-0.2/audio/thanks.wav",
+      "captions": [
+        {
+          "text": "灵感来自于 DSH 的余额挂件",
+          "from": 302,
+          "durationInFrames": 82
+        },
+        {
+          "text": "感谢原作者",
+          "from": 384,
+          "durationInFrames": 37
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "scene": "outro",
+      "from": 424,
+      "durationInFrames": 132,
+      "audioDuration": 4.292875,
+      "rawDuration": 4.302875,
+      "trimStart": 0.037625000000000006,
+      "audio": "pet-0.2/audio/outro.wav",
+      "captions": [
+        {
+          "text": "欢迎试用",
+          "from": 425,
+          "durationInFrames": 33
+        },
+        {
+          "text": "插件的详细介绍",
+          "from": 458,
+          "durationInFrames": 43
+        },
+        {
+          "text": "可以参考上一期视频",
+          "from": 501,
+          "durationInFrames": 52
+        }
+      ]
+    }
+  ]
+}

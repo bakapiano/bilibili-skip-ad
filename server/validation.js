@@ -213,6 +213,202 @@ export function validateCandidate(payload, idempotencyKey) {
   return cacheIdentity(identity);
 }
 
+export const V2_PRIORITIES = Object.freeze({
+  official: 30,
+  bsbsb_locked: 25,
+  custom: 20,
+  bsbsb: 10,
+});
+
+const V2_UPLOAD_SOURCES = new Set(["official", "custom"]);
+const V2_ALL_SOURCES = new Set(["official", "custom", "bsbsb"]);
+const V2_MODEL_PATTERN = /^[A-Za-z0-9._:/@+-]{1,120}$/;
+const V2_FORBIDDEN_MODEL_PATTERN = /(?:\/\/|https?:|www\.|sk-|bearer|api[_-]?key|token=)/i;
+
+export function bvidPrefix(bvid) {
+  return createHash("sha256").update(bvid).digest("hex").slice(0, 4);
+}
+
+export function validatePrefix(prefix) {
+  requireValue(typeof prefix === "string" && /^[a-f0-9]{4}$/.test(prefix), "前缀格式异常。");
+  return prefix;
+}
+
+function validateModelName(value) {
+  requireValue(typeof value === "string", "模型名称格式异常。");
+  const trimmed = value.trim();
+  requireValue(
+    trimmed.length > 0 &&
+      trimmed.length <= 120 &&
+      V2_MODEL_PATTERN.test(trimmed) &&
+      !V2_FORBIDDEN_MODEL_PATTERN.test(trimmed),
+    "模型名称格式异常或包含敏感信息。",
+  );
+  return trimmed;
+}
+
+function hasControlChar(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateSourceVersion(value) {
+  requireValue(
+    typeof value === "string" &&
+      value.trim().length > 0 &&
+      value.length <= 80 &&
+      !hasControlChar(value),
+    "来源版本格式异常。",
+  );
+  return value.trim();
+}
+
+export function validateV2Segments(payload) {
+  exactKeys(payload, [
+    "schema_version",
+    "bvid",
+    "cid",
+    "duration",
+    "transcript_sha256",
+    "source",
+    "source_version",
+    "model",
+    "summary",
+    "segments",
+  ]);
+  requireValue(payload.schema_version === 2, "协议版本异常。");
+  requireValue(
+    typeof payload.bvid === "string" && /^BV[0-9A-Za-z]{10}$/.test(payload.bvid),
+    "BV 号格式异常。",
+  );
+  requireValue(positiveInteger(payload.cid), "CID 异常。");
+  requireValue(
+    Number.isFinite(payload.duration) && payload.duration > 0 && payload.duration <= 86400,
+    "视频时长异常。",
+  );
+  requireValue(
+    typeof payload.transcript_sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(payload.transcript_sha256),
+    "字幕指纹格式异常。",
+  );
+  requireValue(V2_UPLOAD_SOURCES.has(payload.source), "提交来源异常。");
+  const sourceVersion = validateSourceVersion(payload.source_version);
+  const model = validateModelName(payload.model);
+  requireValue(text(payload.summary, 2000, true), "识别总结异常。");
+  requireValue(
+    Array.isArray(payload.segments) && payload.segments.length <= 50,
+    "广告区间数量异常。",
+  );
+  const normalizedSegments = [];
+  let previousEnd = 0;
+  let totalAdDuration = 0;
+  for (const segment of payload.segments) {
+    requireValue(Array.isArray(segment) && segment.length === 4, "广告区间元组格式异常。");
+    const [start, end, brand, reason] = segment;
+    requireValue(
+      Number.isFinite(start) &&
+        Number.isFinite(end) &&
+        start >= 0 &&
+        start >= previousEnd &&
+        start < end &&
+        end <= payload.duration,
+      "广告时间异常或重叠。",
+    );
+    requireValue(text(brand, 200) && text(reason, 2000), "品牌或理由异常。");
+    normalizedSegments.push([start, end, brand.trim(), reason.trim()]);
+    totalAdDuration += end - start;
+    previousEnd = end;
+  }
+  if (normalizedSegments.length > 0) {
+    requireValue(totalAdDuration < payload.duration * 0.5, "广告总时长超过视频时长一半。");
+  }
+  return {
+    hash_prefix: bvidPrefix(payload.bvid),
+    bvid: payload.bvid,
+    cid: payload.cid,
+    duration: payload.duration,
+    transcript_sha256: payload.transcript_sha256,
+    source: payload.source,
+    source_version: sourceVersion,
+    model,
+    priority: payload.source === "official" ? V2_PRIORITIES.official : V2_PRIORITIES.custom,
+    segments: normalizedSegments,
+    summary: payload.summary,
+  };
+}
+
+export function validateV2Feedback(payload) {
+  requireValue(payload && typeof payload === "object" && !Array.isArray(payload), "请求格式异常。");
+  const keys = Object.keys(payload);
+  if ("schema_version" in payload) {
+    requireValue(payload.schema_version === 2, "协议版本异常。");
+  }
+  requireValue(payload.vote === "down", "反馈类型异常。");
+  if ("skip_set_id" in payload) {
+    const allowed = new Set(["schema_version", "skip_set_id", "vote"]);
+    requireValue(
+      keys.every((key) => allowed.has(key)),
+      "反馈请求字段异常。",
+    );
+    requireValue(positiveInteger(payload.skip_set_id), "标记编号异常。");
+    return {
+      by: "id",
+      skip_set_id: payload.skip_set_id,
+      vote: "down",
+    };
+  }
+  const allowed = new Set([
+    "schema_version",
+    "bvid",
+    "cid",
+    "source",
+    "source_version",
+    "transcript_sha256",
+    "vote",
+  ]);
+  requireValue(
+    keys.every((key) => allowed.has(key)),
+    "反馈请求字段异常。",
+  );
+  requireValue(
+    typeof payload.bvid === "string" && /^BV[0-9A-Za-z]{10}$/.test(payload.bvid),
+    "BV 号格式异常。",
+  );
+  requireValue(Number.isSafeInteger(payload.cid) && payload.cid >= 0, "CID 异常。");
+  requireValue(V2_ALL_SOURCES.has(payload.source), "来源字段异常。");
+  const sourceVersion = validateSourceVersion(payload.source_version);
+  let hasTsha = false;
+  let transcriptSha256 = null;
+  if ("transcript_sha256" in payload) {
+    hasTsha = true;
+    if (payload.transcript_sha256 === null || payload.transcript_sha256 === "") {
+      transcriptSha256 = null;
+    } else {
+      requireValue(
+        typeof payload.transcript_sha256 === "string" &&
+          /^[a-f0-9]{64}$/.test(payload.transcript_sha256),
+        "字幕指纹格式异常。",
+      );
+      transcriptSha256 = payload.transcript_sha256;
+    }
+  }
+  return {
+    by: "identity",
+    bvid: payload.bvid,
+    cid: payload.cid,
+    source: payload.source,
+    source_version: sourceVersion,
+    hasTsha,
+    transcript_sha256: transcriptSha256,
+    vote: "down",
+  };
+}
+
 export function validateTranscript(payload, idempotencyKey) {
   exactKeys(payload, [
     "schema_version",

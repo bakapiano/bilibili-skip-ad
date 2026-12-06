@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BilibiliClient } from "../../extension/lib/bilibili.js";
 import { DeepSeekClient, SharedClient } from "../../extension/lib/providers.js";
-import { MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
-import { context, labels, usage, defaults, json, jsonOutput } from "./fixtures.js";
+import { context, sharedMatch, v2Bucket, usage, defaults, json, jsonOutput } from "./fixtures.js";
 
 test("Bilibili native-like fetch retains the global receiver", async () => {
   const client = new BilibiliClient(function () {
@@ -29,18 +28,11 @@ test("DeepSeek native-like fetch retains the global receiver", async () => {
 });
 test("shared native-like fetch retains the global receiver", async () => {
   const ctx = await context();
+  const bucket = await v2Bucket(ctx);
   const client = new SharedClient(
     function () {
       assert.equal(this, globalThis);
-      return Promise.resolve(
-        json({
-          schema_version: 1,
-          status: "published",
-          model: MODEL,
-          prompt_version: PROMPT_VERSION,
-          labels: labels(ctx),
-        }),
-      );
+      return Promise.resolve(json(bucket));
     },
     async () => true,
   );
@@ -50,6 +42,6 @@ test("shared native-like fetch retains the global receiver", async () => {
       sharedRead: true,
       sharedBaseUrl: "https://cache.example.com",
     }),
-    labels(ctx),
+    sharedMatch(ctx),
   );
 });

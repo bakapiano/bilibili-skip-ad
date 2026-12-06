@@ -1,11 +1,14 @@
 import { MODEL, PROMPT_VERSION } from "./constants.js";
 import { ASR_VERSION, exemptVideo } from "./asr-config.js";
+import { gatewayConfig, gatewayNamespace } from "./gateway.js";
 import { audioTrack } from "./audio.js";
+import { validateConfirmedLabels, TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
 import {
   AppError,
   assert,
   cacheKey,
   identity,
+  isNumber,
   publicRecord,
   safeError,
   sharedOrigin,
@@ -25,16 +28,50 @@ export class AnalysisService {
     asr,
     notify = () => {},
     taskLock = (_name, task) => task(),
+    gatewayPermission = async () => false,
   }) {
     Object.assign(this, { db, bili, model, shared, settings, asr, notify, taskLock });
+    this.gatewayPermission = gatewayPermission;
+    this.twoTier = model.decisionMode === "two-tier";
+    this.localOnly = model.localOnly === true;
+    this.promptVersion =
+      model.promptVersion || (this.twoTier ? TWO_TIER_PROMPT_VERSION : PROMPT_VERSION);
+    this.validate = this.twoTier ? validateConfirmedLabels : validateLabels;
+    if (this.localOnly) {
+      // Runtime gates override saved sharing preferences without destroying them.
+      this.settings = async () => ({
+        ...(await settings()),
+        sharedRead: false,
+        sharedUpload: false,
+        autoUpload: false,
+        asrUpload: false,
+      });
+    }
     this.contexts = new Map();
     this.loading = new Map();
     this.inflight = new Map();
+    this.controllers = new Map();
     this.resources = new Set();
+  }
+  abort(input) {
+    const route = this.route(input);
+    const controller = this.controllers.get(route);
+    if (controller) {
+      controller.abort(new AppError("CANCELLED", "已停止广告识别，可随时重新开始。"));
+      this.controllers.delete(route);
+      return true;
+    }
+    return false;
   }
   route(input) {
     const id = identity(input);
     return `${id.bvid}:p${id.page}`;
+  }
+  hasModelAccess(settings, gateway = gatewayConfig(settings)) {
+    if (settings.modelProvider === "compatible") {
+      return Boolean(gateway && gateway.model && (gateway.noKey || settings.apiKey));
+    }
+    return Boolean(settings.apiKey);
   }
   async withResource(name, task) {
     if (this.resources.has(name)) {
@@ -52,7 +89,50 @@ export class AnalysisService {
       this.resources.delete(name);
     }
   }
-  async load(input, reuse = false, allowAsr = false, automatic = false, cacheOnly = false) {
+  noSubtitleContext(video) {
+    return {
+      version: 1,
+      video,
+      cues: [],
+      source: "",
+      video_key: `${video.bvid}:p${video.page}:${video.cid}`,
+      transcript_sha256: "",
+    };
+  }
+  sharedRecordKey(context, tsha = null) {
+    return `v2:shared:${context.video_key}:${tsha || "bsbsb"}`;
+  }
+  validateConfirmedSegments(video, segments) {
+    assert(
+      Array.isArray(segments) && segments.length <= 50,
+      "CACHE",
+      "本地共享标记格式异常，请重新获取。",
+    );
+    return segments.map((segment) => {
+      assert(
+        segment &&
+          isNumber(segment.start) &&
+          isNumber(segment.end) &&
+          segment.start >= 0 &&
+          segment.start < segment.end &&
+          segment.end <= video.duration + 2,
+        "CACHE",
+        "本地共享标记时间越界，请重新获取。",
+      );
+      return {
+        ...segment,
+        end: Math.round(Math.min(segment.end, video.duration) * 1000) / 1000,
+      };
+    });
+  }
+  async load(
+    input,
+    reuse = false,
+    allowAsr = false,
+    automatic = false,
+    cacheOnly = false,
+    { checkNoSubtitleShared = false, preferShared = false } = {},
+  ) {
     const route = this.route(input);
     const settings = await this.settings();
     const policy = JSON.stringify([
@@ -66,11 +146,12 @@ export class AnalysisService {
       cached &&
       cached.policy === policy &&
       !cached.context.asrRequired &&
+      !cached.context.preloadedShared &&
       Date.now() - cached.fetchedAt < 60000
     ) {
       return cached.context;
     }
-    const taskKey = `${route}:${allowAsr}:${cacheOnly}:${policy}`;
+    const taskKey = `${route}:${allowAsr}:${cacheOnly}:${checkNoSubtitleShared}:${preferShared}:${policy}`;
     if (this.loading.has(taskKey)) {
       return this.loading.get(taskKey);
     }
@@ -83,59 +164,78 @@ export class AnalysisService {
           exempt: true,
           cues: [],
           source: "",
-          notice: `短视频豁免：时长小于${settings.shortVideoMinutes}分钟，已跳过字幕、转写与广告分析。`,
+          notice: `视频短于 ${settings.shortVideoMinutes} 分钟，已按设置跳过识别`,
         };
       }
       try {
         return await this.bili.load(identity(input), progress, metadata);
       } catch (error) {
-        if (error.code !== "NO_SUBTITLE" || !metadata || !settings.asrEnabled || !this.asr) {
+        if (error.code !== "NO_SUBTITLE" || !metadata) {
           throw error;
         }
-        const key = await hash({ video: metadata.video, asr: ASR_VERSION });
-        const saved = await this.db.get("transcripts", key);
-        if (saved) {
-          const context = await normalize(
-            metadata.video,
-            saved.context.cues,
-            `local-asr:${ASR_VERSION}`,
-          );
-          assert(
-            context.transcript_sha256 === saved.context.transcript_sha256,
-            "ASR_CACHE",
-            "本地转写缓存校验失败。",
-          );
-          return context;
+        if (settings.asrEnabled && this.asr) {
+          const key = await hash({ video: metadata.video, asr: ASR_VERSION });
+          const saved = await this.db.get("transcripts", key);
+          if (saved) {
+            const context = await normalize(
+              metadata.video,
+              saved.context.cues,
+              `local-asr:${ASR_VERSION}`,
+            );
+            assert(
+              context.transcript_sha256 === saved.context.transcript_sha256,
+              "ASR_CACHE",
+              "本地转写缓存校验失败，请重试",
+            );
+            return context;
+          }
+        }
+        if (checkNoSubtitleShared && !cacheOnly) {
+          const noSub = this.noSubtitleContext(metadata.video);
+          try {
+            const found = await this.findRecord(noSub, true, preferShared);
+            if (found.record) {
+              return { ...noSub, preloadedShared: found };
+            }
+          } catch {
+            // Best-effort BSBSB lookup must not block local ASR or mask NO_SUBTITLE.
+          }
+        }
+        if (!settings.asrEnabled || !this.asr) {
+          throw error;
         }
         // Optional platform dependencies gate fresh ASR only; saved transcripts remain reusable.
         await this.asr.ensureAvailable?.();
         if (!allowAsr) {
+          const readyForModel = this.hasModelAccess(settings) && settings.consent;
           return {
             video: metadata.video,
             cues: [],
             asrRequired: true,
             source: "",
             notice:
-              !settings.apiKey || !settings.consent
-                ? settings.sharedRead
-                  ? "当前无可用字幕，可手动转写后查询共享缓存。首次下载约239MB模型；转写文本按本地语音转写区块的上传开关处理。"
-                  : "当前无可用字幕。开启共享缓存后，可手动转写并查询已有标记。"
-                : "当前无可用字幕，可使用本地语音转写后分析。首次下载约239MB模型。",
+              this.localOnly && !readyForModel
+                ? "当前视频无字幕，配置 API Key 后可本地转写识别"
+                : !readyForModel
+                  ? settings.sharedRead
+                    ? "当前视频无字幕，可本地转写后查询共享缓存（首次需下载约 239MB 模型）"
+                    : "当前视频无字幕，开启共享缓存或配置 API Key 后可本地转写识别"
+                  : "当前视频无字幕，可本地语音转写识别（首次需下载约 239MB 模型）",
           };
         }
         if (cacheOnly) {
-          assert(settings.sharedRead, "SHARED_DISABLED", "请先开启共享缓存查询。");
+          assert(settings.sharedRead, "SHARED_DISABLED", "请先在设置中开启共享缓存查询");
         } else {
           assert(
-            settings.consent && settings.apiKey,
+            settings.consent && this.hasModelAccess(settings),
             "CONSENT",
-            "请先配置Key并同意将转写字幕发送给DeepSeek。",
+            "请先配置 API Key 并同意发送字幕给模型",
           );
         }
-        assert(!automatic || settings.autoAnalyze, "CONSENT", "自动分析已关闭。");
+        assert(!automatic || settings.autoAnalyze, "CONSENT", "已关闭自动识别，可手动点击重新识别");
         // Reserve only the CPU path; subtitle/cache reads and model requests can proceed separately.
         const result = await this.withResource("asr", async () => {
-          progress("audio", "正在获取视频音轨…");
+          progress("audio", "正在获取音轨…");
           const track = await audioTrack(metadata.video, this.bili.fetcher);
           return this.asr.transcribe(
             metadata.video,
@@ -145,6 +245,7 @@ export class AnalysisService {
             settings.asrModelSource,
           );
         });
+        const key = await hash({ video: metadata.video, asr: ASR_VERSION });
         const context = await normalize(metadata.video, result.cues, `local-asr:${ASR_VERSION}`);
         await this.db.put("transcripts", {
           key,
@@ -158,20 +259,22 @@ export class AnalysisService {
           if (receipt) {
             progress("asr-upload", "转写字幕已上传，用于后续准确度评估。");
           }
-        } catch (error) {
-          context.asrUploadWarning = `转写字幕已保存在本机，上传暂未完成：${safeError(error).message}`;
+        } catch (uploadError) {
+          context.asrUploadWarning = `转写字幕已保存在本机，上传暂未完成：${safeError(uploadError).message}`;
           await this.db.log({
             type: "transcript-upload-error",
             route: context.video_key,
-            code: safeError(error).code,
+            code: safeError(uploadError).code,
           });
         }
         return context;
       }
     })()
       .then(async (context) => {
-        this.contexts.set(route, { context, fetchedAt: Date.now(), policy });
-        await this.db.put("contexts", { route, context, fetchedAt: Date.now() });
+        if (!context.preloadedShared) {
+          this.contexts.set(route, { context, fetchedAt: Date.now(), policy });
+          await this.db.put("contexts", { route, context, fetchedAt: Date.now() });
+        }
         return context;
       })
       .finally(() => this.loading.delete(taskKey));
@@ -197,9 +300,11 @@ export class AnalysisService {
     };
   }
   makeRecord(context, labels, details = {}) {
-    const validated = validateLabels(context, labels);
+    const namespace = gatewayNamespace(details.gateway);
+    const validated = this.validate(context, labels);
+    const now = Date.now();
     return {
-      key: cacheKey(context),
+      key: cacheKey(context, this.promptVersion) + (namespace ? ":" + namespace : ""),
       version: 1,
       video: context.video,
       video_key: context.video_key,
@@ -207,21 +312,112 @@ export class AnalysisService {
       cueCount: context.cues.length,
       labels,
       ...validated,
-      model: MODEL,
-      promptVersion: PROMPT_VERSION,
-      createdAt: Date.now(),
-      source: details.source || "deepseek",
+      model: details.gateway?.model || MODEL,
+      ...(namespace ? { gatewayNamespace: namespace } : {}),
+      promptVersion: this.promptVersion,
+      ...(this.twoTier ? { decisionMode: "two-tier", analysis: details.analysis || null } : {}),
+      ...(this.localOnly ? { localOnly: true } : {}),
+      createdAt: now,
+      savedAt: now,
+      source: details.source || (namespace ? "compatible" : "deepseek"),
       usage: details.usage || null,
       elapsedMs: details.elapsedMs || 0,
     };
   }
+  makeSharedRecord(context, matched, existing = null) {
+    const segments = matched.segments.map(({ start, end, brand, reason }) => ({
+      start,
+      end,
+      brand,
+      reason,
+    }));
+    const signature = (list) =>
+      canonical((list || []).map(({ start, end, brand, reason }) => [start, end, brand, reason]));
+    const sameSegments = existing && signature(existing.segments) === signature(segments);
+    const now = Date.now();
+    return {
+      key: this.sharedRecordKey(context, matched.tsha),
+      version: 2,
+      video: context.video,
+      video_key: context.video_key,
+      transcript_sha256: matched.tsha || "",
+      cueCount: context.cues.length,
+      summary: matched.summary || "",
+      segments,
+      model: matched.model,
+      promptVersion: matched.sourceVersion || "v2",
+      decisionMode: "confirmed",
+      skipSetId: matched.skipSetId,
+      sharedSource: matched.sharedSource,
+      createdAt: sameSegments ? existing.createdAt : now,
+      savedAt: now,
+      source: "shared",
+      usage: null,
+      elapsedMs: 0,
+    };
+  }
+  async findLocalRecord(context, gateway, ns) {
+    const keys = [];
+    if (context.transcript_sha256) {
+      keys.push(cacheKey(context, this.promptVersion) + (ns ? ":" + ns : ""));
+      keys.push(this.sharedRecordKey(context, context.transcript_sha256));
+    }
+    keys.push(this.sharedRecordKey(context, null));
+    const found = [];
+    for (const key of keys) {
+      const row = await this.db.get("records", key);
+      if (row) {
+        found.push(row);
+      }
+    }
+    if (!found.length) {
+      return null;
+    }
+    found.sort(
+      (a, b) =>
+        (b.updatedAt || b.savedAt || b.createdAt || 0) -
+        (a.updatedAt || a.savedAt || a.createdAt || 0),
+    );
+    return found[0];
+  }
   async findRecord(context, allowShared = true, preferShared = false) {
-    const cached = await this.db.get("records", cacheKey(context));
+    const settings = await this.settings();
+    const gateway = gatewayConfig(settings);
+    const ns = gatewayNamespace(gateway);
+    const cached = await this.findLocalRecord(context, gateway, ns);
     let warning = "";
     const localResult = async () => {
-      const validated = validateLabels(context, cached.labels);
+      if (cached.decisionMode === "confirmed") {
+        assert(
+          cached.video?.bvid === context.video.bvid &&
+            Math.abs((cached.video?.duration || 0) - context.video.duration) <= 2 &&
+            (!cached.transcript_sha256 || cached.transcript_sha256 === context.transcript_sha256),
+          "CACHE",
+          "本地共享标记与当前视频不匹配，请重新获取。",
+        );
+        const segments = this.validateConfirmedSegments(context.video, cached.segments);
+        await this.db.log({ type: "cache-hit", route: context.video_key });
+        return {
+          record: publicRecord(
+            {
+              ...cached,
+              segments,
+              video: context.video,
+              video_key: context.video_key,
+              cueCount: context.cues.length,
+            },
+            "local-cache",
+          ),
+          warning,
+        };
+      }
+      const validated = this.validate(context, cached.labels);
       assert(
-        cached.model === MODEL && cached.promptVersion === PROMPT_VERSION,
+        cached.model === (gateway?.model || MODEL) &&
+          (cached.gatewayNamespace || "") === ns &&
+          cached.promptVersion === this.promptVersion &&
+          (!this.twoTier || cached.decisionMode === "two-tier") &&
+          (!this.localOnly || cached.localOnly === true),
         "CACHE",
         "本地标记版本异常，请重新分析。",
       );
@@ -244,46 +440,56 @@ export class AnalysisService {
     if (cached && !preferShared) {
       return localResult();
     }
-    const settings = await this.settings();
-    if (allowShared && settings.sharedRead) {
+    if (!this.localOnly && allowShared && settings.sharedRead && this.shared?.lookup) {
       try {
-        const labels = await this.shared.lookup(context, settings);
-        if (labels) {
-          const unchanged = cached && canonical(cached.labels) === canonical(labels);
-          const record = unchanged
-            ? { ...cached, ...validateLabels(context, labels), source: "shared" }
-            : this.makeRecord(context, labels, { source: "shared" });
+        const matched = await this.shared.lookup(context, settings);
+        if (matched) {
+          assert(
+            matched.schemaVersion === 2 &&
+              Array.isArray(matched.segments) &&
+              (context.transcript_sha256 || matched.tsha === null),
+            "SHARED_SCHEMA",
+            "共享数据版本与当前视频不匹配。",
+          );
+          const record = this.makeSharedRecord(context, matched, cached);
           await this.db.put("records", record);
           await this.db.log({ type: "shared-hit", route: context.video_key });
           return { record: publicRecord(record), warning: "" };
         }
         if (preferShared) {
           warning = cached
-            ? "线上暂无此标记，继续使用本地缓存。"
-            : "线上暂无此标记，可使用个人 Key 分析。";
+            ? "线上暂无该视频缓存，继续使用本地记录"
+            : "线上暂无该视频缓存，配置 API Key 可直接识别";
         }
       } catch (error) {
         warning = safeError(error).message;
       }
     } else if (preferShared) {
-      warning = "线上缓存查询已关闭，可在设置中开启。";
+      warning = this.localOnly
+        ? "当前模式的结果仅保存在本机，暂不读取线上缓存"
+        : "线上缓存查询已关闭，可在设置中开启";
     }
     return cached ? localResult() : { record: null, warning };
   }
   async prepare(input, { preferShared = false, transcribeForCache = false } = {}) {
     // Explicit cache-only transcription can prepare an input fingerprint without model authorization.
-    const context = await this.load(input, false, transcribeForCache, false, transcribeForCache);
+    const context = await this.load(input, false, transcribeForCache, false, transcribeForCache, {
+      checkNoSubtitleShared: !transcribeForCache,
+      preferShared,
+    });
     if (context.exempt || context.asrRequired) {
       return { ...this.contextInfo(context), record: null, notice: context.notice };
     }
-    const found = await this.findRecord(context, true, preferShared);
+    const found = context.preloadedShared || (await this.findRecord(context, true, preferShared));
     const settings = await this.settings();
-    const cacheOnly = !settings.apiKey || !settings.consent;
+    const cacheOnly = !this.hasModelAccess(settings) || !settings.consent;
     const notice =
       cacheOnly && !found.record && !found.warning
-        ? settings.sharedRead
-          ? "共享缓存暂未收录匹配标记。可稍后再查，或配置 DeepSeek Key 并授权后自行识别。"
-          : "本地缓存暂无匹配标记。可在设置中开启共享缓存，或配置 DeepSeek Key 自行识别。"
+        ? this.localOnly
+          ? "未配置 API Key，请在设置中填写后识别"
+          : settings.sharedRead
+            ? "线上暂无该视频缓存，配置 API Key 可直接识别"
+            : "本地暂无记录，可在设置中开启共享缓存或填写 API Key"
         : "";
     return {
       ...this.contextInfo(context),
@@ -313,33 +519,37 @@ export class AnalysisService {
       status: "running",
       startedAt: Date.now(),
       stage: "subtitle",
-      message: "正在准备字幕…",
+      message: "正在读取视频字幕…",
     };
     const update = async (patch) => {
       Object.assign(job, patch, { updatedAt: Date.now() });
       await this.db.put("jobs", { ...job });
       this.notify(route, { job });
     };
+    const abortController = new AbortController();
+    this.controllers.set(route, abortController);
     await update({});
     try {
-      let context = await this.load(input, true, true, automatic);
+      let context = await this.load(input, true, true, automatic, false, {
+        checkNoSubtitleShared: !force,
+      });
       const afterLoad = await this.settings();
       if (context.exempt || exemptVideo(context.video, afterLoad)) {
         context = {
           ...context,
           exempt: true,
-          notice: `短视频豁免：时长小于${afterLoad.shortVideoMinutes}分钟，已跳过广告分析。`,
+          notice: `视频短于 ${afterLoad.shortVideoMinutes} 分钟，已按设置跳过识别`,
         };
         await update({ status: "done", stage: "exempt", message: context.notice });
         return { ...this.contextInfo(context), record: null, notice: context.notice, job };
       }
       if (!force) {
-        const existing = await this.findRecord(context);
+        const existing = context.preloadedShared || (await this.findRecord(context));
         if (existing.record) {
           await update({
             status: "done",
             stage: "cached",
-            message: "已命中缓存，本轮模型请求 0 次。",
+            message: "已使用缓存结果，未消耗额度",
           });
           return {
             ...this.contextInfo(context),
@@ -349,31 +559,138 @@ export class AnalysisService {
           };
         }
       }
-      const settings = await this.settings();
-      if (exemptVideo(context.video, settings)) {
-        await update({ status: "done", stage: "exempt", message: "当前视频已按时长豁免。" });
-        return {
-          ...this.contextInfo(context),
-          exempt: true,
-          record: null,
-          notice: job.message,
-          job,
-        };
+      let settings;
+      let gateway;
+      let analysis;
+      // Automatically retry once with fresh settings when the user switches key/gateway/model mid-flight.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        settings = await this.settings();
+        if (exemptVideo(context.video, settings)) {
+          await update({
+            status: "done",
+            stage: "exempt",
+            message: `视频短于 ${settings.shortVideoMinutes} 分钟，已按设置跳过识别`,
+          });
+          return {
+            ...this.contextInfo(context),
+            exempt: true,
+            record: null,
+            notice: job.message,
+            job,
+          };
+        }
+        gateway = gatewayConfig(settings);
+        assert(settings.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+        assert(
+          this.hasModelAccess(settings, gateway),
+          "KEY",
+          "未配置 API Key，请在设置中填写后识别",
+        );
+        assert(!automatic || settings.autoAnalyze, "CONSENT", "已关闭自动识别，可手动点击重新识别");
+        if (gateway) {
+          assert(
+            await this.gatewayPermission(gateway),
+            "GATEWAY_PERMISSION",
+            "需要授权浏览器访问该接口地址",
+          );
+        }
+        try {
+          analysis = await this.withResource("model", async () => {
+            await update({
+              stage: "model",
+              message: "正在识别广告片段…",
+            });
+            if (!this.model.tracksRequests) {
+              await this.db.log({
+                type: "api-call",
+                route: context.video_key,
+                model: gateway?.model || MODEL,
+              });
+            }
+            return this.model.analyze(context, settings.apiKey, {
+              gateway,
+              signal: abortController.signal,
+              onGatewayRequest: async () => {
+                const latest = await this.settings();
+                const latestGateway = gatewayConfig(latest);
+                assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                assert(
+                  this.hasModelAccess(latest, latestGateway),
+                  "KEY",
+                  "未配置 API Key，请在设置中填写后识别",
+                );
+                assert(
+                  !automatic || latest.autoAnalyze,
+                  "CONSENT",
+                  "已关闭自动识别，可手动点击重新识别",
+                );
+                if (
+                  latest.apiKey !== settings.apiKey ||
+                  Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
+                  gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
+                ) {
+                  throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                }
+                assert(
+                  await this.gatewayPermission(gateway),
+                  "GATEWAY_PERMISSION",
+                  "需要授权浏览器访问该接口地址",
+                );
+              },
+              onRequest: async ({ name, repair }) => {
+                const latest = await this.settings();
+                const latestGateway = gatewayConfig(latest);
+                assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                assert(
+                  this.hasModelAccess(latest, latestGateway),
+                  "KEY",
+                  "未配置 API Key，请在设置中填写后识别",
+                );
+                assert(
+                  !automatic || latest.autoAnalyze,
+                  "CONSENT",
+                  "已关闭自动识别，可手动点击重新识别",
+                );
+                if (
+                  latest.apiKey !== settings.apiKey ||
+                  Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
+                  gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
+                ) {
+                  throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                }
+                assert(
+                  !exemptVideo(context.video, latest),
+                  "CONSENT",
+                  `视频短于 ${latest.shortVideoMinutes} 分钟，已按设置跳过识别`,
+                );
+                await update({
+                  stage: "model",
+                  message: `${name === "review" ? "正在复核疑似广告片段" : "正在识别广告片段"}${repair ? "（格式重试）" : ""}…`,
+                });
+                await this.db.log({
+                  type: "api-call",
+                  route: context.video_key,
+                  model: gateway?.model || MODEL,
+                  stage: name,
+                  formatRepair: repair,
+                });
+              },
+            });
+          });
+          break;
+        } catch (error) {
+          if (error?.code === "SETTINGS_CHANGED" && attempt === 0) {
+            continue;
+          }
+          throw error;
+        }
       }
-      assert(settings.consent, "CONSENT", "请在设置中确认将视频字幕发送给 DeepSeek。");
-      assert(settings.apiKey, "KEY", "请先配置 DeepSeek API Key。");
-      assert(!automatic || settings.autoAnalyze, "CONSENT", "自动分析当前处于关闭状态。");
-      const analysis = await this.withResource("model", async () => {
-        await update({ stage: "model", message: "DeepSeek Flash 正在识别广告…" });
-        await this.db.log({ type: "api-call", route: context.video_key, model: MODEL });
-        return this.model.analyze(context, settings.apiKey);
-      });
       const finalSettings = await this.settings();
       if (exemptVideo(context.video, finalSettings)) {
         await update({
           status: "done",
           stage: "exempt",
-          message: "短视频豁免已开启，当前视频保留完整播放。",
+          message: `视频短于 ${finalSettings.shortVideoMinutes} 分钟，已按设置跳过识别`,
         });
         return {
           ...this.contextInfo(context),
@@ -385,10 +702,10 @@ export class AnalysisService {
       }
       await update({
         stage: "validate",
-        message: "正在校验时间段并保存到本地…",
+        message: "正在保存识别结果…",
         usage: analysis.usage,
       });
-      const record = this.makeRecord(context, analysis.labels, analysis);
+      const record = this.makeRecord(context, analysis.labels, { ...analysis, gateway });
       await this.db.put("records", record);
       await this.db.log({
         type: "analysis-done",
@@ -402,24 +719,24 @@ export class AnalysisService {
         // Read the latest switches after the model finishes so an in-flight
         // analysis respects changes made in the settings page.
         const latest = await this.settings();
-        if (latest.sharedUpload && latest.autoUpload) {
-          await update({ stage: "upload", message: "广告标记已保存，正在自动上传线上缓存…" });
+        if (!this.localOnly && latest.sharedUpload && latest.autoUpload) {
+          await update({ stage: "upload", message: "结果已保存，正在上传到共享缓存…" });
           const receipt = await this.upload(record.key, { automatic: true });
           if (receipt) {
-            uploadNotice =
-              receipt.status === "accepted"
-                ? "已自动上传线上缓存。"
-                : "已自动提交，等待共享服务收录。";
+            uploadNotice = receipt.status === "accepted" ? "，已上传共享缓存" : "，已提交共享审核";
           }
         }
       } catch (error) {
         // Sharing is best-effort: the validated local analysis remains usable.
-        warning = `广告标记已保存在本地。自动上传暂未完成：${safeError(error).message} 可点击「上传到线上缓存」重试。`;
+        warning = `结果已保存在本机，自动上传未完成：${safeError(error).message}`;
       }
+      const doneSummary = record.segments.length
+        ? `识别完成，共发现 ${record.segments.length} 段广告`
+        : "识别完成，未发现广告";
       await update({
         status: "done",
         stage: "done",
-        message: `已识别 ${record.segments.length} 个广告区间。${uploadNotice}`,
+        message: `${doneSummary}${this.localOnly ? "" : uploadNotice}`,
       });
       return {
         ...this.contextInfo(context),
@@ -430,23 +747,32 @@ export class AnalysisService {
         metrics: await this.metrics(context),
       };
     } catch (error) {
+      const cancelled = error?.code === "CANCELLED";
       await update({
-        status: "error",
-        stage: "error",
+        status: cancelled ? "cancelled" : "error",
+        stage: cancelled ? "cancelled" : "error",
         message: safeError(error).message,
-        error: safeError(error),
+        error: cancelled ? null : safeError(error),
         usage: error.details?.usage || null,
+        ...(this.twoTier ? { analysisStages: error.details?.stages || [] } : {}),
       });
       await this.db.log({
-        type: "analysis-error",
+        type: cancelled ? "analysis-cancelled" : "analysis-error",
         route,
         code: safeError(error).code,
         usage: error.details?.usage || null,
       });
       throw error;
+    } finally {
+      if (this.controllers.get(route) === abortController) {
+        this.controllers.delete(route);
+      }
     }
   }
   async uploadTranscript(context) {
+    if (this.localOnly) {
+      return null;
+    }
     const settings = await this.settings();
     if (!settings.asrUpload) {
       return null;
@@ -478,15 +804,21 @@ export class AnalysisService {
     }
   }
   async upload(key, { automatic = false } = {}) {
+    assert(!this.localOnly, "LOCAL_ONLY", "当前模式的结果仅保存在本机，不支持上传");
     const settings = await this.settings();
     if (automatic && (!settings.sharedUpload || !settings.autoUpload)) {
       return null;
     }
-    assert(settings.sharedUpload, "SHARED_DISABLED", "请先在设置中启用候选上传。");
+    assert(settings.sharedUpload, "SHARED_DISABLED", "请先在设置中开启共享上传");
     const origin = sharedOrigin(settings.sharedBaseUrl);
-    assert(origin, "SHARED_CONFIG", "请配置共享服务域名。");
+    assert(origin, "SHARED_CONFIG", "请先配置共享服务域名");
     const record = await this.db.get("records", key);
-    assert(record, "CACHE", "请先生成并保存广告标记。");
+    assert(record, "CACHE", "请先完成广告识别");
+    assert(
+      !record.localOnly && record.decisionMode !== "confirmed",
+      "LOCAL_ONLY",
+      "当前记录仅保存在本机或来自共享缓存，无需重复上传",
+    );
     if (automatic && exemptVideo(record.video, settings)) {
       return null;
     }
@@ -512,5 +844,127 @@ export class AnalysisService {
       await this.db.put("outbox", { ...entry, status: "error", error: safeError(error) });
       throw error;
     }
+  }
+  async updateSegments(ref, { key, action, index, start, end, brand, duration, title } = {}) {
+    assert(
+      ["dismiss", "restore", "edit", "add"].includes(action),
+      "MESSAGE",
+      "广告区间更新类型异常。",
+    );
+    let record = key ? await this.db.get("records", key) : null;
+    if (record) {
+      assert(
+        record.video?.bvid === ref.bvid && record.video?.page === ref.page,
+        "CACHE",
+        "广告记录与当前视频不匹配。",
+      );
+    }
+    const now = Date.now();
+    if (action === "add") {
+      const videoDuration = Number(record?.video?.duration || duration);
+      assert(Number.isFinite(videoDuration) && videoDuration > 1, "VIDEO", "视频时长未就绪。");
+      const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
+      const nextEnd = Math.round(Math.min(videoDuration, Number(end)) * 10) / 10;
+      assert(
+        Number.isFinite(nextStart) &&
+          Number.isFinite(nextEnd) &&
+          nextStart >= 0 &&
+          nextEnd - nextStart >= 1 &&
+          nextEnd <= videoDuration,
+        "SEGMENT",
+        "手动标记区间至少为 1 秒且需在视频时长内。",
+      );
+      const label = String(brand || "手动标记")
+        .trim()
+        .slice(0, 80);
+      const nextSegment = {
+        start: nextStart,
+        end: nextEnd,
+        brand: label || "手动标记",
+        reason: "用户手动标记的广告区间",
+        confidence: 1,
+        decisionSource: "first-pass",
+        manual: true,
+        dismissed: false,
+      };
+      if (!record) {
+        const route = this.route(ref);
+        record = {
+          key: `manual:${route}`,
+          video_key: `${route}:manual`,
+          transcript_sha256: "",
+          video: {
+            ...ref,
+            cid: 0,
+            duration: videoDuration,
+            title: String(title || "").slice(0, 500),
+            part: "",
+          },
+          source: "manual",
+          model: "manual",
+          promptVersion: this.promptVersion,
+          cueCount: 0,
+          elapsedMs: 0,
+          createdAt: now,
+          segments: [],
+        };
+      }
+      const segments = [...(record.segments || []), nextSegment].sort((a, b) => a.start - b.start);
+      const updated = { ...record, segments, localOnly: true, updatedAt: now };
+      await this.db.put("records", updated);
+      return { record: publicRecord(updated) };
+    }
+    assert(record, "CACHE", "未找到当前视频的广告记录。");
+    assert(
+      Number.isInteger(index) && index >= 0 && index < record.segments.length,
+      "SEGMENT",
+      "广告区间编号异常。",
+    );
+    const segments = record.segments.map((item) => ({ ...item }));
+    const target = segments[index];
+    const shouldReportFeedback =
+      action === "dismiss" &&
+      !target.dismissed &&
+      Boolean(record.skipSetId) &&
+      !record.feedbackSent;
+    if (action === "dismiss") {
+      target.dismissed = true;
+    } else if (action === "restore") {
+      target.dismissed = false;
+    } else if (action === "edit") {
+      const videoDuration = Number(record.video.duration);
+      const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
+      const nextEnd = Math.round(Math.min(videoDuration, Number(end)) * 10) / 10;
+      assert(
+        Number.isFinite(nextStart) &&
+          Number.isFinite(nextEnd) &&
+          nextStart >= 0 &&
+          nextEnd - nextStart >= 1 &&
+          nextEnd <= videoDuration,
+        "SEGMENT",
+        "广告区间长度至少为 1 秒且需在视频时长内。",
+      );
+      target.start = nextStart;
+      target.end = nextEnd;
+      target.edited = true;
+      target.dismissed = false;
+    }
+    const updated = { ...record, segments, localOnly: true, updatedAt: now };
+    await this.db.put("records", updated);
+    if (shouldReportFeedback && !this.localOnly && this.shared?.feedback) {
+      try {
+        const settings = await this.settings();
+        if (settings.sharedRead) {
+          const receipt = await this.shared.feedback(record.skipSetId, settings);
+          if (receipt) {
+            updated.feedbackSent = true;
+            await this.db.put("records", updated);
+          }
+        }
+      } catch {
+        // Best-effort downvote feedback must never fail the local dismiss action.
+      }
+    }
+    return { record: publicRecord(updated) };
   }
 }

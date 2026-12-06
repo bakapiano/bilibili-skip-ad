@@ -8,7 +8,7 @@ release_id=${3:?release id required}
 app_root=/srv/biliskipad
 nginx_conf=/etc/nginx/conf.d/biliskipad.conf
 domain=biliskipad.bakapiano.com
-image=node:24.21.0-bookworm-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6
+image=node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205
 
 [[ $EUID -eq 0 ]] || { echo 'Run deployment as root.' >&2; exit 1; }
 [[ $release_id =~ ^[0-9]{8}-[0-9]{6}-[a-f0-9]{12}$ ]] || exit 1
@@ -28,9 +28,16 @@ printf '%s  %s\n' "$expected_sha" "$bundle" | sha256sum --check -
 while IFS= read -r entry; do
     case "$entry" in
         LICENSE|package.json|server/*.js|server/deploy/compose.yaml|server/deploy/nginx.conf|server/deploy/nginx-http.conf) ;;
-        site/index.html|site/privacy.html|site/site.css|site/stats.js|site/assets/site-icon.svg|site/assets/github.svg|site/assets/navigation.js|site/assets/icon.png|site/assets/ad-markers.png|site/assets/auto-skip.png|site/assets/pet-bubble.jpg|site/assets/pet-player.jpg|site/assets/pet-settings.jpg|site/downloads/biliskip-*.zip|site/downloads/biliskip-*.zip.sha256) ;;
+        site/index.html|site/privacy.html|site/site.css|site/stats.js|site/assets/site-icon.svg|site/assets/github.svg|site/assets/navigation.js|site/assets/icon.png|site/assets/demo-skip.gif|site/assets/ad-markers.png|site/assets/auto-skip.png|site/assets/pet-bubble.jpg|site/assets/pet-player.jpg|site/assets/pet-settings.jpg|site/downloads/biliskip-*.zip|site/downloads/biliskip-*.zip.sha256) ;;
         site/downloads/biliskip.zip|site/downloads/biliskip.zip.sha256) ;;
-        *) echo "Unexpected archive entry: $entry" >&2; exit 1 ;;
+        *)
+            if [[ $entry =~ ^site/assets/[a-zA-Z0-9][a-zA-Z0-9._-]*\.(png|jpg|jpeg|webp|svg|gif|js)$ && $entry != *..* ]]; then
+                :
+            else
+                echo "Unexpected archive entry: $entry" >&2
+                exit 1
+            fi
+            ;;
     esac
     [[ $entry != /* && $entry != *../* ]] || exit 1
 done < <(tar -tzf "$bundle")
@@ -76,6 +83,37 @@ if [[ -z $previous_release ]] && [[ -n $(ss -H -lnt 'sport = :8787') ]]; then
 fi
 if [[ -f $app_root/compose.yaml ]]; then cp -p "$app_root/compose.yaml" "$backup_dir/compose.yaml"; fi
 if [[ -f $nginx_conf ]]; then cp -p "$nginx_conf" "$backup_dir/nginx.conf"; fi
+snapshot=''
+if [[ -n $previous_release && -f $app_root/data/shared-cache.sqlite && -f $app_root/compose.yaml ]]; then
+    snapshot="/data/backups/pre-release-$release_id.sqlite"
+    docker compose -p biliskipad -f "$app_root/compose.yaml" exec -T -e SNAPSHOT_PATH="$snapshot" api node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { DatabaseSync, backup } from 'node:sqlite';
+import { createReadStream } from 'node:fs';
+import { mkdir, access, chmod } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+const file = process.env.SNAPSHOT_PATH;
+assert.match(file, /^\/data\/backups\/pre-release-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.sqlite$/);
+await mkdir('/data/backups', { recursive: true, mode: 0o700 });
+await assert.rejects(access(file), { code: 'ENOENT' });
+const source = new DatabaseSync('/data/shared-cache.sqlite', { readOnly: true });
+try { await backup(source, file); } finally { source.close(); }
+await chmod(file, 0o600);
+const hash = createHash('sha256');
+await pipeline(createReadStream(file), hash);
+const copy = new DatabaseSync(file, { readOnly: true });
+try {
+  assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  const records = copy.prepare('SELECT COUNT(*) AS count FROM records').get().count;
+  const hasSkipSets = Boolean(
+    copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skip_sets'").get(),
+  );
+  const skipSets = hasSkipSets ? copy.prepare('SELECT COUNT(*) AS count FROM skip_sets').get().count : 0;
+  console.log(JSON.stringify({ snapshot: file, records, skipSets, sha256: hash.digest('hex') }));
+} finally { copy.close(); }
+JS
+fi
 app_changed=0
 nginx_changed=0
 
@@ -126,6 +164,11 @@ curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8787/v1/stats |
         echo 'Public cache statistics readiness check failed.' >&2
         exit 1
     }
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8787/v2/skip/0000 |
+    grep -q '"schema_version":2' || {
+        echo 'v2 skip prefix readiness check failed.' >&2
+        exit 1
+    }
 
 if [[ ! -s /etc/biliskipad/tls/fullchain.pem ]] || ! openssl x509 -checkend 86400 -noout -in /etc/biliskipad/tls/fullchain.pem >/dev/null; then
     nginx_changed=1
@@ -159,13 +202,53 @@ if [[ $tls_ready -ne 1 ]]; then
 fi
 site_ready=0
 for attempt in $(seq 1 20); do
-    if curl --noproxy '*' -fsS --max-time 3 --resolve "$domain:443:127.0.0.1" "https://$domain/" -o "$backup_dir/site-check.html" 2>/dev/null && grep -q '<title>BiliSkip' "$backup_dir/site-check.html"; then
+    if curl --noproxy '*' -fsS --max-time 3 --resolve "$domain:443:127.0.0.1" "https://$domain/" -o "$backup_dir/site-check.html" 2>/dev/null &&
+        grep -q '<title>BiliSkip' "$backup_dir/site-check.html" &&
+        grep -q 'id="install-userscript"' "$backup_dir/site-check.html" &&
+        grep -q 'id="stats-videos"' "$backup_dir/site-check.html"; then
         site_ready=1
         break
     fi
     sleep 1
 done
 [[ $site_ready -eq 1 ]] || { echo 'Landing page readiness check failed.' >&2; exit 1; }
+if [[ -f $release_dir/site/assets/demo-skip.gif ]]; then
+    curl --noproxy '*' -fsSI --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/assets/demo-skip.gif" |
+        grep -qi '^content-type:.*image/gif' || {
+            echo 'Demo GIF asset check failed.' >&2
+            exit 1
+        }
+fi
+curl --noproxy '*' -fsSI --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/downloads/biliskip.zip" >/dev/null
+curl --noproxy '*' -fsS --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/downloads/biliskip.zip.sha256" >/dev/null
+if [[ -n $snapshot ]]; then
+    docker compose -p biliskipad -f "$app_root/compose.yaml" exec -T -e SNAPSHOT_PATH="$snapshot" api node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync('/data/shared-cache.sqlite', { readOnly: true });
+try {
+  db.prepare('ATTACH DATABASE ? AS snapshot').run(process.env.SNAPSHOT_PATH);
+  const changed = db.prepare(`SELECT COUNT(*) AS count FROM snapshot.records old LEFT JOIN main.records current ON old.cache_key = current.cache_key
+    WHERE current.cache_key IS NULL OR old.payload <> current.payload OR old.active <> current.active OR old.id <> current.id OR old.created_at <> current.created_at OR old.request_hash <> current.request_hash`).get().count;
+  assert.equal(changed, 0);
+  const hasSnapshotSkipSets = Boolean(
+    db.prepare("SELECT 1 FROM snapshot.sqlite_master WHERE type = 'table' AND name = 'skip_sets'").get(),
+  );
+  const snapshotSkipSets = hasSnapshotSkipSets
+    ? db.prepare('SELECT COUNT(*) AS count FROM snapshot.skip_sets').get().count
+    : 0;
+  const currentSkipSets = db.prepare('SELECT COUNT(*) AS count FROM main.skip_sets').get().count;
+  assert.ok(currentSkipSets >= snapshotSkipSets);
+  console.log(JSON.stringify({
+    originalRecordsChanged: changed,
+    records: db.prepare('SELECT COUNT(*) AS count FROM main.records').get().count,
+    skipSets: currentSkipSets,
+  }));
+} finally { db.close(); }
+JS
+fi
 printf '\nRelease: %s\nURL: https://%s\n' "$release_id" "$domain"
+if [[ -n $snapshot ]]; then printf 'Snapshot: %s\n' "$snapshot"; fi
+sha256sum "$release_dir/site/downloads/biliskip.zip"
 docker compose -p biliskipad -f "$app_root/compose.yaml" ps
 trap - EXIT

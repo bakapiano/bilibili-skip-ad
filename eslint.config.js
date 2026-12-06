@@ -16,16 +16,20 @@ export default defineConfig([
     "dist/**",
     "coverage/**",
     "extension/asr/vendor/**",
+    "extension/settings-ui.js",
     "prompt/data/**",
     "prompt/runs/**",
   ]),
   prettier,
   {
     name: "biliskip/javascript",
-    files: ["**/*.{js,cjs,mjs}"],
+    files: ["**/*.{js,cjs,mjs,jsx}"],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: "latest",
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
     },
     linterOptions: {
       reportUnusedDisableDirectives: "error",
@@ -47,10 +51,33 @@ export default defineConfig([
       "tests/**/*.{js,cjs,mjs}",
       "server/*.{js,cjs,mjs}",
       "prompt/**/*.{js,cjs,mjs}",
+      "video/scripts/**/*.{js,cjs,mjs}",
+      "video/tests/**/*.{js,cjs,mjs}",
     ],
     languageOptions: {
       globals: globals.node,
     },
+  },
+  {
+    name: "biliskip/video-capture",
+    files: [
+      "scripts/e2e-browser.mjs",
+      "video/scripts/capture.mjs",
+      "video/scripts/capture-pet.mjs",
+    ],
+    languageOptions: {
+      globals: {
+        document: "readonly",
+        location: "readonly",
+        scrollTo: "readonly",
+        chrome: "readonly",
+      },
+    },
+  },
+  {
+    name: "biliskip/video-composition",
+    files: ["video/src/**/*.js"],
+    languageOptions: { globals: globals.browser },
   },
   {
     name: "biliskip/prompt-lab-browser",
@@ -84,6 +111,7 @@ export default defineConfig([
       "extension/popup.js",
       "extension/popup-view.js",
       "extension/player-panel.js",
+      "extension/skip-notice.js",
       "extension/player-assets.js",
       "extension/pet.js",
       "extension/pet-state.js",
@@ -97,6 +125,7 @@ export default defineConfig([
       "server/site/stats.js",
       "server/site/assets/navigation.js",
       "store/pet-preview/preview.js",
+      "ui/**/*.{js,jsx}",
     ],
     languageOptions: {
       globals: { ...globals.browser, chrome: "readonly" },
@@ -122,6 +151,7 @@ export default defineConfig([
       "extension/timeline.js",
       "extension/popup-view.js",
       "extension/player-panel.js",
+      "extension/skip-notice.js",
       "extension/player-assets.js",
       "extension/pet.js",
       "extension/pet-state.js",

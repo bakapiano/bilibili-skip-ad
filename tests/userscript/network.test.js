@@ -20,16 +20,29 @@ test("GM adapter restricts destinations, methods and credential headers", async 
     "https://evil.test/bfs/test.json",
     "https://aisubtitle.hdslb.com/other",
     "https://biliskipad.bakapiano.com/admin",
+    "https://cdn.biliskipad.bakapiano.com/v2/segments",
+    "https://cdn.biliskipad.bakapiano.com/v2/feedback",
+    "https://cdn.biliskipad.bakapiano.com/v2/skip/ZZZZ",
+    "https://cdn.biliskipad.bakapiano.com/v2/skip/a3f9?foo=1",
   ]) {
     assert.throws(() => allowedTarget(url), { code: "HOST" });
   }
   assert.throws(() => fetcher(api, { headers: { Authorization: "synthetic-secret" } }), {
     code: "HEADERS",
   });
+  assert.throws(
+    () =>
+      fetcher("https://cdn.biliskipad.bakapiano.com/v2/skip/a3f9", {
+        headers: { Authorization: "Bearer secret" },
+      }),
+    { code: "HEADERS" },
+  );
   assert.throws(() => fetcher(api, { headers: { Cookie: "synthetic-session" } }), {
     code: "HEADERS",
   });
   assert.throws(() => fetcher(model), { code: "METHOD" });
+  assert.throws(() => fetcher("https://biliskipad.bakapiano.com/v2/segments"), { code: "METHOD" });
+  assert.throws(() => fetcher("https://biliskipad.bakapiano.com/v2/feedback"), { code: "METHOD" });
   assert.equal(f.requests.length, 0);
   const response = await fetcher(api, { credentials: "include" });
   assert.equal((await response.json()).code, 0);
@@ -37,8 +50,10 @@ test("GM adapter restricts destinations, methods and credential headers", async 
   assert.equal(f.requests[0].details.redirect, "error");
   await fetcher("https://aisubtitle.hdslb.com/bfs/test.json", { credentials: "include" });
   assert.equal(f.requests[1].details.anonymous, true);
-  await fetcher("https://biliskipad.bakapiano.com/v1/segments", { credentials: "include" });
+  await fetcher("https://cdn.biliskipad.bakapiano.com/v2/skip/a3f9", { credentials: "include" });
   assert.equal(f.requests[2].details.anonymous, true);
+  await fetcher("https://biliskipad.bakapiano.com/v2/skip/a3f9", { credentials: "include" });
+  assert.equal(f.requests[3].details.anonymous, true);
 });
 
 test("GM adapter refuses changed final URLs and oversized response bodies", async () => {
@@ -87,4 +102,55 @@ test("GM network failures expose a fixed message instead of raw credentials or U
     assert.doesNotMatch(error.message, /synthetic-secret|private\.test/);
     return true;
   });
+});
+
+test("GM adapter allows arbitrary HTTPS custom gateways across OpenAI/Responses/Anthropic paths with strict header isolation", async () => {
+  const anthropic = { base: "https://api.anthropic.com/v1", model: "claude-sonnet-4-20250514" };
+  const relay = { base: "https://relay.example.com/v1", model: "gpt-5-codex" };
+  for (const suffix of ["/models", "/chat/completions", "/responses", "/messages"]) {
+    assert.equal(allowedTarget(relay.base + suffix, relay).model, true);
+  }
+  assert.throws(() => allowedTarget(relay.base + "/admin", relay), { code: "HOST" });
+  assert.throws(() => allowedTarget("http://relay.example.com/v1/messages", relay), {
+    code: "HOST",
+  });
+  assert.throws(() => allowedTarget(relay.base + "/messages"), { code: "HOST" });
+
+  const f = gmFixture({
+    handler: async (details) => {
+      const url = new URL(details.url);
+      if (url.href === anthropic.base + "/messages") {
+        return {
+          status: 200,
+          responseHeaders: "content-type: text/event-stream; charset=utf-8\r\n",
+          response: new TextEncoder().encode(
+            JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const fetcher = createGMFetch(f.gm, async () => anthropic);
+  assert.throws(
+    () =>
+      fetcher(api, {
+        headers: { "x-api-key": "secret", "anthropic-version": "2023-06-01" },
+      }),
+    { code: "HEADERS" },
+  );
+  const response = await fetcher(anthropic.base + "/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": "ant-secret",
+      "anthropic-version": "2023-06-01",
+    },
+    body: "{}",
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/event-stream; charset=utf-8");
+  assert.equal(f.requests[0].details.anonymous, true);
+  assert.equal(f.requests[0].details.headers["x-api-key"], "ant-secret");
+  assert.equal(f.requests[0].details.headers["anthropic-version"], "2023-06-01");
 });

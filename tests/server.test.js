@@ -28,6 +28,22 @@ const SUPPORTED_PROMPTS = [
 async function candidate() {
   const ctx = await context();
   const value = labels(ctx);
+  const validated = validateLabels(ctx, value);
+  const payload = {
+    schema_version: 1,
+    video: ctx.video,
+    transcript_sha256: ctx.transcript_sha256,
+    model: MODEL,
+    prompt_version: PROMPT_VERSION,
+    labels: value,
+    segments: validated.segments,
+  };
+  return { ctx, id: payloadHash(payload), payload };
+}
+
+async function v2Candidate() {
+  const ctx = await context();
+  const value = labels(ctx);
   const result = await new SharedClient().candidate({
     key: "test-cache",
     video: ctx.video,
@@ -108,10 +124,10 @@ test("public badges expose only fixed cache aggregates and preserve IP submissio
     "192.0.2.7",
     app.clock.value,
   );
-  for (const [metric, label, message] of [
-    ["videos", "缓存视频", "1 个"],
-    ["segments", "广告片段", "1 段"],
-    ["saved-time", "节省时间", "10 秒"],
+  for (const [metric, label, message, color] of [
+    ["videos", "缓存视频", "1 个", "fb7299"],
+    ["segments", "广告片段", "1 段", "f59e0b"],
+    ["saved-time", "节省时间", "10 秒", "10b981"],
   ]) {
     const response = await fetch(`${app.origin}/v1/badges/${metric}`);
     assert.equal(response.status, 200);
@@ -120,7 +136,7 @@ test("public badges expose only fixed cache aggregates and preserve IP submissio
       schemaVersion: 1,
       label,
       message,
-      color: "3b82f6",
+      color,
       cacheSeconds: 300,
     });
     assert.equal((await fetch(`${app.origin}/v1/badges/${metric}?url=anything`)).status, 400);
@@ -148,6 +164,7 @@ test("badge values format zero, count separators and cumulative ad duration", ()
     [90, "1.5 分钟"],
     [3600, "1.0 小时"],
     [5400, "1.5 小时"],
+    [9000000, "2,500.0 小时"],
   ]) {
     assert.equal(statsBadge("saved-time", { ...stats, saved_seconds: seconds }).message, message);
   }
@@ -223,7 +240,7 @@ test("stats deduplicate versions and replaced media, count parts, zero ads and r
 
 test("shared-cache HTTP round trip uses the real extension uploader, lookup and IndexedDB service", async (t) => {
   const app = await fixture(t);
-  const item = await candidate();
+  const item = await v2Candidate();
   const settings = {
     ...defaults,
     sharedBaseUrl: "https://cache.example.com",
@@ -241,9 +258,10 @@ test("shared-cache HTTP round trip uses the real extension uploader, lookup and 
   assert.equal(await client.lookup(item.ctx, settings), null);
   const receipt = await client.upload(item, settings);
   assert.equal(receipt.status, "accepted");
-  const sharedLabels = await client.lookup(item.ctx, settings);
-  assert.deepEqual(sharedLabels, labels(item.ctx));
-  assert.deepEqual(validateLabels(item.ctx, sharedLabels).segments[0].start, 10);
+  const sharedMatch = await client.lookup(item.ctx, settings);
+  assert.equal(sharedMatch.schemaVersion, 2);
+  assert.equal(sharedMatch.sharedSource, "official");
+  assert.equal(sharedMatch.segments[0].start, 10);
   const db = database();
   t.after(async () => (await db.open()).close());
   const service = new AnalysisService({
@@ -388,9 +406,9 @@ test("fresh model result automatically travels through HTTP into SQLite and a se
   };
   const producer = make();
   const result = await producer.analyze(ctx.video);
-  assert.match(result.notice, /已自动上传/);
+  assert.match(result.notice, /已上传共享缓存/);
   assert.equal(uploads, 1);
-  assert.equal(app.store.recent().length, 1);
+  assert.equal(app.store.db.prepare("SELECT COUNT(*) AS count FROM skip_sets").get().count, 1);
   const consumer = make();
   assert.equal((await consumer.prepare(ctx.video)).record.source, "shared");
   assert.equal((await consumer.db.stats()).apiCalls, 0);

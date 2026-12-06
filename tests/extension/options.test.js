@@ -1,11 +1,288 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { uiFixture } from "./ui-fixture.js";
+import { JSDOM } from "jsdom";
 import { flush, deferred } from "./fixtures.js";
+import { BUILD_VERSION } from "../../extension/lib/constants.js";
 import { validateSettings } from "../../extension/lib/core.js";
+import { gatewayHostPattern } from "../../extension/lib/gateway.js";
+import { modelSource } from "../../extension/lib/asr-config.js";
 import { publicSettings } from "../../extension/lib/messaging.js";
+import "../../extension/pet-assets.js";
+import { mountSettingsApp } from "../../extension/settings-ui.js";
 
-test("cache list paginates all rows locally and clamps its page after deletion or refresh", async () => {
+function optionsFixture(chromeOverrides = {}, extra = {}) {
+  const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', {
+    url: "https://example.test/options.html",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  const { document } = window;
+  const listeners = new WeakMap();
+  const addEvent = window.EventTarget.prototype.addEventListener;
+  window.EventTarget.prototype.addEventListener = function (type, callback, options) {
+    // Test-only trusted-event stand-in; production handlers still check event.isTrusted.
+    if (!listeners.has(this)) {
+      listeners.set(this, new Map());
+    }
+    const byType = listeners.get(this);
+    if (!byType.has(type)) {
+      byType.set(type, []);
+    }
+    byType.get(type).push(callback);
+    return addEvent.call(this, type, callback, options);
+  };
+
+  const prevDoc = globalThis.document;
+  const prevConfirm = globalThis.confirm;
+  globalThis.document = document;
+  globalThis.confirm = () => true;
+
+  const chrome = {
+    runtime: {
+      sendMessage: async () => ({ ok: true, data: publicSettings(validateSettings()) }),
+      ...chromeOverrides.runtime,
+    },
+    permissions: {
+      contains: async () => true,
+      request: async () => true,
+      ...chromeOverrides.permissions,
+    },
+  };
+
+  const modelCache = extra.AsrModelCache
+    ? new extra.AsrModelCache()
+    : {
+        async status() {
+          return { cached: false };
+        },
+        async download() {},
+      };
+
+  async function call(message) {
+    const result = await chrome.runtime.sendMessage(message);
+    if (!result?.ok) {
+      throw new Error(result?.error?.message || "扩展请求未完成。");
+    }
+    return result.data;
+  }
+
+  async function ensureModelPermission(sourceId) {
+    const source = modelSource(sourceId);
+    if (!source) {
+      throw new Error("请选择内置模型下载源");
+    }
+    if (!source.origins.length || (await modelCache.status()).cached) {
+      return;
+    }
+    const permission = { origins: source.origins };
+    if (
+      !(await chrome.permissions.contains(permission)) &&
+      !(await chrome.permissions.request(permission))
+    ) {
+      throw new Error("请授权所选下载源的域名后重试，或选择 BiliSkip 本站");
+    }
+  }
+
+  async function ensureOriginPermission(origin) {
+    const permission = { origins: [`${origin}/*`] };
+    if (await chrome.permissions.contains(permission)) {
+      return true;
+    }
+    return Boolean(await chrome.permissions.request(permission));
+  }
+
+  const app = mountSettingsApp(document.getElementById("app"), {
+    mode: "page",
+    version: BUILD_VERSION,
+    brandIconSrc: "icons/icon.svg",
+    loadSettings: () => call({ type: "GET_SETTINGS" }),
+    saveSettings: (payload) => call({ type: "SAVE_SETTINGS", ...payload }),
+    authorizeGateway: (base) => chrome.permissions.request({ origins: [gatewayHostPattern(base)] }),
+    authorizeShared: ensureOriginPermission,
+    listGatewayModels: (draft) => call({ type: "LIST_GATEWAY_MODELS", draft }),
+    modelCache,
+    beforeModelDownload: ensureModelPermission,
+    loadCache: () => call({ type: "GET_CACHE" }),
+    deleteCacheRecord: (key) => call({ type: "DELETE_RECORD", key }),
+    clearCache: () => call({ type: "CLEAR_CACHE" }),
+  });
+
+  const emit = async (element, type, isTrusted = true) => {
+    const callbacks = listeners.get(element)?.get(type) || [];
+    const results = [];
+    for (const callback of [...callbacks]) {
+      results.push(
+        callback.call(element, {
+          type,
+          target: element,
+          currentTarget: element,
+          isTrusted,
+          preventDefault() {},
+          stopPropagation() {},
+        }),
+      );
+    }
+    await Promise.all(results);
+    await flush();
+  };
+
+  let closed = false;
+  return {
+    document,
+    window,
+    get(id) {
+      const element = document.getElementById(id);
+      if (element && !element.emit) {
+        element.emit = (type, isTrusted = true) => emit(element, type, isTrusted);
+      }
+      return element;
+    },
+    close() {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      window.dispatchEvent(new window.Event("pagehide"));
+      app.destroy();
+      globalThis.document = prevDoc;
+      globalThis.confirm = prevConfirm;
+      window.close();
+    },
+  };
+}
+
+for (const provider of ["deepseek", "compatible"]) {
+  test(`provider fields are exclusive on ${provider} load and every switch`, async (t) => {
+    const settings = { ...publicSettings(validateSettings()), modelProvider: provider };
+    const fixture = optionsFixture({
+      runtime: {
+        sendMessage: async (message) => {
+          if (message.type === "GET_CACHE") {
+            return { ok: true, data: { records: [], stats: {} } };
+          }
+          Object.assign(settings, message.settings);
+          return { ok: true, data: { ...settings } };
+        },
+      },
+    });
+    t.after(() => fixture.close());
+    await flush();
+    const assertFields = (selected) => {
+      assert.equal(fixture.get("deepseek-fields").hidden, selected === "compatible");
+      assert.equal(fixture.get("gateway-fields").hidden, selected !== "compatible");
+      assert.equal(fixture.get("key-status").hidden, false);
+      assert.ok(fixture.get("key-status").textContent);
+    };
+    assertFields(provider);
+    fixture.get("gateway-url").value = "http://127.0.0.1:7654/v1";
+    for (const selected of ["compatible", "deepseek", "compatible"]) {
+      fixture.get("provider").value = selected;
+      await fixture.get("provider").emit("change");
+      assertFields(selected);
+    }
+    fixture.get("short-exempt").checked = false;
+    await fixture.get("short-exempt").emit("change");
+    assert.equal(fixture.get("short-minutes-row").dataset.muted, "true");
+    assert.equal(fixture.get("short-minutes").disabled, false);
+    fixture.get("short-exempt").checked = true;
+    await fixture.get("short-exempt").emit("change");
+    assert.equal(fixture.get("short-minutes-row").dataset.muted, "false");
+  });
+}
+
+test("DeepSeek key and clear action belong to the model section and provider group", async (t) => {
+  const f = optionsFixture();
+  t.after(() => f.close());
+  await flush();
+  const clear = f.get("clear-key");
+  assert.equal(clear.closest("section").id, "model-section");
+  assert.equal(clear.closest("#deepseek-fields").id, "deepseek-fields");
+  assert.equal(clear.parentElement, f.get("api-key").parentElement);
+  assert.equal(f.document.querySelectorAll("#clear-key").length, 1);
+});
+
+test("gateway key and selected model auto-save; clear is scoped and enabled only for a saved key", async (t) => {
+  const messages = [];
+  const saved = publicSettings(validateSettings());
+  const f = optionsFixture({
+    permissions: { request: async ({ origins }) => origins[0] === "http://127.0.0.1/*" },
+    runtime: {
+      sendMessage: async (msg) => {
+        messages.push(msg);
+        if (msg.type === "LIST_GATEWAY_MODELS") {
+          return { ok: true, data: { models: ["one", "two"] } };
+        }
+        if (msg.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (msg.type === "SAVE_SETTINGS") {
+          Object.assign(saved, msg.settings);
+          if (msg.gatewayKey) {
+            saved.hasGatewayKey = true;
+          }
+          if (msg.clearGatewayKey) {
+            saved.hasGatewayKey = false;
+          }
+          saved.hasKey = !!(saved.hasGatewayKey && saved.gatewayModel);
+        }
+        return { ok: true, data: { ...saved } };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+  f.get("provider").value = "compatible";
+  await f.get("provider").emit("change");
+  f.get("gateway-url").value = "127.0.0.1:7654/v1";
+  await f.get("gateway-url").emit("input");
+  f.get("gateway-key").value = "test-only-fixture";
+  await f.get("gateway-key").emit("input");
+  assert.equal(f.get("clear-gateway-key").disabled, true);
+  await f.get("gateway-key").emit("change");
+  assert.equal(f.get("gateway-key").value, "");
+  assert.equal(f.get("clear-gateway-key").disabled, false);
+  await f.get("list-gateway").emit("click");
+  const draft = messages.find((m) => m.type === "LIST_GATEWAY_MODELS").draft;
+  assert.equal(draft.base, "http://127.0.0.1:7654/v1");
+  assert.equal(draft.key, "");
+  assert.equal(f.get("gateway-model").value, "");
+  f.get("gateway-choices").value = "two";
+  await f.get("gateway-choices").emit("change");
+  assert.equal(
+    messages.filter((m) => m.type === "SAVE_SETTINGS").at(-1).settings.gatewayModel,
+    "two",
+  );
+  await f.get("clear-gateway-key").emit("click");
+  assert.equal(f.get("clear-gateway-key").disabled, true);
+  assert.equal(messages.filter((m) => m.clearGatewayKey).length, 1);
+});
+
+test("trial settings disable sharing and scoring controls without saving over preferences", async (t) => {
+  const writes = [];
+  const settings = publicSettings({ ...validateSettings(), localOnly: true });
+  const f = optionsFixture({
+    runtime: {
+      sendMessage: async (message) => {
+        if (message.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (message.type === "SAVE_SETTINGS") {
+          writes.push(message);
+        }
+        return { ok: true, data: settings };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+  for (const id of ["shared-read", "shared-upload", "auto-upload", "asr-upload", "threshold"]) {
+    assert.equal(f.get(id).disabled, true);
+  }
+  assert.equal(f.get("trial-status").hidden, false);
+  assert.equal(writes.length, 0);
+});
+
+test("cache list paginates all rows locally and clamps its page after deletion or refresh", async (t) => {
   const rows = Array.from({ length: 105 }, (_, index) => ({
     key: `synthetic-${index}`,
     video: { bvid: "BV1pFUDBKE8X", page: 1, cid: index + 1, title: `缓存 ${index}` },
@@ -18,7 +295,7 @@ test("cache list paginates all rows locally and clamps its page after deletion o
   }));
   let records = rows;
   let reads = 0;
-  const f = uiFixture("options", {
+  const f = optionsFixture({
     runtime: {
       sendMessage: async (message) => {
         if (message.type === "GET_CACHE") {
@@ -29,6 +306,7 @@ test("cache list paginates all rows locally and clamps its page after deletion o
       },
     },
   });
+  t.after(() => f.close());
   await flush();
   assert.equal(f.get("cache-list").children.length, 10);
   assert.match(f.get("cache-page-status").textContent, /1 \/ 11.*105/);
@@ -54,10 +332,9 @@ test("cache list paginates all rows locally and clamps its page after deletion o
   assert.match(f.get("cache-page-status").textContent, /0 \/ 0.*0/);
   assert.equal(f.get("cache-page-prev").disabled, true);
   assert.equal(f.get("cache-page-next").disabled, true);
-  f.close();
 });
 
-test("options load, save and retain the automatic-upload opt-out", async () => {
+test("options load, save and retain the automatic-upload opt-out", async (t) => {
   let settings = validateSettings();
   const messages = [];
   const chrome = {
@@ -75,7 +352,7 @@ test("options load, save and retain the automatic-upload opt-out", async () => {
     },
     permissions: { contains: async () => true },
   };
-  const f = uiFixture("options", chrome);
+  const f = optionsFixture(chrome);
   await flush();
   assert.equal(f.get("auto-upload").checked, true);
   assert.equal(f.get("asr-upload").checked, true);
@@ -86,7 +363,10 @@ test("options load, save and retain the automatic-upload opt-out", async () => {
   assert.equal(messages.at(-1).settings.autoUpload, false);
   assert.equal(settings.sharedUpload, true);
   assert.equal(settings.asrUpload, false);
-  const reopened = uiFixture("options", chrome);
+  f.close();
+
+  const reopened = optionsFixture(chrome);
+  t.after(() => reopened.close());
   await flush();
   assert.equal(reopened.get("auto-upload").checked, false);
   assert.equal(reopened.get("asr-upload").checked, false);
@@ -95,7 +375,7 @@ test("options load, save and retain the automatic-upload opt-out", async () => {
   assert.equal(reopened.get("auto-upload").disabled, true);
 });
 
-test("model settings predownload is explicitly clicked and independent of ASR/DeepSeek settings", async () => {
+test("model settings predownload is explicitly clicked and independent of ASR/DeepSeek settings", async (t) => {
   let downloads = 0;
   let cached = false;
   const messages = [];
@@ -124,7 +404,8 @@ test("model settings predownload is explicitly clicked and independent of ASR/De
       progress({ loaded: 100, total: 100, message: "模型已缓存并通过校验" });
     }
   };
-  const f = uiFixture("options", chrome, { AsrModelCache: model });
+  const f = optionsFixture(chrome, { AsrModelCache: model });
+  t.after(() => f.close());
   await flush();
   assert.equal(downloads, 0);
   assert.equal(f.get("asr-enabled").checked, false);
@@ -142,14 +423,12 @@ test("model settings predownload is explicitly clicked and independent of ASR/De
   await f.get("check-model-cache").emit("click");
   await flush();
   assert.match(f.get("model-status").textContent, /已缓存/);
-  f.close();
 });
 
 test("settings download cancels when the settings page closes", async () => {
   const gate = deferred();
   let signal;
-  const f = uiFixture(
-    "options",
+  const f = optionsFixture(
     {
       runtime: {
         sendMessage: async (message) => ({
@@ -174,6 +453,7 @@ test("settings download cancels when the settings page closes", async () => {
       },
     },
   );
+  await flush();
   const pending = f.get("download-model").emit("click");
   await flush();
   assert.equal(signal.aborted, false);
@@ -182,11 +462,10 @@ test("settings download cancels when the settings page closes", async () => {
   await pending;
 });
 
-test("third-party source asks for only its optional origins and passes selection to download", async () => {
+test("third-party source asks for only its optional origins and passes selection to download", async (t) => {
   const permissions = [];
   const downloads = [];
-  const f = uiFixture(
-    "options",
+  const f = optionsFixture(
     {
       runtime: {
         sendMessage: async (message) => ({
@@ -216,6 +495,7 @@ test("third-party source asks for only its optional origins and passes selection
       },
     },
   );
+  t.after(() => f.close());
   await flush();
   f.get("model-source").value = "hf-mirror";
   await f.get("download-model").emit("click");
@@ -224,13 +504,12 @@ test("third-party source asks for only its optional origins and passes selection
   ]);
   assert.deepEqual(downloads, ["hf-mirror"]);
   assert.equal(f.get("asr-enabled").checked, false);
-  f.close();
 });
 
 function autoSaveFixture(handler = () => {}) {
   let settings = validateSettings();
   const messages = [];
-  const f = uiFixture("options", {
+  const f = optionsFixture({
     runtime: {
       sendMessage: async (message) => {
         if (message.type === "GET_CACHE") {
@@ -260,7 +539,7 @@ test("auto-save patches are field-scoped, ordered and synthetic changes stay ine
       await gate.promise;
     }
   });
-  t.after(f.close);
+  t.after(() => f.close());
   await flush();
   f.get("auto-skip").checked = true;
   await f.get("auto-skip").emit("change", false);
@@ -283,7 +562,7 @@ test("auto-save patches are field-scoped, ordered and synthetic changes stay ine
 
 test("an invalid numeric change stays unsaved until corrected and unrelated saves retain its warning", async (t) => {
   const f = autoSaveFixture();
-  t.after(f.close);
+  t.after(() => f.close());
   await flush();
   f.get("threshold").value = "0.1";
   await f.get("threshold").emit("change");
@@ -298,24 +577,165 @@ test("an invalid numeric change stays unsaved until corrected and unrelated save
   assert.equal(f.get("retry-save").hidden, true);
 });
 
-test("failed storage retry uses the latest controls and revoking consent also disables automatic analysis", async (t) => {
+test("failed storage retry saves the latest setting without enabling automatic analysis", async (t) => {
   let fail = true;
   const f = autoSaveFixture(() =>
     fail ? { ok: false, error: { message: "synthetic save error" } } : undefined,
   );
-  t.after(f.close);
+  t.after(() => f.close());
   await flush();
-  f.get("consent").checked = true;
-  await f.get("consent").emit("change");
+  f.get("auto-skip").checked = true;
+  await f.get("auto-skip").emit("change");
   assert.match(f.get("save-status").textContent, /synthetic save error/);
   fail = false;
   await f.get("retry-save").emit("click");
-  f.get("auto-analyze").checked = true;
-  await f.get("auto-analyze").emit("change");
-  f.get("consent").checked = false;
-  await f.get("consent").emit("change");
+  assert.equal(f.settings().autoSkip, true);
   assert.equal(f.settings().autoAnalyze, false);
-  assert.equal(f.settings().consent, false);
-  assert.equal(f.get("auto-analyze").checked, false);
   assert.equal(f.get("auto-analyze").disabled, true);
+});
+
+test("theme selector switches day/night attributes live and persists preference", async (t) => {
+  const f = autoSaveFixture();
+  t.after(() => f.close());
+  await flush();
+  await f.get("theme-light").emit("click");
+  assert.equal(f.settings().theme, "light");
+  assert.equal(f.document.documentElement.dataset.theme, "light");
+  assert.equal(f.get("settings-panel").dataset.theme, "light");
+  assert.equal(f.get("theme-light").getAttribute("aria-pressed"), "true");
+
+  await f.get("theme-dark").emit("click");
+  assert.equal(f.settings().theme, "dark");
+  assert.equal(f.document.documentElement.dataset.theme, "dark");
+  assert.equal(f.get("settings-panel").dataset.theme, "dark");
+  assert.equal(f.get("theme-dark").getAttribute("aria-pressed"), "true");
+});
+
+test("gateway preset chips, protocol switch, no-key switch and responses endpoint detection persist cleanly", async (t) => {
+  const messages = [];
+  const saved = publicSettings(validateSettings());
+  const f = optionsFixture({
+    permissions: { request: async () => true },
+    runtime: {
+      sendMessage: async (msg) => {
+        messages.push(msg);
+        if (msg.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (msg.type === "LIST_GATEWAY_MODELS") {
+          return {
+            ok: true,
+            data: {
+              models: ["gpt-5-codex", "gpt-4.1-mini"],
+              endpoints: { "gpt-5-codex": "responses", "gpt-4.1-mini": "chat" },
+            },
+          };
+        }
+        if (msg.type === "SAVE_SETTINGS") {
+          Object.assign(saved, msg.settings);
+          saved.hasKey = Boolean(
+            saved.modelProvider === "compatible" &&
+            saved.gatewayUrl &&
+            saved.gatewayModel &&
+            (saved.gatewayNoKey || saved.hasGatewayKey),
+          );
+          saved.modelReady = saved.hasKey;
+        }
+        return { ok: true, data: { ...saved } };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+
+  f.get("provider").value = "compatible";
+  await f.get("provider").emit("change");
+
+  // Click Ollama preset -> sets URL, openai, noKey=true, hides key input row, shows hint.
+  await f.get("preset-ollama").emit("click");
+  assert.equal(f.get("gateway-url").value, "http://127.0.0.1:11434/v1");
+  assert.equal(f.get("gateway-no-key").checked, true);
+  assert.equal(f.get("gateway-key").parentElement.hidden, true);
+  assert.equal(f.get("gateway-no-key-hint").hidden, false);
+  assert.equal(f.get("preset-ollama").getAttribute("aria-pressed"), "true");
+  assert.equal(
+    messages.filter((m) => m.type === "SAVE_SETTINGS").at(-1).settings.gatewayNoKey,
+    true,
+  );
+
+  // List models under noKey mode and select a /responses model -> persists gatewayEndpoint="responses".
+  await f.get("list-gateway").emit("click");
+  const listMsg = messages.find((m) => m.type === "LIST_GATEWAY_MODELS");
+  assert.equal(listMsg.draft.noKey, true);
+  assert.equal(listMsg.draft.protocol, "openai");
+  f.get("gateway-choices").value = "gpt-5-codex";
+  await f.get("gateway-choices").emit("change");
+  const lastSave = messages.filter((m) => m.type === "SAVE_SETTINGS").at(-1);
+  assert.equal(lastSave.settings.gatewayModel, "gpt-5-codex");
+  assert.equal(lastSave.settings.gatewayEndpoint, "responses");
+  assert.equal(f.get("auto-analyze").disabled, false);
+
+  // Click Claude preset -> switches to anthropic protocol & noKey=false.
+  await f.get("preset-claude").emit("click");
+  assert.equal(f.get("gateway-url").value, "https://api.anthropic.com/v1");
+  assert.equal(f.get("gateway-protocol-anthropic").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("gateway-no-key").checked, false);
+  assert.equal(f.get("gateway-key").parentElement.hidden, false);
+
+  // Click Custom preset -> clears preset highlight and clears preset URL so it does not snap back.
+  await f.get("preset-custom").emit("click");
+  assert.equal(f.get("preset-claude").getAttribute("aria-pressed"), "false");
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("gateway-url").value, "");
+  assert.equal(saved.gatewayUrl, "");
+});
+
+test("preset switch flow OpenAI -> Ollama -> Custom -> custom URL -> Ollama persists cleanly without snap-back", async (t) => {
+  const f = autoSaveFixture();
+  t.after(() => f.close());
+  await flush();
+
+  f.get("provider").value = "compatible";
+  await f.get("provider").emit("change");
+
+  await f.get("preset-openai").emit("click");
+  assert.equal(f.get("gateway-url").value, "https://api.openai.com/v1");
+  assert.equal(f.settings().gatewayUrl, "https://api.openai.com/v1");
+  assert.equal(f.get("preset-openai").getAttribute("aria-pressed"), "true");
+
+  await f.get("preset-ollama").emit("click");
+  assert.equal(f.get("gateway-url").value, "http://127.0.0.1:11434/v1");
+  assert.equal(f.get("gateway-no-key").checked, true);
+  assert.equal(f.settings().gatewayUrl, "http://127.0.0.1:11434/v1");
+  assert.equal(f.settings().gatewayNoKey, true);
+  assert.equal(f.get("preset-ollama").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("save-status").dataset.state, "saved");
+
+  // Click Custom from Ollama: clears preset URL, persists gatewayUrl="", stays on Custom.
+  await f.get("preset-custom").emit("click");
+  assert.equal(f.get("gateway-url").value, "");
+  assert.equal(f.settings().gatewayUrl, "");
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("preset-ollama").getAttribute("aria-pressed"), "false");
+  assert.equal(f.get("save-status").dataset.state, "saved");
+
+  // Toggling noKey while in Custom with empty URL must not snap back to Ollama.
+  f.get("gateway-no-key").checked = false;
+  await f.get("gateway-no-key").emit("change");
+  assert.equal(f.settings().gatewayUrl, "");
+  assert.equal(f.settings().gatewayNoKey, false);
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "true");
+
+  // Enter custom local reverse-proxy URL -> auto-saves and stays on Custom.
+  f.get("gateway-url").value = "http://127.0.0.1:4141/v1";
+  await f.get("gateway-url").emit("input");
+  await f.get("gateway-url").emit("change");
+  assert.equal(f.settings().gatewayUrl, "http://127.0.0.1:4141/v1");
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("save-status").dataset.state, "saved");
+
+  // Clicking Custom while already on a custom URL keeps that custom URL intact.
+  await f.get("preset-custom").emit("click");
+  assert.equal(f.get("gateway-url").value, "http://127.0.0.1:4141/v1");
+  assert.equal(f.settings().gatewayUrl, "http://127.0.0.1:4141/v1");
 });

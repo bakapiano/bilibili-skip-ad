@@ -13,6 +13,7 @@ export const SITE_FILES = [
   "assets/site-icon.svg",
   "assets/github.svg",
   "assets/navigation.js",
+  "assets/demo-skip.gif",
   "assets/ad-markers.png",
   "assets/auto-skip.png",
   "assets/pet-bubble.jpg",

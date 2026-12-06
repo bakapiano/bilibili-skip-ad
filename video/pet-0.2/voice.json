@@ -1,0 +1,10 @@
+{
+  "provider": "Microsoft Edge online TTS",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "label": "AI 配音 · 微软晓晓",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz"
+}

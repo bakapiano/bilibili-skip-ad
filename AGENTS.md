@@ -22,6 +22,7 @@ BiliSkip 是原生 JavaScript Chrome Manifest V3 扩展，使用 DeepSeek 分析
 - `docs/`：跨模块使用说明、架构与协议文档，入口为 `docs/README.md`。
 - `docs/testing/`：扩展回归、E2E 与历史排查记录，按验收版本和日期保留原始结论。
 - `store/`：商店介绍、隐私说明草稿及宣传图的可重建文案；截图和交付素材保存在 `dist/`。
+- `video/`：独立Remotion宣传视频项目；代码、文案、配音、字体、录屏素材及验证记录纳入Git。成片输出到`dist/biliskip-remotion/`，依赖与临时渲染缓存保持忽略。
 - `.tmp/`：临时调试、一次性接口探测、浏览器人工验证脚本及其输出，已加入 Git 忽略。
 - `data/`、`runs/`、`.models/`、`.runtime/`、`dist/`：本地数据、历史运行结果、模型、运行时和产物，保持 Git 忽略。
 
@@ -46,8 +47,11 @@ BiliSkip 是原生 JavaScript Chrome Manifest V3 扩展，使用 DeepSeek 分析
 - 函数和变量使用 camelCase，类使用 PascalCase，模块常量使用 UPPER_SNAKE_CASE。
 - 文件名沿用 kebab-case；正式回归测试使用 `*.test.js`。
 - 注释说明原因、约束和边界；测试替身必须显式标明用途。
+- **界面文案规范**：界面文案禁用中点 `·` 拼接（例如不要写 `2 段广告 · 净时长`、`本地缓存 · 0.8s`、`已跳过·品牌`），改用左右布局分区、空格或自然中文短语表达。
 
-## 验证命令
+## 测试与验证规范
+
+### 1. 静态检查与单元测试（改动必跑）
 
 ```powershell
 npm run lint
@@ -58,10 +62,45 @@ npm run verify
 npm run pack
 ```
 
-`lint:fix` 修复可自动处理的代码问题，`format` 统一排版；提交前运行 `verify`。
-新增源文件、脚本和测试时同步确认检查覆盖范围。
-格式调整保持业务行为和字幕提示词语义；修复现有问题时添加对应回归。
-真实模型调用、浏览器 E2E 与模拟测试分别记录验证范围和结果。
+- `lint:fix` 修复可自动处理的代码问题，`format` 统一排版；提交前必须运行 `npm run verify`。
+- 所有自动化单元测试位于 `tests/`（含 `tests/extension/`、`tests/userscript/`）、`prompt/tests/`、`video/tests/`，均使用固定数据和模拟请求，**禁止**在默认测试中触发真实付费模型调用。
+- 新增源文件、脚本和测试时同步确认 ESLint 环境匹配与检查覆盖范围；修复现有问题时必须补充对应回归用例。
+
+### 2. 真实浏览器双端 E2E（唯一正式入口）
+
+涉及扩展 UI、播放器跳过行为、B 站页面注入或油猴适配的改动，统一使用 `scripts/e2e-browser.mjs` 在真实 B 站视频页验收，**不再在 `.tmp/` 另起零散一次性浏览器脚本**：
+
+```powershell
+npm run e2e:chrome          # 独立浏览器加载 extension/ 源码并自动断言
+npm run e2e:userscript      # 重新构建 dist/biliskip.user.js，自动安装进真实 Tampermonkey 5.4+ 并断言
+npm run e2e                 # 依次验收 Chrome 扩展 + 油猴双端
+npm run e2e:preview         # 双端并排弹窗、跑完断言后保持打开（--keep-open）供人工查验效果
+npm run e2e:login           # 首次需要 B 站登录态时打开隔离 Profile 扫码登录（持久化复用）
+```
+
+- **环境隔离**：双端测试使用独立持久化 Profile（`.runtime/e2e/profiles/{chrome-ext,userscript}`）与只读 Tampermonkey 副本（`.runtime/e2e/extensions/tampermonkey`），位于 `.runtime/`（Git 忽略），严禁复用或污染用户日常 Chrome Profile。
+- **默认约束**：默认 `--mute-audio`（静音）、`--lang=zh-CN`、`--no-proxy-server`（直连 B 站避免跳转 `/zh-Hans/`）；默认走免 DeepSeek Key 的线上共享缓存基准视频（0 模型费用），断言 `apiCalls === 0`、金色进度条色带、原生面板开关、自动跳过及刷新后命中 `local-cache`；截图与 JSON 报告输出到 `.tmp/e2e/<timestamp>/`。
+- **静默自检 vs 人工看效果**：Agent 自检可加 `--headless` 快速跑完；给用户看效果时统一用 `npm run e2e:preview`（或 `--keep-open`），按需支持 `--video=BV...`、`--fresh`、`--unmute`。
+- **多文件改动 / `/swarm` 暂停热重载**：若 `npm run dev` 正在运行，开始多文件改动或 `/swarm` 前先执行 `npm run dev:pause` 挂起中间热重载（30 分钟自动过期防死锁）；待改动完成并通过 `npm run verify` 后执行 `npm run dev:reload` 触发单次合并构建与重载。
+
+### 3. 真实付费 API 与历史验收记录
+
+- 真实付费模型调用（DeepSeek / 兼容网关）独立显式触发，不混入默认 `npm run verify` 或默认 `npm run e2e`。
+- 真实模型调用、浏览器 E2E 与模拟测试分别记录验证范围和结果；有留档价值的验收结论按版本与日期沉淀到 `docs/testing/`。
+
+## 发布渠道与自动发版配置
+
+- **Chrome 应用商店（Chrome Web Store API v2）**：
+  - 扩展商店条目：`BiliSkip · AI 广告跳过`（Item ID、Publisher ID、GCP 项目与 Service Account 配置见本地 `docs/ops.local.md`）。
+  - 本机 Service Account JSON 位于 `.runtime/`（已加入 `.gitignore`，严禁提交到仓库；CI 通过 GitHub Secrets 注入）。
+- **油猴（Greasy Fork）**：
+  - 源码同步方式：`automatic`（同步分支 `userscript-dist`，构建命令 `npm run build:userscript` 生成 `dist/biliskip.user.js` 后仅推送该单文件到独立产物分支，保持 `main` 与 `dist/` 忽略策略不变；每次发版递增 `@version`）。
+  - 详细脚本 ID 与发布地址见 `docs/ops.local.md`。
+
+## 服务器、CDN 与本地运维配置
+
+- 生产服务器地址、SSH / 跳板机连接方式、云账号 UID、实例 ID、CDN 流量包与域名配置、TLS 证书续签命令以及数据库备份/回滚手册均集中维护在本地未追踪文档 `docs/ops.local.md`（已被 `.gitignore` 忽略，含 `*.local.md` 规则）。
+- 本机云运维与发布凭据统一放置在 `.runtime/` 下，严格受 `.gitignore`（`.runtime/`、`*AccessKey*.csv`、`*SecretKey*.csv`、`*-service-account.json`）保护，**严禁**将密钥原文写入任何 Markdown、源码、日志或提交记录。
 
 ## 安全与行为约束
 

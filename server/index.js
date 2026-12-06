@@ -4,7 +4,9 @@ import { createCacheServer } from "./app.js";
 
 const config = readConfig();
 process.umask(0o077);
-const store = new CacheStore(config.dbPath);
+const store = new CacheStore(config.dbPath, {
+  feedbackSalt: process.env.BILISKIP_FEEDBACK_SALT || "",
+});
 const [command = "serve", id] = process.argv.slice(2);
 
 if (command === "serve") {
@@ -51,9 +53,11 @@ if (command === "serve") {
       console.log(JSON.stringify(store.transcriptStats(), null, 2));
     } else if (command === "revoke" && /^[a-f0-9-]{36}$/.test(id || "")) {
       console.log(JSON.stringify({ revoked: store.revoke(id) }));
+    } else if (command === "revoke-v2" && /^[1-9]\d*$/.test(id || "")) {
+      console.log(JSON.stringify({ revoked: store.revokeV2(Number(id)) }));
     } else {
       console.error(
-        "Usage: node server/index.js [serve|stats|recent|transcripts|revoke <submission-id>]",
+        "Usage: node server/index.js [serve|stats|recent|transcripts|revoke <submission-id>|revoke-v2 <skip-set-id>]",
       );
       process.exitCode = 1;
     }

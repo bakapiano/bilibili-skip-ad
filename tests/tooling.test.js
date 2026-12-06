@@ -41,7 +41,7 @@ test("ESLint covers all maintained JavaScript sources and module extensions", as
       const relative = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         files.push(...(await sources(relative)));
-      } else if (/\.(?:js|cjs|mjs)$/.test(entry.name)) {
+      } else if (/\.(?:js|jsx|cjs|mjs)$/.test(entry.name)) {
         files.push(relative);
       }
     }
@@ -50,6 +50,7 @@ test("ESLint covers all maintained JavaScript sources and module extensions", as
 
   const files = [
     "eslint.config.js",
+    ...(await sources("ui")),
     ...(await sources("extension")),
     ...(await sources("userscript")),
     ...(await sources("scripts")),
@@ -59,7 +60,11 @@ test("ESLint covers all maintained JavaScript sources and module extensions", as
     "scripts/example.mjs",
   ];
   for (const file of files) {
-    if (file.split(path.sep).join("/").startsWith("extension/asr/vendor/")) {
+    const normalized = file.split(path.sep).join("/");
+    if (
+      normalized.startsWith("extension/asr/vendor/") ||
+      normalized === "extension/settings-ui.js"
+    ) {
       continue;
     }
     assert.equal(await eslint.isPathIgnored(file), false, file);

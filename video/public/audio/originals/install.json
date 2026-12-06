@@ -1,0 +1,102 @@
+{
+  "text_sha256": "dbb78bb2ad5adc2ec86f3fbb028fd81e85aeea743215da414fd64686f7f1d92b",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:00.153960+00:00",
+  "audio_sha256": "208e2ca36ba745b9483afe940ecfabff8b55b93f45e56801e3a4275375ccd274",
+  "duration_seconds": 6.192,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "油猴",
+      "offset": 954580,
+      "duration": 3863750
+    },
+    {
+      "text": "和",
+      "offset": 4931660,
+      "duration": 1477080
+    },
+    {
+      "text": "Chrome",
+      "offset": 6409160,
+      "duration": 3522910
+    },
+    {
+      "text": "扩展",
+      "offset": 10045410,
+      "duration": 4090830
+    },
+    {
+      "text": "都",
+      "offset": 14363750,
+      "duration": 1250000
+    },
+    {
+      "text": "可以",
+      "offset": 15727080,
+      "duration": 2613750
+    },
+    {
+      "text": "用",
+      "offset": 18340830,
+      "duration": 2272910
+    },
+    {
+      "text": "官网",
+      "offset": 23340830,
+      "duration": 4545410
+    },
+    {
+      "text": "能",
+      "offset": 28795410,
+      "duration": 1250000
+    },
+    {
+      "text": "选择",
+      "offset": 30159160,
+      "duration": 2954580
+    },
+    {
+      "text": "安装",
+      "offset": 33340830,
+      "duration": 2954580
+    },
+    {
+      "text": "方式",
+      "offset": 36409160,
+      "duration": 4659160
+    },
+    {
+      "text": "也",
+      "offset": 43227080,
+      "duration": 1363750
+    },
+    {
+      "text": "能",
+      "offset": 44590830,
+      "duration": 1363750
+    },
+    {
+      "text": "直接",
+      "offset": 46181660,
+      "duration": 2954580
+    },
+    {
+      "text": "下载",
+      "offset": 49250000,
+      "duration": 3636250
+    },
+    {
+      "text": "ZIP",
+      "offset": 52886250,
+      "duration": 3750000
+    }
+  ]
+}

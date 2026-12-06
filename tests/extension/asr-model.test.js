@@ -169,3 +169,37 @@ test("each selected source uses the same hash gate and shares one canonical cach
     }
   }
 });
+
+test("default biliskip source downloads from CDN first and automatically falls back to hf-mirror then origin", async () => {
+  const f = fixture();
+  const cdnModel = {
+    ...f.model,
+    cdnUrl: "https://cdn.biliskipad.bakapiano.com/models/test.onnx",
+    fallbackUrls: ["https://hf-mirror.com/models/test.onnx"],
+  };
+  const attempted = [];
+  const client = f.client({
+    model: cdnModel,
+    fetcher: async (url, options) => {
+      attempted.push({ url, redirect: options.redirect });
+      if (url === cdnModel.cdnUrl) {
+        return new Response("", { status: 403 });
+      }
+      if (url === cdnModel.fallbackUrls[0]) {
+        throw new TypeError("mirror unreachable");
+      }
+      assert.equal(url, cdnModel.url);
+      return new Response(f.bytes);
+    },
+  });
+  const status = await client.download();
+  assert.equal(status.cached, true);
+  assert.deepEqual(attempted, [
+    { url: cdnModel.cdnUrl, redirect: "error" },
+    { url: cdnModel.fallbackUrls[0], redirect: "follow" },
+    { url: cdnModel.url, redirect: "error" },
+  ]);
+  assert.equal(f.entries.has(cdnModel.url), true);
+  assert.equal(ASR_MODEL_SOURCES[0].url, ASR_MODEL.cdnUrl);
+  assert.equal(ASR_MODEL_SOURCES[0].fallbackUrls.at(-1), ASR_MODEL.url);
+});

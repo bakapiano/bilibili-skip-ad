@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { sharedOrigin } from "../../extension/lib/core.js";
+import { gatewayConfig, gatewayHostPattern } from "../../extension/lib/gateway.js";
+import { bindGatewayPicker } from "../../extension/lib/gateway-picker.js";
+import { bindGatewayAutosave } from "../../extension/lib/gateway-autosave.js";
 import { bindModelSettings } from "../../extension/lib/model-settings.js";
 import { modelSource } from "../../extension/lib/asr-config.js";
 import { createAutoSave } from "../../extension/lib/auto-save.js";
@@ -12,6 +15,7 @@ export function uiFixture(name, chrome, extras = {}) {
   class Element {
     constructor(tag = "div") {
       this.tag = tag;
+      this.ownerDocument = { createElement: (tag) => new Element(tag) };
       this.children = [];
       this.style = {};
       this.dataset = {};
@@ -23,15 +27,22 @@ export function uiFixture(name, chrome, extras = {}) {
       this.textContent = "";
       this.classList = { toggle() {} };
     }
+    get textContent() {
+      return this._text || this.children.map((child) => child.textContent).join("");
+    }
+    set textContent(value) {
+      this._text = value === null || value === undefined ? "" : String(value);
+      this.children = [];
+    }
     append(...children) {
       this.children.push(...children);
     }
     replaceChildren(...children) {
+      this._text = "";
       this.children = children;
-      this.textContent = "";
     }
     addEventListener(type, fn) {
-      this.events.set(type, fn);
+      this.events.set(type, [...(this.events.get(type) || []), fn]);
     }
     setAttribute(name, value) {
       this[name] = String(value);
@@ -52,7 +63,9 @@ export function uiFixture(name, chrome, extras = {}) {
       if (type === "click" && (this.disabled || this.hidden)) {
         return;
       }
-      await this.events.get(type)?.({ isTrusted, preventDefault() {} });
+      for (const fn of this.events.get(type) || []) {
+        await fn({ isTrusted, preventDefault() {} });
+      }
     }
   }
   const elements = new Map();
@@ -69,13 +82,17 @@ export function uiFixture(name, chrome, extras = {}) {
     assert.ok(elements.has(id), `Unknown HTML id: ${id}`);
     return elements.get(id);
   };
-  const walk = (element) => [element, ...element.children.flatMap(walk)];
+  const walk = (element) => [element, ...(element.children || []).flatMap(walk)];
   const all = () => [...elements.values()].flatMap(walk);
   const events = new Map();
   let interval;
   const sandbox = {
     chrome,
     sharedOrigin,
+    gatewayConfig,
+    bindGatewayPicker,
+    bindGatewayAutosave,
+    gatewayHostPattern,
     bindModelSettings,
     modelSource,
     createAutoSave,
@@ -111,6 +128,8 @@ export function uiFixture(name, chrome, extras = {}) {
     document: {
       getElementById: get,
       createElement: (tag) => new Element(tag),
+      createElementNS: (_ns, tag) => new Element(tag),
+      createTextNode: (text) => ({ textContent: String(text), children: [], dataset: {} }),
       querySelectorAll: (selector) => {
         assert.equal(selector, "[data-segment-action]");
         return all().filter((element) => element.dataset.segmentAction);

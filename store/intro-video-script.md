@@ -1,5 +1,8 @@
 # BiliSkip 介绍视频稿
 
+新版制作工程见 [video/README.md](../video/README.md)：Remotion、0.1.10 新图标与界面、微软晓晓女声。
+当前文稿保存在 [video/narration.json](../video/narration.json)。下方保留 2026-09-30 曼波版的原始记录。
+
 更新日期：2026-09-30。状态：Chrome 商店上架版介绍视频已生成，采用全篇曼波配音。
 成片：`dist/biliskip-intro-chrome-store/biliskip-intro-chrome-store-20260930.mp4`，59.2 秒，1920×1080、30fps，全篇 AI 曼波中文配音与同步字幕。
 配音独立文件：`dist/biliskip-intro-chrome-store/manbo-narration.wav`。此前成片和素材保留在原目录供回溯。

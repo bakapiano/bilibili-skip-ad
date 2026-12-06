@@ -1,3 +1,5 @@
+import { gatewayHostPattern } from "./lib/gateway.js";
+
 const unmount = globalThis.BiliSkipPopup({
   root: document,
   async background(message) {
@@ -9,5 +11,9 @@ const unmount = globalThis.BiliSkipPopup({
   },
   command: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
   openOptions: () => chrome.runtime.openOptionsPage(),
+  authorizeGateway: async (gatewayUrl) => {
+    const origin = gatewayHostPattern(gatewayUrl);
+    return Boolean(await chrome.permissions.request({ origins: [origin] }));
+  },
 });
 window.addEventListener("pagehide", unmount, { once: true });

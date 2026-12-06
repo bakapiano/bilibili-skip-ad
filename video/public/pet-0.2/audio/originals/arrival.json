@@ -1,0 +1,57 @@
+{
+  "text_sha256": "64efe2966f1c2b3c79e95a28cb6b855192e6751ec4a824bccfec35673b16bec9",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-08T16:17:41.095176+00:00",
+  "audio_sha256": "a03ee5eaebbb37513716e64f212bcd6a978511fa36271cac18facb40a3d78619",
+  "duration_seconds": 3.168,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "吃",
+      "offset": 976250,
+      "duration": 2023750
+    },
+    {
+      "text": "白饭",
+      "offset": 3119160,
+      "duration": 5237910
+    },
+    {
+      "text": "但是",
+      "offset": 9309580,
+      "duration": 2619160
+    },
+    {
+      "text": "干活",
+      "offset": 12047500,
+      "duration": 3333330
+    },
+    {
+      "text": "的",
+      "offset": 15380830,
+      "duration": 952500
+    },
+    {
+      "text": "大肥鱼",
+      "offset": 16571250,
+      "duration": 5237910
+    },
+    {
+      "text": "来",
+      "offset": 21928750,
+      "duration": 2261660
+    },
+    {
+      "text": "了",
+      "offset": 24190410,
+      "duration": 2023750
+    }
+  ]
+}

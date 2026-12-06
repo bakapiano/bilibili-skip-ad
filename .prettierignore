@@ -9,8 +9,10 @@ runs/
 dist/
 coverage/
 package-lock.json
+video/package-lock.json
 .env
 .env.*
 extension/asr/vendor/
+extension/settings-ui.js
 prompt/data/
 prompt/runs/

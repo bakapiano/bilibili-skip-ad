@@ -55,7 +55,7 @@ test("native install choices display the corresponding instructions without site
   };
   expectSelection(false);
   assert.match(userscriptPanel.textContent, /安装此脚本/);
-  assert.match(userscriptPanel.textContent, /BiliSkip · 打开面板/);
+  assert.match(userscriptPanel.textContent, /打开面板/);
   assert.equal(userscriptPanel.querySelector("a.download").href, greasyForkUrl);
   assert.equal(userscriptPanel.querySelector("a.download").target, "_blank");
   chrome.labels[0].click();
@@ -169,10 +169,15 @@ test("site download links and privacy descriptions match extension settings", as
   assert.match(home, /\/downloads\/biliskip-\{\{VERSION\}\}\.zip/);
   assert.match(home, /href="\/downloads\/biliskip\.zip" download/);
   assert.match(home, /导入时选择解压后的文件夹/);
-  assert.ok(home.indexOf('id="install"') < home.indexOf('class="screenshots"'));
+  assert.ok(home.indexOf('id="install"') < home.indexOf('id="examples"'));
   assert.match(home, /chrome:\/\/extensions/);
   assert.match(home, /默认上传/);
   assert.match(home, /单独关闭自动上传/);
+  assert.equal(home.includes("·"), false, "Homepage UI copy must not use middle-dot concatenation");
+  assert.equal(/23\s*万\+/.test(home), false, "Homepage must not advertise inflated 23万+ totals");
+  assert.match(home, /BilibiliSponsorBlock/);
+  assert.match(home, /自有缓存/);
+  assert.match(home, /\/assets\/demo-skip\.gif\?v=\{\{ASSET_VERSION\}\}/);
   assert.match(privacy, /每段最多 10 条证据，每条最多 500 字符/);
   assert.match(privacy, /7 个 UTC/);
   assert.match(privacy, /1000ms/);
@@ -257,12 +262,22 @@ test("home statistics request only public aggregates and render numbers with tex
     schema_version: 1,
     basis: "latest-active-per-video-part-ad-duration",
     cached_videos: 1234,
+    ad_segments: 5678,
     saved_seconds: 3661.9,
   };
   const cases = [
-    { data: valid, videos: "1,234 个", saved: "1 小时 1 分 1 秒" },
-    { data: { ...valid, cached_videos: 0, saved_seconds: 0 }, videos: "0 个", saved: "0 秒" },
-    { data: { ...valid, saved_seconds: 59.999 }, videos: "1,234 个", saved: "59 秒" },
+    { data: valid, videos: "1,234 个", segments: "5,678 段", saved: "1 小时 1 分 1 秒" },
+    {
+      data: { ...valid, cached_videos: 0, ad_segments: 0, saved_seconds: 0 },
+      videos: "0 个",
+      segments: "0 段",
+      saved: "0 秒",
+    },
+    {
+      data: { ...valid, ad_segments: undefined, saved_seconds: 59.999 },
+      videos: "1,234 个",
+      saved: "59 秒",
+    },
     { data: { ...valid, saved_seconds: -1 } },
     { data: { ...valid, cached_videos: '<img src=x onerror="alert(1)">' } },
     { data: { ...valid, basis: "other" } },
@@ -290,10 +305,11 @@ test("home statistics request only public aggregates and render numbers with tex
     const document = dom.window.document;
     assert.equal(calls, 1);
     assert.equal(document.getElementById("stats-videos").textContent, item.videos || "—");
+    assert.equal(document.getElementById("stats-segments").textContent, item.segments || "—");
     assert.equal(document.getElementById("stats-saved").textContent, item.saved || "—");
     assert.match(
       document.getElementById("stats-status").textContent,
-      item.saved ? /各计一次/ : /暂时不可用/,
+      item.saved ? /仅统计 BiliSkip 自有共享缓存（不含外部历史库）.*各计一次/ : /暂时不可用/,
     );
     assert.equal(document.querySelectorAll(".cache-statistics img").length, 0);
   }
@@ -321,10 +337,13 @@ test("site theme navigation icons and real demo links are present on every page"
     }
     if (file === "index.html") {
       const demo = dom.window.document.querySelector(".demo-result");
-      assert.match(demo.textContent, /转转/);
-      assert.match(demo.textContent, /0\.98/);
-      assert.match(demo.textContent, /35\.492/);
-      assert.ok(demo.querySelector('a[href="https://www.bilibili.com/video/BV1pFUDBKE8X/?t=167"]'));
+      const demoText = demo.textContent.replace(/\s+/g, " ");
+      assert.match(demoText, /BV1pikzzgEGm/);
+      assert.match(demoText, /3 分 33 秒/);
+      assert.ok(demo.querySelector('a[href="https://www.bilibili.com/video/BV1pikzzgEGm/?t=150"]'));
+      assert.ok(
+        dom.window.document.querySelector('img[src="/assets/demo-skip.gif?v={{ASSET_VERSION}}"]'),
+      );
     }
     dom.window.close();
   }

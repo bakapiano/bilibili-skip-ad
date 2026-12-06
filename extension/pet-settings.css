@@ -1,20 +1,20 @@
 .pet-preferences {
-  color: #35526b;
-  font-size: 14px;
+  color: var(--ink);
+  font-size: inherit;
   line-height: 1.7;
 }
 .pet-preferences [hidden] {
   display: none !important;
 }
 .pet-preferences .pet-hint {
-  color: #718499;
+  color: var(--secondary);
   font-size: 12px;
   margin: 8px 0;
 }
 .pet-preferences h3 {
   margin: 0 0 8px;
   font-size: 15px;
-  color: #294c67;
+  color: var(--ink);
 }
 .pet-preferences label {
   display: block;
@@ -22,23 +22,51 @@
 }
 .pet-preferences .pet-switch {
   display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   align-items: center;
   gap: 12px;
   margin: 0;
   padding: 12px 0;
-  border-bottom: 1px solid #edf2f7;
+  border-bottom: 1px solid var(--divider);
 }
 .pet-preferences .pet-volume {
   display: flex;
   gap: 12px;
   align-items: center;
+  margin: 10px 0 8px;
 }
 .pet-preferences input[type="range"] {
+  appearance: none;
   flex: 1;
   min-width: 0;
-  accent-color: #1686aa;
-  padding: 0;
   width: 100%;
+  height: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  cursor: pointer;
+}
+.pet-preferences input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px #18191c29;
+  cursor: pointer;
+}
+.pet-preferences input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px #18191c29;
+  cursor: pointer;
 }
 .pet-preferences input[type="text"],
 .pet-preferences textarea,
@@ -47,31 +75,39 @@
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  padding: 9px 12px;
-  border: 1px solid #ccdbe6;
-  border-radius: 8px;
-  color: #35526b;
-  background: #f8fbfd;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  background: var(--surface);
   font: inherit;
+  font-size: 13px;
+}
+.pet-preferences select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' stroke='%235c626b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
 }
 .pet-preferences textarea {
   resize: vertical;
 }
 .pet-appearance {
   display: flex;
-  gap: 18px;
+  gap: 16px;
   align-items: center;
-  margin: 24px 0;
+  margin: 18px 0;
 }
 .pet-image-frame,
 #pet-crop-canvas {
-  background: repeating-conic-gradient(#edf2f7 0% 25%, #fff 0% 50%) 50% / 16px 16px;
-  border: 1px solid #dce7ef;
-  border-radius: 12px;
+  background: repeating-conic-gradient(var(--inset) 0% 25%, var(--surface) 0% 50%) 50% / 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
 }
 .pet-image-frame {
-  width: 112px;
-  height: 112px;
+  width: 96px;
+  height: 96px;
   flex: none;
   overflow: hidden;
 }
@@ -86,36 +122,71 @@
   display: inline-flex;
   justify-content: center;
   align-items: center;
+  width: auto;
   cursor: pointer;
-  padding: 7px 10px;
-  border: 1px solid #ccdbe6;
-  border-radius: 8px;
-  background: #f6f9fc;
-  color: #35526b;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
-  margin: 4px 4px 4px 0;
-}
-.pet-preferences .pet-upload,
-#pet-crop-save {
-  background: #1686aa;
-  color: #fff;
-  border-color: #1686aa;
-}
-#pet-image-file,
-#pet-audio-file {
-  display: block;
-  max-width: 100%;
   font-size: 12px;
-  margin: 8px 0;
+  font-weight: 500;
+  margin: 4px 6px 4px 0;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+.pet-preferences .pet-upload {
+  background: var(--subtle);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+#pet-crop-save {
+  background: var(--accent);
+  color: var(--surface);
+  border-color: var(--accent);
+}
+.pet-preferences .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.pet-preferences .pet-upload {
+  position: relative;
+}
+.pet-upload:focus-within,
+.pet-preferences :is(button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pet-preferences button:hover:enabled {
+  border-color: var(--border-hover);
+  background: var(--subtle);
+}
+.pet-preferences .pet-upload:hover {
+  background: var(--inset);
+  border-color: var(--border-hover);
+}
+#pet-crop-save:hover:enabled {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .pet-audio-upload {
   margin: 12px 0 20px;
 }
 .pet-crop {
-  border: 1px solid #b9d6e6;
-  border-radius: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-drawer);
   padding: 18px;
-  background: #f4f9fc;
+  background: var(--subtle);
   margin: 20px 0;
 }
 #pet-crop-canvas {
@@ -140,18 +211,18 @@
 }
 .pet-dialogue-editor {
   padding-top: 20px;
-  border-top: 1px solid #e6eef4;
+  border-top: 1px solid var(--divider);
 }
 .pet-dialogue-preview {
   margin: 18px auto;
-  padding: 18px 26px;
+  padding: 16px 20px;
   max-width: 300px;
-  border: 2px solid #7298ca;
-  box-shadow: 0 3px 14px #5574a330;
-  border-radius: 48%;
-  background: white;
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px #18191c0d;
+  border-radius: var(--radius-drawer);
+  background: var(--surface);
   text-align: center;
-  color: #26335c;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 .pet-dialogue-preview strong {
@@ -164,10 +235,14 @@
   gap: 12px;
   margin-top: 18px;
   font-size: 12px;
-  color: #237e9a;
+  color: var(--secondary);
 }
 .pet-save-state .error {
-  color: #af3535;
+  color: var(--danger);
+}
+.pet-volume output {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 560px) {
   .pet-appearance {

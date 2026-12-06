@@ -22,14 +22,14 @@ export function bindPetSettings(container, { save, assets = globalThis.BiliSkipP
       <p id="pet-sound-name" class="pet-hint"></p>
       <label class="pet-volume" for="pet-volume">音量 <input id="pet-volume" type="range" min="0" max="100" step="1" /><output id="pet-volume-label"></output></label>
       <div class="pet-audio-upload">
-        <label class="pet-upload" for="pet-audio-file">上传点击音频</label><input id="pet-audio-file" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" />
+        <label class="pet-upload" for="pet-audio-file">上传点击音频<input class="sr-only" id="pet-audio-file" type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a" /></label>
         <button id="pet-audio-reset" type="button">恢复默认音效</button>
         <p class="pet-hint">MP3、WAV、OGG、M4A，最大 1 MiB、10 秒。音频仅保存在本机，上传后点击宠物试听。</p>
       </div>
       <div class="pet-appearance">
         <div class="pet-image-frame"><img id="pet-image-preview" alt="当前宠物图片" /></div>
         <div><h3>角色图片</h3><p class="pet-hint">PNG、JPEG、WebP，原图最大 10 MiB。拖动与缩放后保存为透明 PNG，图片仅在本机处理。</p>
-          <label class="pet-upload" for="pet-image-file">上传并裁剪图片</label><input id="pet-image-file" type="file" accept="image/png,image/jpeg,image/webp" />
+          <label class="pet-upload" for="pet-image-file">上传并裁剪图片<input class="sr-only" id="pet-image-file" type="file" accept="image/png,image/jpeg,image/webp" /></label>
           <button id="pet-image-reset" type="button">恢复默认图片</button>
         </div>
       </div>

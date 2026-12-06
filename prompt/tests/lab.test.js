@@ -18,8 +18,7 @@ import { prepareData } from "../prepare.js";
 import { compareRuns } from "../metrics.js";
 import { createLabServer } from "../server.js";
 import { context, labels, usage, pipeOutput } from "../../tests/extension/fixtures.js";
-import { validateLabels } from "../../extension/lib/core.js";
-import { SharedClient } from "../../extension/lib/providers.js";
+import { canonical, hash, validateLabels } from "../../extension/lib/core.js";
 import { INSTRUCTIONS, MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
 
 async function fixture(t) {
@@ -28,22 +27,36 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const ctx = await context();
   const output = labels(ctx);
-  const candidate = await new SharedClient().candidate({
-    key: "synthetic",
-    video: ctx.video,
+  const validated = validateLabels(ctx, output);
+  const { bvid, page, cid, duration, title, part } = ctx.video;
+  const payload = {
+    schema_version: 1,
+    video: { bvid, page, cid, duration, title, part },
     transcript_sha256: ctx.transcript_sha256,
     model: MODEL,
-    promptVersion: PROMPT_VERSION,
+    prompt_version: PROMPT_VERSION,
     labels: output,
-    ...validateLabels(ctx, output),
-  });
+    segments: validated.segments.map(
+      ({ start_id, end_id, start, end, brand, confidence, reason, evidence_ids, evidence }) => ({
+        start_id,
+        end_id,
+        start,
+        end,
+        brand,
+        confidence,
+        reason,
+        evidence_ids,
+        evidence: evidence.map(({ id, from, to, content }) => ({ id, from, to, content })),
+      }),
+    ),
+  };
   const id = "00000000-0000-4000-8000-000000000001";
   const row = {
     id,
     active: 1,
     created_at: Date.now(),
-    request_hash: candidate.id,
-    payload: candidate.payload,
+    request_hash: await hash(canonical(payload)),
+    payload,
   };
   const db = new LabData(root);
   await importSnapshot(db, {

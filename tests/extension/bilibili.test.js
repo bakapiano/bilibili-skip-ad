@@ -357,7 +357,7 @@ test("browser diagnostics distinguish transport, JSON and deadline without expos
     failed.request(url),
     (error) =>
       error.code === "BILI_NETWORK" &&
-      /字幕 CDN.*TypeError/.test(error.message) &&
+      /读取 B 站字幕失败/.test(error.message) &&
       !error.message.includes("private"),
   );
   const html = new BilibiliClient(async () => new Response("<html>private-cookie</html>"));

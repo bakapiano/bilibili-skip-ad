@@ -1,0 +1,7 @@
+export {
+  TOPIC_CONSISTENCY_RULES,
+  QUOTED_PROMOTION_RULES,
+  TOPIC_CONSISTENCY_PROMPT,
+  TOPIC_AND_QUOTATION_PROMPT,
+  TOPIC_TRIAL_VARIANTS,
+} from "../../extension/lib/two-tier-prompts.js";

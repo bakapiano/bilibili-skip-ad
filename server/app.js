@@ -2,10 +2,37 @@ import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { clientIp } from "./config.js";
 import { BADGE_METRICS, statsBadge } from "./badges.js";
-import { HttpError, validateCandidate, validateQuery, validateTranscript } from "./validation.js";
+import {
+  HttpError,
+  validateCandidate,
+  validatePrefix,
+  validateQuery,
+  validateTranscript,
+  validateV2Feedback,
+  validateV2Segments,
+} from "./validation.js";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_TRANSCRIPT_BYTES = 512 * 1024;
+
+function normalizeWeakEtag(value) {
+  const trimmed = value.trim();
+  return trimmed.startsWith("W/") ? trimmed.slice(2).trim() : trimmed;
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (typeof ifNoneMatch !== "string" || !ifNoneMatch.trim()) {
+    return false;
+  }
+  const expected = normalizeWeakEtag(etag);
+  for (const part of ifNoneMatch.split(",")) {
+    const candidate = part.trim();
+    if (candidate === "*" || normalizeWeakEtag(candidate) === expected) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function authorized(header, token) {
   if (!token) {
@@ -82,12 +109,12 @@ export function createCacheServer({
       request.on("error", () => {});
       response.on("error", () => {});
       response.setHeader("Access-Control-Allow-Origin", "*");
-      response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      response.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
       response.setHeader(
         "Access-Control-Allow-Headers",
         "Content-Type, Authorization, Idempotency-Key",
       );
-      response.setHeader("Access-Control-Expose-Headers", "Retry-After");
+      response.setHeader("Access-Control-Expose-Headers", "Retry-After, ETag");
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
       const send = (status, data) => {
@@ -95,31 +122,121 @@ export function createCacheServer({
           return;
         }
         response.statusCode = status;
-        if (status === 204) {
+        if (status === 204 || status === 304) {
           response.end();
         } else {
           response.setHeader("Content-Type", "application/json; charset=utf-8");
           response.end(JSON.stringify(data));
         }
       };
+      let errorSchemaVersion = 1;
       const handle = async () => {
         const url = new URL(request.url, "http://localhost");
+        if (url.pathname.startsWith("/v2/")) {
+          errorSchemaVersion = 2;
+        }
         const badgeMetric = BADGE_METRICS.find((metric) => url.pathname === `/v1/badges/${metric}`);
+        const isV2Skip = url.pathname.startsWith("/v2/skip/");
         if (request.method === "GET" && url.pathname === "/healthz") {
           send(200, { ok: true, schema_version: 1 });
           return;
         }
         if (
-          !["/v1/candidates", "/v1/segments", "/v1/stats", "/v1/transcripts"].includes(
-            url.pathname,
-          ) &&
-          !badgeMetric
+          ![
+            "/v1/candidates",
+            "/v1/segments",
+            "/v1/stats",
+            "/v1/transcripts",
+            "/v2/segments",
+            "/v2/feedback",
+          ].includes(url.pathname) &&
+          !badgeMetric &&
+          !isV2Skip
         ) {
           throw new HttpError(404, "NOT_FOUND", "接口不存在。");
         }
         if (request.method === "OPTIONS") {
           response.setHeader("Access-Control-Max-Age", "600");
           send(204);
+          return;
+        }
+        if (isV2Skip) {
+          if (request.method !== "GET" && request.method !== "HEAD") {
+            throw new HttpError(405, "METHOD", "请使用接口规定的请求方法。");
+          }
+          if (!authorized(request.headers.authorization, token)) {
+            throw new HttpError(401, "UNAUTHORIZED", "共享服务令牌验证失败。");
+          }
+          if (url.search) {
+            throw new HttpError(400, "INVALID_INPUT", "前缀查询不接受额外参数。");
+          }
+          const prefix = validatePrefix(url.pathname.slice("/v2/skip/".length));
+          const { etag, body } = store.lookupPrefix(prefix);
+          response.setHeader(
+            "Cache-Control",
+            `${token ? "private" : "public"}, max-age=120, stale-while-revalidate=600`,
+          );
+          response.setHeader("ETag", etag);
+          if (etagMatches(request.headers["if-none-match"], etag)) {
+            send(304);
+            return;
+          }
+          if (request.method === "HEAD") {
+            response.setHeader("Content-Type", "application/json; charset=utf-8");
+            response.statusCode = 200;
+            response.end();
+            return;
+          }
+          send(200, body);
+          return;
+        }
+        if (request.method === "POST" && url.pathname === "/v2/segments") {
+          response.setHeader("Connection", "close");
+          const time = now();
+          const ip = clientIp(request, trustedProxies);
+          const limit = store.consume(ip, time);
+          if (!limit.allowed) {
+            response.setHeader("Retry-After", String(limit.retryAfter));
+            throw new HttpError(429, "RATE_LIMITED", "每个 IP 每 1 秒最多提交 1 次，请稍后重试。");
+          }
+          if (!authorized(request.headers.authorization, token)) {
+            throw new HttpError(401, "UNAUTHORIZED", "共享服务令牌验证失败。");
+          }
+          if (url.search) {
+            throw new HttpError(400, "INVALID_INPUT", "提交地址应为 /v2/segments。");
+          }
+          const payload = await readJson(request, bodyTimeoutMs, MAX_BODY_BYTES);
+          const entry = validateV2Segments(payload);
+          const saved = store.saveV2(entry, ip, time);
+          send(saved.created ? 201 : 200, saved.receipt);
+          return;
+        }
+        if (request.method === "POST" && url.pathname === "/v2/feedback") {
+          response.setHeader("Connection", "close");
+          const time = now();
+          const ip = clientIp(request, trustedProxies);
+          const limit = store.consume(ip, time);
+          if (!limit.allowed) {
+            response.setHeader("Retry-After", String(limit.retryAfter));
+            throw new HttpError(429, "RATE_LIMITED", "每个 IP 每 1 秒最多提交 1 次，请稍后重试。");
+          }
+          if (!authorized(request.headers.authorization, token)) {
+            throw new HttpError(401, "UNAUTHORIZED", "共享服务令牌验证失败。");
+          }
+          if (url.search) {
+            throw new HttpError(400, "INVALID_INPUT", "提交地址应为 /v2/feedback。");
+          }
+          const payload = await readJson(request, bodyTimeoutMs, MAX_BODY_BYTES);
+          const target = validateV2Feedback(payload);
+          const result = store.recordFeedback(target, ip, time);
+          send(200, {
+            schema_version: 2,
+            status: "recorded",
+            skip_set_id: result.skip_set_id,
+            counted: result.counted,
+            downvotes: result.downvotes,
+            active: result.active,
+          });
           return;
         }
         if (request.method === "GET" && badgeMetric) {
@@ -193,7 +310,7 @@ export function createCacheServer({
           onError(error.code || "INTERNAL");
         }
         send(error instanceof HttpError ? error.status : 500, {
-          schema_version: 1,
+          schema_version: errorSchemaVersion,
           error: {
             code: error instanceof HttpError ? error.code : "INTERNAL",
             message: error instanceof HttpError ? error.message : "服务暂时不可用。",

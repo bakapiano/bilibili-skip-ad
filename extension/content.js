@@ -43,6 +43,12 @@
         return { destroy: unmount };
       },
     });
+    const notice = globalThis.BiliSkipNotice?.({
+      observe: controller.observe,
+      control: (data) => controller.control(data),
+      openOptions: () => chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }),
+      id: "biliskip-extension-notice",
+    });
     const pet = globalThis.BiliSkipPet?.({
       observe: controller.observe,
       openPanel: () => panel.open(),
@@ -64,6 +70,7 @@
     };
     chrome.runtime.onMessage.addListener(onControl);
     cleanup = () => {
+      notice?.destroy();
       pet?.destroy();
       panel.destroy();
       chrome.runtime.onMessage.removeListener(onControl);

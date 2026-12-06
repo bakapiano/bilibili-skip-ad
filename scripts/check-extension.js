@@ -48,6 +48,7 @@ const allowedHosts = [
   "https://*.bilivideo.cn/*",
   "https://api.deepseek.com/*",
   "https://biliskipad.bakapiano.com/*",
+  "https://cdn.biliskipad.bakapiano.com/*",
 ];
 assert.deepEqual(manifest.host_permissions, allowedHosts);
 const iconSizes = [16, 32, 48, 128];

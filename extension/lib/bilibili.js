@@ -194,17 +194,13 @@ export class BilibiliClient {
         throw new AppError(error.code, `${resource}：${error.message}`);
       }
       if (error?.name === "SyntaxError") {
-        throw new AppError("BILI_JSON", `${resource}返回了非 JSON 内容，请稍后重试。`);
+        throw new AppError("BILI_JSON", "读取 B 站数据失败，请稍后重试");
       }
       if (["TimeoutError", "AbortError"].includes(error?.name)) {
-        throw new AppError("BILI_TIMEOUT", `${resource}超过 15 秒等待上限，请检查网络后重试。`);
+        throw new AppError("BILI_TIMEOUT", "读取 B 站字幕超时，请检查网络后重试");
       }
-      const kind = error?.name === "TypeError" ? "TypeError" : "NetworkError";
       // Keep signed CDN URLs, cookies and raw exception messages out of UI/logs.
-      throw new AppError(
-        "BILI_NETWORK",
-        `${resource}连接失败（${kind}）。请检查扩展的站点访问权限与浏览器网络后重试。`,
-      );
+      throw new AppError("BILI_NETWORK", "读取 B 站字幕失败，请检查网络后重试");
     }
   }
   async api(path, params) {
@@ -236,12 +232,12 @@ export class BilibiliClient {
     return { meta, video };
   }
   async load(input, progress = () => {}, prepared = null) {
-    progress("video", "正在核对视频身份…");
+    progress("video", "正在读取视频信息…");
     const { meta, video } = prepared || (await this.metadata(input));
     const id = identity(input);
-    assert(video.bvid === id.bvid && video.page === id.page, "VIDEO", "元数据身份不匹配。");
+    assert(video.bvid === id.bvid && video.page === id.page, "VIDEO", "视频信息已变化，请刷新页面");
     const part = { cid: video.cid };
-    progress("subtitle", "正在读取带时间戳字幕…");
+    progress("subtitle", "正在读取视频字幕…");
     let tracks = [];
     try {
       tracks = orderedTracks(
@@ -283,11 +279,7 @@ export class BilibiliClient {
         }
       }
     }
-    assert(
-      tracks.length,
-      "NO_SUBTITLE",
-      "当前未获取到可用字幕。已依次检查中文、英文及其他语言，请检查播放器字幕与登录状态后重试。",
-    );
+    assert(tracks.length, "NO_SUBTITLE", "未获取到字幕，请检查 B 站登录状态或开启本地转写");
     let lastError;
     const attempted = new Set();
     for (const track of tracks) {

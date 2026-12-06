@@ -1,0 +1,122 @@
+{
+  "text_sha256": "cb00a2a1b1edd0cc94f7b2de4c655cf730a2c86549d372a5ae6d06845f484f3d",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-03T15:58:04.722493+00:00",
+  "audio_sha256": "876876da2e6343d1bb3a25e1c9bf0115946a7b0c18800cfcf69b46b25eb5e0b7",
+  "duration_seconds": 6.984,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "遇到",
+      "offset": 954580,
+      "duration": 2613750
+    },
+    {
+      "text": "没有",
+      "offset": 3795410,
+      "duration": 2272910
+    },
+    {
+      "text": "字幕",
+      "offset": 6181660,
+      "duration": 2840830
+    },
+    {
+      "text": "的",
+      "offset": 9022910,
+      "duration": 795410
+    },
+    {
+      "text": "视频",
+      "offset": 9931660,
+      "duration": 5227080
+    },
+    {
+      "text": "还",
+      "offset": 17090830,
+      "duration": 1363750
+    },
+    {
+      "text": "可以",
+      "offset": 18454580,
+      "duration": 2159160
+    },
+    {
+      "text": "按",
+      "offset": 20727080,
+      "duration": 1704580
+    },
+    {
+      "text": "需",
+      "offset": 22431660,
+      "duration": 2727080
+    },
+    {
+      "text": "开启",
+      "offset": 25272910,
+      "duration": 3977080
+    },
+    {
+      "text": "本地",
+      "offset": 29477080,
+      "duration": 3409160
+    },
+    {
+      "text": "语音",
+      "offset": 33000000,
+      "duration": 2954580
+    },
+    {
+      "text": "转写",
+      "offset": 36068330,
+      "duration": 4659160
+    },
+    {
+      "text": "音频",
+      "offset": 43795410,
+      "duration": 5340830
+    },
+    {
+      "text": "就",
+      "offset": 49250000,
+      "duration": 1363750
+    },
+    {
+      "text": "在",
+      "offset": 50613750,
+      "duration": 1363750
+    },
+    {
+      "text": "自己",
+      "offset": 52204580,
+      "duration": 2500000
+    },
+    {
+      "text": "的",
+      "offset": 54704580,
+      "duration": 795410
+    },
+    {
+      "text": "电脑",
+      "offset": 55613750,
+      "duration": 3295410
+    },
+    {
+      "text": "里",
+      "offset": 58909160,
+      "duration": 1136250
+    },
+    {
+      "text": "处理",
+      "offset": 60159160,
+      "duration": 4318330
+    }
+  ]
+}

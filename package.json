@@ -1,6 +1,6 @@
 {
   "name": "biliskip-extension",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -12,9 +12,11 @@
     "lint:fix": "eslint . --fix --max-warnings 0",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "test": "node --test tests/*.test.js tests/extension/*.test.js tests/userscript/*.test.js prompt/tests/*.test.js",
+    "test": "node --test tests/*.test.js tests/extension/*.test.js tests/userscript/*.test.js prompt/tests/*.test.js video/tests/*.test.js",
     "build:userscript": "node scripts/build-userscript.js",
     "build:ui": "node scripts/build-ui-assets.js",
+    "video:studio": "npm --prefix video run studio",
+    "video:render": "npm --prefix video run render",
     "check": "node scripts/check-extension.js",
     "server": "node server/index.js",
     "deploy:server": "powershell -NoProfile -File server/deploy.ps1",
@@ -25,6 +27,18 @@
     "prompt:prepare": "node prompt/prepare.js",
     "prompt:test": "node --test prompt/tests/*.test.js",
     "verify": "npm run lint && npm run format:check && npm run check && npm test",
+    "dev": "node scripts/e2e-browser.mjs --dev --target=both --watch --replace",
+    "dev:chrome": "node scripts/e2e-browser.mjs --dev --target=chrome --watch --replace",
+    "dev:userscript": "node scripts/e2e-browser.mjs --dev --target=userscript --watch --replace",
+    "dev:pause": "node scripts/dev-control.mjs pause",
+    "dev:resume": "node scripts/dev-control.mjs resume",
+    "dev:reload": "node scripts/dev-control.mjs reload",
+    "e2e": "node scripts/e2e-browser.mjs --target=both",
+    "e2e:chrome": "node scripts/e2e-browser.mjs --target=chrome",
+    "e2e:userscript": "node scripts/e2e-browser.mjs --target=userscript",
+    "e2e:preview": "node scripts/e2e-browser.mjs --target=both --keep-open --replace",
+    "e2e:watch": "node scripts/e2e-browser.mjs --target=both --watch --replace",
+    "e2e:login": "node scripts/e2e-browser.mjs --login",
     "icons": "powershell -NoProfile -File scripts/generate-icons.ps1",
     "pack": "powershell -NoProfile -File scripts/package-extension.ps1",
     "pack:store": "powershell -NoProfile -File scripts/package-extension.ps1 -Store"
@@ -38,6 +52,7 @@
     "fake-indexeddb": "6.2.5",
     "globals": "17.12.0",
     "jsdom": "28.0.0",
+    "preact": "^11.3.0",
     "prettier": "3.9.9"
   }
 }

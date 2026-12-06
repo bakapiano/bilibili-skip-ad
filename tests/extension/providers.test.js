@@ -1,9 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DeepSeekClient, SharedClient, deepseekRequest } from "../../extension/lib/providers.js";
-import { MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
-import { validateLabels } from "../../extension/lib/core.js";
-import { context, labels, usage, defaults, json, jsonOutput, deferred } from "./fixtures.js";
+import {
+  DEFAULT_CDN_URL,
+  DEFAULT_SHARED_URL,
+  MODEL,
+  PROMPT_VERSION,
+} from "../../extension/lib/constants.js";
+import { hash, validateLabels } from "../../extension/lib/core.js";
+import {
+  context,
+  labels,
+  v2Bucket,
+  usage,
+  defaults,
+  json,
+  jsonOutput,
+  deferred,
+} from "./fixtures.js";
 
 const response = (ctx, changes = {}) => ({
   usage,
@@ -128,25 +142,46 @@ test("shared cache opt-in and host permission are enforced before network", asyn
   );
   assert.equal(calls, 0);
 });
-test("shared lookup accepts only published, versioned, context-bound labels", async () => {
+test("v2 shared lookup prioritizes transcript match over BSBSB, uses CDN with origin fallback, and validates schema", async () => {
   const ctx = await context();
-  const settings = {
+  const prefix = (await hash(ctx.video.bvid)).slice(0, 4);
+
+  // 1. Custom sharedBaseUrl reads directly from origin (never CDN) with sharedToken.
+  const customSettings = {
     ...defaults,
     sharedRead: true,
     sharedBaseUrl: "https://cache.example.com",
     sharedToken: "separate-server-token",
   };
-  let payload = {
-    schema_version: 1,
-    status: "published",
-    model: MODEL,
-    prompt_version: PROMPT_VERSION,
-    labels: labels(ctx),
-  };
+  let payload = await v2Bucket(ctx, [
+    {
+      id: 10,
+      cid: 0,
+      duration: ctx.video.duration,
+      source: "bsbsb",
+      source_version: "bsbsb-2026-11-22",
+      model: "bsbsb",
+      priority: 25,
+      tsha: null,
+      summary: "",
+      s: [[30, 40, "BSBSB", "社区标记"]],
+    },
+    {
+      id: 11,
+      cid: ctx.video.cid,
+      duration: ctx.video.duration,
+      source: "official",
+      source_version: PROMPT_VERSION,
+      model: MODEL,
+      priority: 30,
+      tsha: ctx.transcript_sha256,
+      summary: "官方命中",
+      s: [[10, 20, "测试品牌", "赞助口播"]],
+    },
+  ]);
   const shared = new SharedClient(
     async (url, options) => {
-      assert.ok(url.startsWith("https://cache.example.com/v1/segments?"));
-      assert.equal(new URL(url).searchParams.get("transcript_sha256"), ctx.transcript_sha256);
+      assert.equal(url, `https://cache.example.com/v2/skip/${prefix}`);
       assert.equal(options.headers.Authorization, "Bearer separate-server-token");
       assert.equal(options.credentials, "omit");
       assert.equal(options.redirect, "error");
@@ -154,26 +189,113 @@ test("shared lookup accepts only published, versioned, context-bound labels", as
     },
     async () => true,
   );
-  assert.deepEqual(await shared.lookup(ctx, settings), labels(ctx));
-  for (const patch of [
-    { status: "pending" },
-    { schema_version: 2 },
-    { model: "other" },
-    { prompt_version: "old" },
-    { labels: { ...labels(ctx), transcript_sha256: "other" } },
-  ]) {
-    const saved = payload;
-    payload = { ...payload, ...patch };
-    await assert.rejects(shared.lookup(ctx, settings));
-    payload = saved;
-  }
-  const miss = new SharedClient(
-    async () => new Response("", { status: 404 }),
-    async () => true,
+  const matched = await shared.lookup(ctx, customSettings);
+  assert.equal(matched.skipSetId, 11);
+  assert.equal(matched.tsha, ctx.transcript_sha256);
+  assert.deepEqual(matched.segments, [
+    { start: 10, end: 20, brand: "测试品牌", reason: "赞助口播" },
+  ]);
+
+  // Without transcript (no subtitles), falls back to tsha === null (BSBSB), preferring exact cid over cid === 0.
+  const bsbsbBucket = await v2Bucket(ctx, [
+    {
+      id: 21,
+      cid: 0,
+      duration: ctx.video.duration,
+      source: "bsbsb",
+      source_version: "bsbsb-2026-11-22",
+      model: "bsbsb",
+      priority: 25,
+      tsha: null,
+      summary: "",
+      s: [[30, 40, "通用分P", "社区标记"]],
+    },
+    {
+      id: 22,
+      cid: ctx.video.cid,
+      duration: ctx.video.duration + 1.5,
+      source: "bsbsb",
+      source_version: "bsbsb-2026-11-22",
+      model: "bsbsb",
+      priority: 10,
+      tsha: null,
+      summary: "",
+      s: [[12, 22, "精确CID", "社区标记"]],
+    },
+  ]);
+  payload = bsbsbBucket;
+  const noSubMatch = await shared.lookup(
+    { ...ctx, cues: [], transcript_sha256: "" },
+    customSettings,
   );
-  assert.equal(await miss.lookup(ctx, settings), null);
+  assert.equal(noSubMatch.skipSetId, 22);
+  assert.equal(noSubMatch.tsha, null);
+
+  // Duration mismatch > 2s returns null.
+  payload = await v2Bucket(ctx, [
+    {
+      id: 23,
+      cid: ctx.video.cid,
+      duration: ctx.video.duration + 5,
+      source: "bsbsb",
+      source_version: "bsbsb-2026-11-22",
+      model: "bsbsb",
+      priority: 10,
+      tsha: null,
+      summary: "",
+      s: [[10, 20, "超差", "忽略"]],
+    },
+  ]);
+  assert.equal(await shared.lookup(ctx, customSettings), null);
+
+  // Invalid envelope schema is rejected.
+  for (const broken of [
+    { schema_version: 1, prefix, videos: {} },
+    { schema_version: 2, prefix: "ffff", videos: {} },
+    { schema_version: 2, prefix, videos: null },
+  ]) {
+    payload = broken;
+    await assert.rejects(shared.lookup(ctx, customSettings), { code: "SHARED_SCHEMA" });
+  }
+
+  // Empty bucket returns null.
+  payload = { schema_version: 2, prefix, videos: {} };
+  assert.equal(await shared.lookup(ctx, customSettings), null);
+
+  // 2. Default DEFAULT_SHARED_URL reads from CDN first (no Authorization header) and falls back to origin on 403/5xx/network.
+  const defaultSettings = {
+    ...defaults,
+    sharedRead: true,
+    sharedBaseUrl: DEFAULT_SHARED_URL,
+    sharedToken: "origin-only-token",
+  };
+  for (const failure of [403, 503, "network"]) {
+    const requested = [];
+    const fallbackClient = new SharedClient(
+      async (url, options) => {
+        requested.push({ url, auth: options.headers.Authorization });
+        if (url.startsWith(DEFAULT_CDN_URL)) {
+          assert.equal(options.headers.Authorization, undefined, "CDN never receives token");
+          if (failure === "network") {
+            throw new TypeError("cdn unreachable");
+          }
+          return new Response("", { status: failure });
+        }
+        assert.equal(url, `${DEFAULT_SHARED_URL}/v2/skip/${prefix}`);
+        return json(await v2Bucket(ctx));
+      },
+      async () => true,
+    );
+    const hit = await fallbackClient.lookup(ctx, defaultSettings);
+    assert.equal(hit.skipSetId, 101);
+    assert.deepEqual(
+      requested.map((r) => new URL(r.url).origin),
+      [DEFAULT_CDN_URL, DEFAULT_SHARED_URL],
+    );
+  }
 });
-test("candidate payload is an explicit projection and stable idempotency key", async () => {
+
+test("v2 candidate projection strips secrets, supports custom gateways and posts directly to origin", async () => {
   const ctx = await context();
   const value = labels(ctx);
   const record = {
@@ -182,6 +304,7 @@ test("candidate payload is an explicit projection and stable idempotency key", a
     transcript_sha256: ctx.transcript_sha256,
     model: MODEL,
     promptVersion: PROMPT_VERSION,
+    summary: value.summary,
     labels: {
       ...value,
       secret: "private-label-secret",
@@ -191,31 +314,58 @@ test("candidate payload is an explicit projection and stable idempotency key", a
     apiKey: "private-key",
     cues: [{ content: "private-full-transcript" }],
   };
-  record.segments[0].evidence[0] = {
-    ...record.segments[0].evidence[0],
-    secret: "private-evidence-secret",
-  };
   const shared = new SharedClient();
   const candidate = await shared.candidate(record);
   const again = await shared.candidate({ ...record, createdAt: 500 });
   assert.equal(candidate.id, again.id);
   assert.match(candidate.id, /^[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(candidate.payload).includes("private"), false);
-  assert.deepEqual(Object.keys(candidate.payload.labels).sort(), [
-    "segments",
-    "summary",
-    "transcript_sha256",
-    "video_key",
-  ]);
-  assert.equal(candidate.payload.segments[0].evidence.length, 2);
+  assert.deepEqual(candidate.payload, {
+    schema_version: 2,
+    bvid: ctx.video.bvid,
+    cid: ctx.video.cid,
+    duration: ctx.video.duration,
+    transcript_sha256: ctx.transcript_sha256,
+    source: "official",
+    source_version: PROMPT_VERSION,
+    model: MODEL,
+    summary: value.summary,
+    segments: [[10, 20, "测试品牌", "赞助声明、优惠与购买引导"]],
+  });
+
+  // Custom gateway candidate uses source="custom" and sanitized model, rejecting URLs or sk- keys.
+  const customCandidate = await shared.candidate({
+    ...record,
+    model: "gpt-4.1-mini",
+    gatewayNamespace: "compatible:https%3A%2F%2Fprivate.gateway%2Fv1:gpt-4.1-mini",
+  });
+  assert.equal(customCandidate.payload.source, "custom");
+  assert.equal(customCandidate.payload.model, "gpt-4.1-mini");
+  assert.equal(JSON.stringify(customCandidate.payload).includes("private.gateway"), false);
+  await assert.rejects(
+    shared.candidate({ ...record, model: "https://evil.example/v1", gatewayNamespace: "x" }),
+    { code: "SHARED_SCHEMA" },
+  );
+  await assert.rejects(
+    shared.candidate({ ...record, model: "sk-secret12345", gatewayNamespace: "x" }),
+    { code: "SHARED_SCHEMA" },
+  );
+
   let calls = 0;
   const uploader = new SharedClient(
     async (url, options) => {
       calls++;
-      assert.equal(options.headers["Idempotency-Key"], candidate.id);
+      assert.equal(url, `${DEFAULT_SHARED_URL}/v2/segments`);
       assert.equal(options.method, "POST");
       assert.deepEqual(JSON.parse(options.body), candidate.payload);
-      return json({ schema_version: 1, status: "pending", submission_id: "test-submission" });
+      return json({
+        schema_version: 2,
+        status: "accepted",
+        id: 42,
+        prefix: "0000",
+        priority: 30,
+        created: true,
+      });
     },
     async () => true,
   );
@@ -224,10 +374,35 @@ test("candidate payload is an explicit projection and stable idempotency key", a
       await uploader.upload(candidate, {
         ...defaults,
         sharedUpload: true,
-        sharedBaseUrl: "https://cache.example.com",
+        sharedBaseUrl: DEFAULT_SHARED_URL,
       })
     ).status,
-    "pending",
+    "accepted",
   );
   assert.equal(calls, 1);
+
+  // Feedback posts directly to origin /v2/feedback.
+  const feedbackCalls = [];
+  const fbClient = new SharedClient(
+    async (url, options) => {
+      feedbackCalls.push({ url, body: JSON.parse(options.body) });
+      return json({
+        schema_version: 2,
+        status: "recorded",
+        skip_set_id: 42,
+        counted: true,
+        downvotes: 1,
+        active: true,
+      });
+    },
+    async () => true,
+  );
+  const fbResult = await fbClient.feedback(42, {
+    ...defaults,
+    sharedRead: true,
+    sharedBaseUrl: DEFAULT_SHARED_URL,
+  });
+  assert.equal(fbResult.status, "recorded");
+  assert.equal(feedbackCalls[0].url, `${DEFAULT_SHARED_URL}/v2/feedback`);
+  assert.deepEqual(feedbackCalls[0].body, { schema_version: 2, skip_set_id: 42, vote: "down" });
 });

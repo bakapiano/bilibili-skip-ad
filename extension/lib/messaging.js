@@ -1,13 +1,27 @@
 import { DEFAULT_SETTINGS, MODEL, PROMPT_VERSION, BUILD_VERSION } from "./constants.js";
 import { assert, identity, fromUrl } from "./core.js";
+import { TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
 
 export function publicSettings(settings) {
+  const modelReady = Boolean(settings.modelReady ?? settings.apiKey);
   return {
     ...Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((key) => [key, settings[key]])),
-    hasKey: Boolean(settings.apiKey),
+    hasKey: modelReady,
+    modelReady,
+    hasGatewayKey: Boolean(settings.hasGatewayKey),
     hasSharedToken: Boolean(settings.sharedToken),
-    model: MODEL,
-    promptVersion: PROMPT_VERSION,
+    model: settings.modelProvider === "compatible" ? settings.gatewayModel : MODEL,
+    promptVersion:
+      settings.promptVersion || (settings.localOnly ? TWO_TIER_PROMPT_VERSION : PROMPT_VERSION),
+    ...(settings.localOnly
+      ? {
+          localOnly: true,
+          sharedRead: false,
+          sharedUpload: false,
+          autoUpload: false,
+          asrUpload: false,
+        }
+      : {}),
     buildVersion: BUILD_VERSION,
   };
 }

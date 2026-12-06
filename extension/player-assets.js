@@ -123,264 +123,813 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
 </span>
         <h1>BiliSkip</h1>
         <span id="source">本地优先</span>
-        <button id="options" type="button">设置</button>
+        <div class="header-controls">
+          <button
+            id="toggle"
+            class="skip-switch"
+            role="switch"
+            aria-checked="false"
+            type="button"
+            disabled
+          >
+            自动跳过
+          </button>
+          <button id="options" class="icon-ghost" type="button" title="设置">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M6.8 1.5h2.4l.4 1.6c.4.1.8.3 1.1.5l1.5-.8 1.7 1.7-.8 1.5c.2.3.4.7.5 1.1l1.6.4v2.4l-1.6.4c-.1.4-.3.8-.5 1.1l.8 1.5-1.7 1.7-1.5-.8c-.3.2-.7.4-1.1.5l-.4 1.6H6.8l-.4-1.6c-.4-.1-.8-.3-1.1-.5l-1.5.8-1.7-1.7.8-1.5c-.2-.3-.4-.7-.5-1.1l-1.6-.4V6.8l1.6-.4c.1-.4.3-.8.5-1.1l-.8-1.5 1.7-1.7 1.5.8c.3-.2.7-.4 1.1-.5l.4-1.6zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"
+              />
+            </svg>
+            <span>设置</span>
+          </button>
+        </div>
       </header>
-      <p id="video-title">当前视频</p>
-      <p id="status" role="status" aria-live="polite">正在连接视频页…</p>
-      <div class="actions">
-        <button id="analyze" class="primary" type="button" disabled>分析当前视频</button>
-        <button id="refresh" type="button" disabled>读取缓存</button>
-        <button id="online" type="button" disabled>读取线上缓存</button>
 
-        <button id="skip" type="button" disabled>跳过当前广告</button>
-        <button id="undo" type="button" disabled>撤销跳过</button>
-      </div>
-      <button
-        id="toggle"
-        class="skip-switch"
-        role="switch"
-        aria-checked="false"
-        type="button"
-        disabled
-      >
-        自动跳过广告
-      </button>
-      <div id="meter" aria-label="广告时间轴"></div>
-      <details open>
-        <summary id="summary">广告标记</summary>
+      <section id="status-bar" class="status-bar" aria-label="状态提示">
+        <p id="status" role="status" aria-live="polite">正在连接视频页…</p>
+        <div id="error-actions" class="error-actions" hidden></div>
+      </section>
+
+      <section id="playback-bar" class="playback-bar" aria-label="播放控制" hidden>
+        <span id="playback-hint" class="playback-hint"></span>
+        <div class="playback-actions">
+          <button id="skip" class="chip-btn" type="button" disabled>跳过当前广告</button>
+          <button id="undo" class="chip-btn" type="button" disabled>撤销跳过</button>
+        </div>
+      </section>
+
+      <section class="segments-section" aria-label="广告片段">
+        <div id="meter-wrap" class="meter-wrap">
+          <div class="meter-head">
+            <span id="summary">广告标记</span>
+            <span id="net-summary" class="net-summary"></span>
+          </div>
+          <div id="meter-flags" class="meter-flags" hidden></div>
+          <div id="meter" aria-label="广告时间轴"></div>
+        </div>
         <div id="segments"></div>
-      </details>
-      <p id="meta" class="hint"></p>
-      <button id="upload" type="button" hidden>上传到线上缓存</button>
-      <p id="upload-status" class="hint"></p>
-      <footer>金色区间为符合跳过条件的广告。关闭面板后继续处理。</footer>
+        <div id="manual-mark" class="manual-mark" hidden>
+          <button id="mark-range" class="mark-btn" type="button">手动标记漏标广告</button>
+          <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+        </div>
+      </section>
+
+      <section class="panel-footer" aria-label="分析与详情">
+        <span id="footer-source" class="footer-source"></span>
+        <div class="footer-actions">
+          <button id="analyze" class="icon-ghost" type="button" disabled>分析当前视频</button>
+          <button
+            id="details-toggle"
+            class="icon-ghost"
+            type="button"
+            aria-expanded="false"
+            aria-controls="meta-details"
+          >
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm-.75 3.1h1.5v1.4h-1.5V4.6zm0 2.5h1.5v4.3h-1.5V7.1z"
+              />
+            </svg>
+            <span>详细结果</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="meta-details" class="meta-details" hidden>
+        <p id="video-title">当前视频</p>
+        <p id="meta" class="hint"></p>
+        <div class="details-actions">
+          <button id="refresh" class="chip-btn" type="button" disabled>读本地缓存</button>
+          <button id="online" class="chip-btn" type="button" disabled>拉线上缓存</button>
+          <button id="upload" class="chip-btn" type="button" hidden>上传线上缓存</button>
+        </div>
+        <p id="upload-status" class="hint"></p>
+      </section>
     </main>`,
   css: `:root {
-  color-scheme: light;
+  --bg: #18191c;
+  --footer-bg: #141518;
+  --surface: #1e2025;
+  --inset: rgba(255, 255, 255, 0.08);
+  --subtle: rgba(255, 255, 255, 0.045);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-hover: rgba(255, 255, 255, 0.24);
+  --divider: rgba(255, 255, 255, 0.075);
+  --ink: #eceef0;
+  --secondary: rgba(255, 255, 255, 0.66);
+  --muted: rgba(255, 255, 255, 0.45);
+  --accent: #00aeec;
+  --accent-hover: #14baf5;
+  --accent-soft: rgba(0, 174, 236, 0.16);
+  --accent-text: #7dd3fc;
+  --amber: #ffb547;
+  --amber-soft: rgba(255, 181, 71, 0.14);
+  --amber-border: rgba(255, 181, 71, 0.36);
+  --amber-text: #ffd166;
+  --danger: #fecaca;
+  --danger-soft: rgba(220, 38, 38, 0.22);
+  --danger-border: rgba(239, 68, 68, 0.48);
+  --btn-bg: rgba(255, 255, 255, 0.11);
+  --btn-border: rgba(255, 255, 255, 0.22);
+  --btn-hover: rgba(255, 255, 255, 0.2);
+  --track-off: rgba(255, 255, 255, 0.22);
+  --shadow-card: none;
+  --radius-control: 5px;
+  --radius-card: 8px;
+  --radius-drawer: 10px;
+  --radius-pill: 999px;
+  --focus-ring: rgba(0, 174, 236, 0.4);
+  color-scheme: dark;
   font:
-    13px/1.55 system-ui,
+    12.5px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Microsoft YaHei",
     sans-serif;
-  color: #253b51;
-  background: #f7fafc;
+  color: var(--ink);
+  background: var(--bg);
+}
+:root[data-theme="light"],
+:host([data-theme="light"]) {
+  --bg: #ffffff;
+  --footer-bg: #f7f8fa;
+  --surface: #ffffff;
+  --inset: rgba(24, 25, 28, 0.06);
+  --subtle: rgba(24, 25, 28, 0.035);
+  --border: #e6e8ec;
+  --border-hover: #cfd4dc;
+  --divider: #eef0f3;
+  --ink: #18191c;
+  --secondary: #5c626b;
+  --muted: #8b929e;
+  --accent: #0098d1;
+  --accent-hover: #0082b5;
+  --accent-soft: #eaf7fd;
+  --accent-text: #007fb0;
+  --amber: #f59e0b;
+  --amber-soft: #fffbeb;
+  --amber-border: #fcd34d;
+  --amber-text: #b45309;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-border: #fecaca;
+  --btn-bg: #f3f4f6;
+  --btn-border: #d8dce3;
+  --btn-hover: #e7e9ee;
+  --track-off: #cfd5de;
+  color-scheme: light;
 }
 * {
   box-sizing: border-box;
 }
 body {
-  width: 380px;
+  width: 368px;
   margin: 0;
+  background: var(--bg);
+  color: var(--ink);
 }
 main {
-  padding: 14px;
-  max-height: 600px;
+  max-height: 580px;
   overflow: auto;
+  user-select: none;
+  -webkit-user-select: none;
 }
-header {
+.ui-icon {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex: none;
+  fill: currentColor;
+}
+main > header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 10px;
-  border-bottom: 1px solid #e1eaf2;
-  padding-bottom: 10px;
+  gap: 6px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.brand-icon,
+.brand-icon svg {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 h1 {
-  font-size: 18px;
-  color: #167ba3;
   margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.2px;
+  color: var(--ink);
 }
 #source {
-  margin-left: auto;
-  font-size: 11px;
-  color: #6e8092;
-}
-#video-title {
+  max-width: 96px;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-  color: #62758a;
-  font-size: 12px;
-  margin: 10px 0 6px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  padding-top: 1px;
+}
+.header-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+button {
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius-control);
+  padding: 4px 8px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+button:hover:enabled {
+  background: var(--btn-hover);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.icon-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.icon-ghost:hover:enabled {
+  background: var(--inset);
+  border-color: transparent;
+  color: var(--ink);
+}
+.skip-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 38px 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.skip-switch:hover:enabled {
+  background: var(--inset);
+  border-color: transparent;
+  color: var(--ink);
+}
+.skip-switch::before,
+.skip-switch::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  width: 30px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--track-off);
+  transition:
+    background 140ms ease,
+    transform 140ms ease;
+}
+.skip-switch::after {
+  top: 6px;
+  right: 18px;
+  width: 12px;
+  height: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+.skip-switch[aria-checked="true"]::before {
+  background: var(--accent);
+}
+.skip-switch[aria-checked="true"]::after {
+  transform: translateX(14px);
+}
+.status-bar {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--subtle);
+}
+.status-bar.is-working {
+  background: var(--accent-soft);
+  border-bottom-color: rgba(0, 174, 236, 0.28);
+}
+.status-bar.is-error {
+  background: var(--danger-soft);
+  border-bottom-color: var(--danger-border);
 }
 #status {
   white-space: pre-wrap;
-  min-height: 20px;
-  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  user-select: text;
 }
-.error {
-  color: #b54249;
+#status.working {
+  color: var(--accent-text);
 }
-.actions {
+#status.error {
+  color: var(--danger);
+}
+.error-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: 7px;
 }
-button {
-  font: inherit;
-  color: #35536e;
-  background: #fff;
-  border: 1px solid #ccdde9;
-  border-radius: 7px;
-  padding: 5px 9px;
+.error-actions button {
+  height: 25px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+.error-actions button.primary {
+  background: var(--btn-hover);
+  border-color: var(--border-hover);
+  color: var(--ink);
+  font-weight: 500;
+}
+.playback-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--amber-soft);
+  border-bottom: 1px solid var(--amber-border);
+}
+.playback-hint {
+  font-size: 12px;
+  color: var(--amber-text);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.playback-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.segments-section {
+  background: var(--bg);
+}
+.meter-wrap {
+  padding: 9px 12px 10px;
+  border-bottom: 1px solid var(--divider);
+}
+.meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 11.5px;
+}
+#summary {
+  color: var(--secondary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#summary.is-hover {
+  color: var(--amber-text);
+}
+.net-summary {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.meter-flags {
+  position: relative;
+  height: 22px;
+  margin-bottom: 2px;
+}
+.meter-flag {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--amber-border);
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   cursor: pointer;
+  margin-bottom: 5px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform 120ms ease;
 }
-button:hover {
-  background: #eef6fc;
+.meter-flag::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1.5px;
+  height: 5px;
+  transform: translateX(-50%);
+  background: rgba(255, 181, 71, 0.65);
 }
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
+.meter-flag:hover,
+.meter-flag.is-active {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #18191c;
+  transform: translateX(-50%) translateY(-1px);
+  z-index: 3;
 }
-.primary {
-  background: #087faf;
-  border-color: #087faf;
+.meter-flag.is-active::after {
+  background: var(--amber);
 }
-button:focus-visible,
-summary:focus-visible {
-  outline: 2px solid #079ed166;
-  outline-offset: 2px;
+.meter-flag.is-dim {
+  opacity: 0.35;
 }
 #meter {
-  height: 6px;
-  border-radius: 4px;
-  background: #e1e9f0;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--inset);
   position: relative;
-  margin: 14px 0;
-  overflow: hidden;
 }
 .mark {
   position: absolute;
-  height: 100%;
-  background: #f6bd60;
-}
-summary {
-  color: #425c73;
+  top: 0;
+  bottom: 0;
+  min-width: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 181, 71, 0.85);
   cursor: pointer;
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    opacity 120ms ease;
+}
+.mark.is-active {
+  background: #ffd166;
+  transform: scaleY(1.4);
+  z-index: 2;
+}
+.mark.is-dim {
+  opacity: 0.3;
+}
+.meter-playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 3;
 }
 #segments {
-  max-height: 210px;
-  overflow: auto;
-}
-.segment {
-  border-top: 1px solid #e1eaf2;
-  margin-top: 8px;
-  padding: 10px 0 2px;
-}
-.segment strong {
+  color: var(--secondary);
   font-size: 12px;
 }
-.reason,
-.hint,
-footer {
-  color: #708194;
+.empty-state {
+  padding: 22px 14px;
+  text-align: center;
+}
+.empty-state p {
+  margin: 0 0 10px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+.empty-state button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 14px;
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  color: var(--ink);
+  font-weight: 500;
+}
+.segment {
+  position: relative;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--divider);
+  transition: background-color 120ms ease;
+}
+.segment.is-hovered {
+  background: var(--subtle);
+}
+.segment.is-playing::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--amber);
+}
+.segment.dismissed {
+  opacity: 0.5;
+}
+.segment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.seg-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
   font-size: 11px;
-  overflow-wrap: anywhere;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+  flex: none;
+}
+.segment.is-hovered .seg-idx,
+.segment.is-playing .seg-idx {
+  background: var(--amber);
+  color: #18191c;
+  border-color: var(--amber);
+}
+.segment.dismissed .seg-idx {
+  background: var(--inset);
+  color: var(--muted);
+  border-color: var(--border);
+}
+.segment-head strong {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.segment-decision {
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  background: var(--inset);
+  color: var(--secondary);
+  white-space: nowrap;
+  flex: none;
+}
+.segment-time {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+  white-space: nowrap;
+  flex: none;
+}
+.segment.dismissed .segment-time {
+  text-decoration: line-through;
+  color: var(--muted);
 }
 .reason {
-  margin: 6px 0 8px;
+  margin: 4px 0 8px 24px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.segment-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 24px;
+}
+.segment-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.segment-actions button.dismiss-btn {
+  margin-left: auto;
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.segment-actions button.dismiss-btn:hover:enabled {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+.segment-actions button.restore-btn {
+  margin-left: auto;
+  color: var(--accent-text);
+  border-color: rgba(0, 174, 236, 0.45);
+  background: var(--accent-soft);
+}
+.segment-edit {
+  margin: 8px 0 0 24px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+}
+.segment-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--secondary);
+}
+.segment-edit-row:first-child {
+  margin-top: 0;
+}
+.segment-edit-row span {
+  flex: none;
+  width: 26px;
+  color: var(--muted);
+}
+.segment-edit-row button {
+  flex: 1;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.manual-mark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+.mark-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 11.5px;
+  text-align: left;
+}
+.mark-btn:hover:enabled {
+  background: var(--inset);
+  border-color: transparent;
+  color: var(--ink);
+}
+.mark-btn.capturing {
+  color: var(--amber-text);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  font-weight: 500;
+}
+.panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--footer-bg);
+  font-size: 11.5px;
+}
+.footer-source {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+#analyze.primary {
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  color: var(--ink);
+  font-weight: 500;
+}
+.meta-details {
+  padding: 9px 12px 11px;
+  background: var(--footer-bg);
+  border-top: 1px solid var(--divider);
+  user-select: text;
+}
+#video-title {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .hint {
   white-space: pre-line;
-  margin: 10px 0;
+  margin: 0;
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-footer {
-  border-top: 1px solid #e1eaf2;
-  padding-top: 10px;
+.details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 6px;
 }
 [hidden] {
   display: none !important;
 }
-.brand-icon {
-  display: block;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-}
-.brand-icon svg {
-  width: 100%;
-  height: 100%;
-}
-header h1 {
-  color: #243c52;
-  letter-spacing: -0.4px;
-}
-#source {
-  border-radius: 20px;
-  background: #e9f4fb;
-  color: #31718f;
-  padding: 3px 8px;
-}
-#options {
-  border: 0;
-  color: #287d9f;
-  padding: 5px 8px;
-}
-#video-title {
-  margin: 16px 0 8px;
-  color: #34506a;
-}
-#status {
-  padding: 10px 12px;
-  border-radius: 9px;
-  background: #eaf4fb;
-  font-size: 12px;
-}
-#status.error {
-  background: #fff0f0;
-}
-.primary {
-  color: white;
-}
-.actions {
-  gap: 8px;
-}
-.actions button {
-  flex: 1 0 auto;
-}
-.segment {
-  padding: 12px;
-  border: 1px solid #dce7ef;
-  border-left: 3px solid #f6a817;
-  border-radius: 10px;
-  background: #fff;
-}
-.segment strong {
-  font-size: 12px;
-}
-#segments {
-  max-height: none;
-}
-.skip-switch {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  margin-top: 16px;
-  padding: 12px;
-  border-radius: 10px;
-  position: relative;
-  text-align: left;
-}
-.skip-switch::before {
-  content: "";
-  position: absolute;
-  right: 12px;
-  width: 36px;
-  height: 21px;
-  border-radius: 20px;
-  background: #bdc9d6;
-}
-.skip-switch::after {
-  content: "";
-  position: absolute;
-  right: 29px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: white;
-}
-.skip-switch[aria-checked="true"]::before {
-  background: #079ed1;
-}
-.skip-switch[aria-checked="true"]::after {
-  right: 15px;
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .mark,
+  .segment,
+  .skip-switch::before,
+  .skip-switch::after {
+    transition: none;
+  }
 }
 
 /* Native checkbox semantics, exposed as switches with keyboard and focus support. */
@@ -388,19 +937,17 @@ input[type="checkbox"][role="switch"] {
   appearance: none;
   display: inline-block;
   position: relative;
-  flex: 0 0 38px;
-  width: 38px;
-  height: 22px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 20px;
   margin: 0;
   padding: 0;
-  border: 1px solid #b8c6d4;
-  border-radius: 999px;
-  background: #bdc9d6;
+  border: 0;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--border-hover, #cdd3dc);
   cursor: pointer;
   vertical-align: middle;
-  transition:
-    background 140ms ease,
-    border-color 140ms ease;
+  transition: background 150ms ease;
 }
 input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -410,20 +957,19 @@ input[type="checkbox"][role="switch"]::after {
   left: 2px;
   top: 2px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px #172b4d26;
-  transition: transform 140ms ease;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 1px 2px #18191c33;
+  transition: transform 150ms ease;
 }
 input[type="checkbox"][role="switch"]:checked {
-  background: #079ed1;
-  border-color: #079ed1;
+  background: var(--accent, #00aeec);
 }
 input[type="checkbox"][role="switch"]:checked::after {
   transform: translateX(16px);
 }
 input[type="checkbox"][role="switch"]:focus-visible {
-  outline: 3px solid #079ed155;
-  outline-offset: 3px;
+  outline: 2px solid var(--accent, #00aeec);
+  outline-offset: 2px;
 }
 input[type="checkbox"][role="switch"]:disabled {
   opacity: 0.45;
@@ -438,41 +984,32 @@ input[type="checkbox"][role="switch"]:disabled {
 
 :host {
   all: initial;
-  color-scheme: light;
+  color-scheme: dark;
   font:
-    13px/1.55 system-ui,
+    12.5px/1.45 system-ui,
     "Microsoft YaHei",
     sans-serif;
-  color: #263b51;
+  color: var(--ink);
 }
 .biliskip-drawer {
   position: fixed;
   top: 16px;
   right: 16px;
-  bottom: 16px;
-  width: min(396px, calc(100vw - 24px));
+  width: min(376px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  border: 1px solid #d5e3ee;
-  border-radius: 18px;
-  background: #f6f9fc;
-  box-shadow: 0 12px 60px #142f4a38;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-drawer);
+  background: var(--bg);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   overflow: hidden;
-  animation: biliskip-drawer-enter 180ms ease-out;
+  animation: biliskip-drawer-enter 160ms ease-out;
 }
-.drawer-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e4ecf3;
-}
-.drawer-toolbar span {
-  color: #76879a;
-  font-size: 11px;
+:host([data-theme="light"]) .biliskip-drawer {
+  box-shadow:
+    0 10px 30px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.08);
 }
 .drawer-scroll {
   overflow-y: auto;
@@ -482,47 +1019,42 @@ input[type="checkbox"][role="switch"]:disabled {
   min-height: 0;
 }
 #close-panel {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 4px;
   background: transparent;
-  font-size: 20px;
-  line-height: 20px;
-  padding: 5px 8px;
+  color: var(--secondary);
+  padding: 0;
+}
+#close-panel svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+#close-panel:hover:enabled {
+  background: var(--inset);
+  color: var(--ink);
 }
 main {
   max-height: none;
   overflow: visible;
 }
-.project-links {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 18px;
-  border-top: 1px solid #e4ecf3;
-  background: #fff;
-}
-.project-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #177fa6;
-  text-decoration: none;
-  font-size: 12px;
-}
-.project-links .project-link-icon,
-.project-links .project-link-icon svg {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.project-links a:hover {
-  text-decoration: underline;
+main > header,
+#settings-panel .bs-drawer-top {
+  padding-right: 38px;
 }
 @keyframes biliskip-drawer-enter {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(10px);
   }
   to {
     opacity: 1;
@@ -535,6 +1067,124 @@ main {
   }
 }
 `,
+  brandIcon: `<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="256"
+  height="256"
+  viewBox="0 0 256 256"
+  fill="none"
+  role="img"
+  aria-labelledby="biliskip-icon-title biliskip-icon-description"
+>
+  <title id="biliskip-icon-title">BiliSkip</title>
+  <desc id="biliskip-icon-description">
+    蓝色双天线电视，屏幕内有白色播放键，右下角为带蓝色禁止标记的金色硬币。
+  </desc>
+  <!--
+    TV silhouette adapted from Lucide / Feather tv; composition and colors by BiliSkip.
+    Source: https://github.com/lucide-icons/lucide/blob/main/icons/tv.svg
+
+    ISC License
+    Copyright (c) 2026 Lucide Icons and Contributors
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+    The MIT License (MIT)
+    Copyright (c) 2013-present Cole Bemis
+    Copyright (c) 2026 bakapiano (BiliSkip composition and modifications)
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+  -->
+  <defs>
+    <mask
+      id="biliskip-tv-cutout"
+      x="0"
+      y="0"
+      width="256"
+      height="256"
+      maskUnits="userSpaceOnUse"
+      maskContentUnits="userSpaceOnUse"
+      style="mask-type: luminance"
+    >
+      <rect width="256" height="256" fill="#fff" />
+      <circle cx="195" cy="197" r="62" fill="#000" />
+    </mask>
+  </defs>
+  <g id="television" mask="url(#biliskip-tv-cutout)">
+    <path
+      d="M78 28L122 68L165 28"
+      stroke="#079ed1"
+      stroke-width="13"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M66 215L59 231M177 215L184 231"
+      stroke="#079ed1"
+      stroke-width="12"
+      stroke-linecap="round"
+    />
+    <rect x="19" y="66" width="208" height="155" rx="28" fill="#079ed1" />
+    <rect
+      x="35"
+      y="82"
+      width="176"
+      height="123"
+      rx="17"
+      stroke="#92ddf3"
+      stroke-width="5"
+    />
+    <path
+      d="M94 109L150 143L94 177V109Z"
+      fill="#fff"
+      stroke="#fff"
+      stroke-width="4"
+      stroke-linejoin="round"
+    />
+  </g>
+  <g id="coin">
+    <circle cx="195" cy="197" r="43" fill="#f6a817" />
+    <circle cx="195" cy="197" r="34" stroke="#ffcf68" stroke-width="3.5" />
+    <path
+      d="M206 180C202 176 187 175 185 184C182 197 207 192 206 205C205 216 188 217 182 211M195 171V222"
+      stroke="#fff"
+      stroke-width="5.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+  <g id="block" stroke="#079ed1" stroke-linecap="round">
+    <circle cx="195" cy="197" r="52" stroke-width="9" />
+    <path d="M224 155L166 239" stroke-width="11" />
+  </g>
+</svg>
+`,
   playerIcon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
   <!-- BiliSkip monochrome player control, derived from the reviewed TV/blocked-coin composition. -->
   <g stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -545,11 +1195,11 @@ main {
   <path d="M11 14L18 18L11 22Z" fill="currentColor" />
 </svg>
 `,
-  homeIcon: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52788e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  homeIcon: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#61666d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9" />
 </svg>
 `,
-  githubIcon: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#52788e" aria-hidden="true" focusable="false">
+  githubIcon: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#61666d" aria-hidden="true" focusable="false">
   <!--
     Source: https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
     MIT License
@@ -576,29 +1226,29 @@ main {
   <path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656" />
 </svg>
 `,
-  sectionIconmodel: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconmodel: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><path d="m10 12 1.5 1.5L15 10"/>
 </svg>
 `,
-  sectionIconasr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconasr: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11v1a6 6 0 0 0 12 0v-1M12 18v3m-3 0h6"/>
 </svg>
 `,
-  sectionIconshort: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconshort: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 0v3m6 1 2-2M12 9v4l3 2"/>
 </svg>
 `,
-  sectionIconplayback: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconplayback: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <path d="m7 4 13 8-13 8V4Z"/>
 </svg>
 `,
-  sectionIconpet: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1686aa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11V4l5 3a12 12 0 0 1 6 0l5-3v7c2 9-18 12-16 0Z"/><path d="M8 12h.01M16 12h.01M10 16l2 1 2-1"/></svg>
+  sectionIconpet: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 11V4l5 3a12 12 0 0 1 6 0l5-3v7c2 9-18 12-16 0Z"/><path d="M8 12h.01M16 12h.01M10 16l2 1 2-1"/></svg>
 `,
-  sectionIconshared: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconshared: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <path d="M7 18H6a4 4 0 0 1-.4-8A6.5 6.5 0 0 1 18 8a5 5 0 0 1 0 10h-1M12 12v9m-3-6 3-3 3 3"/>
 </svg>
 `,
-  sectionIconcache: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#52788e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  sectionIconcache: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#61666d" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
   <ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>
 </svg>
 `,

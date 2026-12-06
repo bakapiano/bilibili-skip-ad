@@ -1,0 +1,43 @@
+{
+  "status": "passed",
+  "renderer": "Remotion renderMedia",
+  "captureTool": "Playwright recordVideo",
+  "durationSeconds": 18.837,
+  "frames": 565,
+  "width": 1920,
+  "height": 1080,
+  "fps": "30/1",
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "sampleRate": "48000",
+  "integratedLufs": -17.57,
+  "truePeakDbtp": -5.02,
+  "fullDecode": "passed",
+  "modelRequests": 0,
+  "source": "shared",
+  "sha256": "60eb5abf87886e5f316713601db85e83715609c87fd041bfc76d338cf50e07e0",
+  "sourceAssets": 28,
+  "maxInternalPauseSeconds": 0.410292,
+  "narrationPadding": [
+    {
+      "id": "arrival",
+      "seconds": 0.12
+    },
+    {
+      "id": "work",
+      "seconds": 0.131
+    },
+    {
+      "id": "pat",
+      "seconds": 0.107
+    },
+    {
+      "id": "thanks",
+      "seconds": 0.123
+    },
+    {
+      "id": "outro",
+      "seconds": 0.107
+    }
+  ]
+}

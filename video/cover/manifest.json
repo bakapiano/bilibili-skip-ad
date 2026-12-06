@@ -1,0 +1,55 @@
+{
+  "title": "AI 自动跳过 B站恰饭片段",
+  "width": 1920,
+  "height": 1080,
+  "safeCrop": {
+    "x": 240,
+    "y": 0,
+    "width": 1440,
+    "height": 1080
+  },
+  "foreground": {
+    "title": {
+      "x": 306,
+      "y": 365,
+      "width": 790,
+      "height": 380
+    },
+    "logo": {
+      "x": 1128,
+      "y": 304,
+      "width": 486,
+      "height": 486
+    }
+  },
+  "files": [
+    {
+      "file": "biliskip-cover-1920x1080.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 125175,
+      "sha256": "d52e5345fe447a567f3b8fb56d24eddb22b7a811ea861cd3f0fb57cf24a3f798"
+    },
+    {
+      "file": "biliskip-cover-1920x1080.jpg",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 156813,
+      "sha256": "227b6132029e5d35be765f3164eb2d8e01f7560c6fb9edb89e910672410ed4be"
+    },
+    {
+      "file": "biliskip-cover-1440x1080.png",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 110609,
+      "sha256": "92a389996ac42778fc365344f7e43e9df71542c7e78c98329515b35e5fc0fc93"
+    },
+    {
+      "file": "biliskip-cover-1440x1080.jpg",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 146097,
+      "sha256": "234d88c3f6b2d584ff8d03ce2e153dcfabdc99ace6a24d477fb6fa800f4d7ce1"
+    }
+  ]
+}

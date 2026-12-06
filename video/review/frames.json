@@ -1,0 +1,34 @@
+[
+  {
+    "frame": 86,
+    "file": "review/intro.png"
+  },
+  {
+    "frame": 246,
+    "file": "review/install.png"
+  },
+  {
+    "frame": 419,
+    "file": "review/settings.png"
+  },
+  {
+    "frame": 687,
+    "file": "review/demo.png"
+  },
+  {
+    "frame": 961,
+    "file": "review/cost.png"
+  },
+  {
+    "frame": 1231,
+    "file": "review/asr.png"
+  },
+  {
+    "frame": 1417,
+    "file": "review/references.png"
+  },
+  {
+    "frame": 1663,
+    "file": "review/outro.png"
+  }
+]

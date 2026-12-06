@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "durationSeconds": 58.603,
+  "frames": 1758,
+  "width": 1920,
+  "height": 1080,
+  "fps": "30/1",
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "sampleRate": "48000",
+  "sha256": "92c7c93afe1e7dd7f2d4ddafa440385e21fe4637faf9e82d55be1dda459932b9",
+  "bytes": 7313381,
+  "fullDecode": "passed",
+  "integratedLufs": -17.43,
+  "truePeakDbtp": -5,
+  "sourceAssets": 35
+}

@@ -1,0 +1,60 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "safeCrop": {
+    "x": 240,
+    "y": 0,
+    "width": 1440,
+    "height": 1080
+  },
+  "bubble": {
+    "x": 435,
+    "y": 65,
+    "width": 1050,
+    "height": 400
+  },
+  "portrait": {
+    "x": 430,
+    "y": 505,
+    "width": 480,
+    "height": 480
+  },
+  "logo": {
+    "x": 1010,
+    "y": 505,
+    "width": 480,
+    "height": 480
+  },
+  "logoInsideBubble": false,
+  "title": "帮你跳过恰饭片段的好模型",
+  "files": [
+    {
+      "file": "biliskip-pet-cover-1920x1080.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 297901,
+      "sha256": "5ef9f1b121e1199ac2e85d1bf4977fce78867f3ab2b89738b3724ad25b4794a4"
+    },
+    {
+      "file": "biliskip-pet-cover-1920x1080.jpg",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 196194,
+      "sha256": "41e747c3d6bfd7db6744d980c7d1f4cae43599798e91fa5091cd2f91860e9172"
+    },
+    {
+      "file": "biliskip-pet-cover-1440x1080.png",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 289123,
+      "sha256": "7a62fe0ddffcaa6ae6c906930fda63ce45bc584a834a4d4963b8a4d990f92e66"
+    },
+    {
+      "file": "biliskip-pet-cover-1440x1080.jpg",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 188317,
+      "sha256": "475d28fbdeee7adb90c02eb6c1616c6d3213173a37a2eb43882d4ea907658c07"
+    }
+  ]
+}

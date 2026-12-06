@@ -1,4 +1,4 @@
-import { DEFAULT_SHARED_URL } from "../extension/lib/constants.js";
+import { DEFAULT_CDN_URL, DEFAULT_SHARED_URL } from "../extension/lib/constants.js";
 import {
   AppError,
   assert,
@@ -13,12 +13,27 @@ import { DeepSeekClient, SharedClient } from "../extension/lib/providers.js";
 import { AnalysisService } from "../extension/lib/service.js";
 import { GMStore } from "./storage.js";
 import { createGMFetch } from "./network.js";
+import { listGatewayModels } from "../extension/lib/gateway-probe.js";
+import {
+  gatewayBase,
+  gatewayConfig,
+  gatewayKeyFor,
+  gatewaySecret,
+  gatewayNamespace,
+} from "../extension/lib/gateway.js";
 
 export const SETTINGS_KEY = "biliskip:v1:settings";
 const KEY_NAME = "biliskip:v1:deepseekKey";
 
 export class UserscriptRuntime {
-  constructor({ gm, location, locks, openOptions, asr, fetcher = createGMFetch(gm) }) {
+  constructor({
+    gm,
+    location,
+    locks,
+    openOptions,
+    asr,
+    fetcher = createGMFetch(gm, async () => gatewayConfig(await gm.getValue(SETTINGS_KEY, {}))),
+  }) {
     Object.assign(this, { gm, location, locks, openOptions, fetcher, asr });
     this.listeners = new Set();
     this.db = new GMStore(gm);
@@ -27,9 +42,19 @@ export class UserscriptRuntime {
       bili: new BilibiliClient(fetcher),
       model: new DeepSeekClient(fetcher),
       asr,
-      shared: new SharedClient(fetcher, async (origin) => origin === `${DEFAULT_SHARED_URL}/*`),
+      shared: new SharedClient(
+        fetcher,
+        async (origin) => origin === `${DEFAULT_SHARED_URL}/*` || origin === `${DEFAULT_CDN_URL}/*`,
+      ),
       settings: () => this.settings(),
       taskLock: (name, task) => this.exclusive(name, task),
+      gatewayPermission: async ({ base }) => {
+        try {
+          return Boolean(gatewayBase(base));
+        } catch {
+          return false;
+        }
+      },
       notify: (route, payload) => this.emit({ type: "BILISKIP_PROGRESS", route, ...payload }),
     });
     const upload = this.service.upload.bind(this.service);
@@ -52,11 +77,73 @@ export class UserscriptRuntime {
   async settings() {
     const settings = validateSettings(await this.gm.getValue(SETTINGS_KEY, {}));
     assert(settings.sharedBaseUrl === DEFAULT_SHARED_URL, "SETTINGS", "本版使用内置线上共享服务。");
-    return { ...settings, apiKey: await this.gm.getValue(KEY_NAME, ""), sharedToken: "" };
+    const gateway = gatewayConfig(settings);
+    const savedGatewayKey = gateway
+      ? gatewayKeyFor(await this.gm.getValue("biliskip:v1:gatewaySecret", null), {
+          base: gateway.base,
+        })
+      : "";
+    const gatewayReady = Boolean(gateway && gateway.model && (gateway.noKey || savedGatewayKey));
+    const deepseekKey = await this.gm.getValue(KEY_NAME, "");
+    const modelReady =
+      settings.modelProvider === "compatible" ? gatewayReady : Boolean(deepseekKey);
+    const apiKey =
+      settings.modelProvider === "compatible"
+        ? gatewayReady && !gateway.noKey
+          ? savedGatewayKey
+          : ""
+        : deepseekKey;
+    return {
+      ...settings,
+      apiKey,
+      modelReady,
+      hasGatewayKey: Boolean(savedGatewayKey),
+      consent: modelReady,
+      autoAnalyze: Boolean(modelReady && settings.autoAnalyze),
+      sharedToken: "",
+    };
   }
-  async saveSettings(patch) {
+  async saveSettings(patch, gatewayKey, clearBase) {
     return this.exclusive("settings", async () => {
-      const settings = validateSettings({ ...(await this.settings()), ...patch });
+      const current = await this.settings();
+      const settings = validateSettings({ ...current, ...patch });
+      const gateway = gatewayConfig(settings);
+      if (gateway) {
+        assert(
+          await this.service.gatewayPermission(gateway),
+          "HOST",
+          "网关地址须为 HTTPS 或本机回环 HTTP。",
+        );
+      }
+      if (gatewayNamespace(gateway) !== gatewayNamespace(gatewayConfig(current))) {
+        settings.consent = false;
+        settings.autoAnalyze = false;
+      }
+      if (gatewayKey !== undefined && gateway) {
+        const storageKey = "biliskip:v1:gatewaySecret";
+        let secret;
+        try {
+          secret = gatewaySecret(
+            gateway.base,
+            gatewayKey,
+            await this.gm.getValue(storageKey, null),
+          );
+        } catch (error) {
+          throw error instanceof AppError
+            ? error
+            : new AppError("SETTINGS", error?.message || "网关 Key 格式异常。");
+        }
+        await this.gm.setValue(storageKey, secret);
+      }
+      if (clearBase !== undefined) {
+        assert(
+          gateway && clearBase === gateway.base && gatewayConfig(current)?.base === clearBase,
+          "SETTINGS",
+          "网关地址已变化。",
+        );
+        await this.gm.setValue("biliskip:v1:gatewaySecret", null);
+        settings.autoAnalyze = false;
+      }
       assert(
         settings.sharedBaseUrl === DEFAULT_SHARED_URL,
         "SETTINGS",
@@ -74,8 +161,26 @@ export class UserscriptRuntime {
       "KEY",
       "密钥格式异常。",
     );
-    await this.gm.setValue(KEY_NAME, value);
+    await this.exclusive("settings", async () => {
+      if (!value) {
+        const settings = validateSettings(await this.gm.getValue(SETTINGS_KEY, {}));
+        if (settings.modelProvider === "deepseek" && settings.autoAnalyze) {
+          await this.gm.setValue(SETTINGS_KEY, { ...settings, autoAnalyze: false });
+        }
+      }
+      await this.gm.setValue(KEY_NAME, value);
+    });
     await this.broadcastSettings();
+  }
+  async listGatewayModels(draft) {
+    const previous = await this.gm.getValue("biliskip:v1:gatewaySecret", null);
+    // This short-lived GM adapter authorizes only the draft directory URL, not inference.
+    const fetcher = createGMFetch(this.gm, async () => ({ base: draft.base, directoryOnly: true }));
+    try {
+      return await listGatewayModels(draft, previous, fetcher, this.service.gatewayPermission);
+    } finally {
+      fetcher.dispose();
+    }
   }
   async broadcastSettings() {
     this.emit({ type: "BILISKIP_SETTINGS", settings: publicSettings(await this.settings()) });
@@ -158,6 +263,15 @@ export class UserscriptRuntime {
         }),
       );
       return { ...result, settings: publicSettings(await this.settings()) };
+    }
+    if (message.type === "ABORT_ANALYZE") {
+      return { aborted: this.service.abort(ref) };
+    }
+    if (message.type === "UPDATE_RECORD_SEGMENTS") {
+      return {
+        ...(await this.service.updateSegments(ref, message)),
+        settings: publicSettings(await this.settings()),
+      };
     }
     if (message.type === "UPLOAD") {
       const row = await this.db.get("records", message.key);

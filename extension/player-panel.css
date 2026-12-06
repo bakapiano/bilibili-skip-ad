@@ -1,40 +1,31 @@
 :host {
   all: initial;
-  color-scheme: light;
+  color-scheme: dark;
   font:
-    13px/1.55 system-ui,
+    12.5px/1.45 system-ui,
     "Microsoft YaHei",
     sans-serif;
-  color: #263b51;
+  color: var(--ink);
 }
 .biliskip-drawer {
   position: fixed;
   top: 16px;
   right: 16px;
-  bottom: 16px;
-  width: min(396px, calc(100vw - 24px));
+  width: min(376px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  border: 1px solid #d5e3ee;
-  border-radius: 18px;
-  background: #f6f9fc;
-  box-shadow: 0 12px 60px #142f4a38;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-drawer);
+  background: var(--bg);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   overflow: hidden;
-  animation: biliskip-drawer-enter 180ms ease-out;
+  animation: biliskip-drawer-enter 160ms ease-out;
 }
-.drawer-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e4ecf3;
-}
-.drawer-toolbar span {
-  color: #76879a;
-  font-size: 11px;
+:host([data-theme="light"]) .biliskip-drawer {
+  box-shadow:
+    0 10px 30px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.08);
 }
 .drawer-scroll {
   overflow-y: auto;
@@ -44,47 +35,42 @@
   min-height: 0;
 }
 #close-panel {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 4px;
   background: transparent;
-  font-size: 20px;
-  line-height: 20px;
-  padding: 5px 8px;
+  color: var(--secondary);
+  padding: 0;
+}
+#close-panel svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+#close-panel:hover:enabled {
+  background: var(--inset);
+  color: var(--ink);
 }
 main {
   max-height: none;
   overflow: visible;
 }
-.project-links {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 18px;
-  border-top: 1px solid #e4ecf3;
-  background: #fff;
-}
-.project-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #177fa6;
-  text-decoration: none;
-  font-size: 12px;
-}
-.project-links .project-link-icon,
-.project-links .project-link-icon svg {
-  display: block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.project-links a:hover {
-  text-decoration: underline;
+main > header,
+#settings-panel .bs-drawer-top {
+  padding-right: 38px;
 }
 @keyframes biliskip-drawer-enter {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(10px);
   }
   to {
     opacity: 1;

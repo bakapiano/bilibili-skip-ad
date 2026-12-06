@@ -14,9 +14,16 @@ bundle="/tmp/biliskip-site-$release.tar.gz"
 printf '%s  %s\n' "$expected" "$bundle" | sha256sum --check -
 while IFS= read -r file; do
     case "$file" in
-        server/app.js|server/store.js|server/validation.js|server/deploy/nginx.conf) ;;
-        site/index.html|site/privacy.html|site/site.css|site/stats.js|site/assets/site-icon.svg|site/assets/github.svg|site/assets/navigation.js|site/assets/icon.png|site/assets/ad-markers.png|site/assets/auto-skip.png|site/assets/pet-bubble.jpg|site/assets/pet-player.jpg|site/assets/pet-settings.jpg) ;;
-        *) echo 'Unexpected site archive entry.' >&2; exit 1 ;;
+        server/app.js|server/badges.js|server/index.js|server/store.js|server/validation.js|server/deploy/nginx.conf) ;;
+        site/index.html|site/privacy.html|site/site.css|site/stats.js) ;;
+        *)
+            if [[ $file =~ ^site/assets/[a-zA-Z0-9][a-zA-Z0-9._-]*\.(png|jpg|jpeg|webp|svg|gif|js)$ && $file != *..* ]]; then
+                :
+            else
+                echo "Unexpected site archive entry: $file" >&2
+                exit 1
+            fi
+            ;;
     esac
 done < <(tar -tzf "$bundle")
 exec 9>"$root/deploy.lock"
@@ -29,8 +36,10 @@ snapshot="/data/backups/pre-site-$release.sqlite"
 docker compose -p biliskipad -f "$root/compose.yaml" exec -T -e SNAPSHOT_PATH="$snapshot" api node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { DatabaseSync, backup } from 'node:sqlite';
-import { mkdir, access, chmod, readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, access, chmod } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 const file=process.env.SNAPSHOT_PATH;
 assert.match(file, /^\/data\/backups\/pre-site-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.sqlite$/);
 await mkdir('/data/backups',{recursive:true,mode:0o700});
@@ -38,10 +47,12 @@ await assert.rejects(access(file),{code:'ENOENT'});
 const source=new DatabaseSync('/data/shared-cache.sqlite',{readOnly:true});
 try { await backup(source,file); } finally {source.close();}
 await chmod(file,0o600);
+const hash=createHash('sha256');
+await pipeline(createReadStream(file),hash);
 const copy=new DatabaseSync(file,{readOnly:true});
 try {
   assert.equal(copy.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
-  console.log(JSON.stringify({snapshot:file,records:copy.prepare('SELECT COUNT(*) AS count FROM records').get().count,sha256:createHash('sha256').update(await readFile(file)).digest('hex')}));
+  console.log(JSON.stringify({snapshot:file,records:copy.prepare('SELECT COUNT(*) AS count FROM records').get().count,skipSets:copy.prepare('SELECT COUNT(*) AS count FROM skip_sets').get().count,sha256:hash.digest('hex')}));
 } finally {copy.close();}
 JS
 cp -a -- "$previous" "$destination"
@@ -97,7 +108,8 @@ for attempt in $(seq 1 20); do
     sleep 1
 done
 [[ $ready -eq 1 ]]
-grep -q 'class="demo-result"' "$backup/page-check.html"
+grep -q 'id="install-userscript"' "$backup/page-check.html"
+grep -q 'id="stats-videos"' "$backup/page-check.html"
 # Nginx reload is graceful: allow old workers to drain before checking retired locations.
 retired_ready=0
 for attempt in $(seq 1 20); do
@@ -119,7 +131,11 @@ try {
  db.prepare('ATTACH DATABASE ? AS snapshot').run(process.env.SNAPSHOT_PATH);
  const changed=db.prepare(`SELECT COUNT(*) AS count FROM snapshot.records old LEFT JOIN main.records current ON old.cache_key=current.cache_key
    WHERE current.cache_key IS NULL OR old.payload<>current.payload OR old.active<>current.active OR old.id<>current.id OR old.created_at<>current.created_at OR old.request_hash<>current.request_hash`).get().count;
- assert.equal(changed,0);console.log(JSON.stringify({originalRecordsChanged:changed,records:db.prepare('SELECT COUNT(*) AS count FROM records').get().count}));
+ assert.equal(changed,0);
+ const snapshotSkipSets=db.prepare('SELECT COUNT(*) AS count FROM snapshot.skip_sets').get().count;
+ const currentSkipSets=db.prepare('SELECT COUNT(*) AS count FROM main.skip_sets').get().count;
+ assert.ok(currentSkipSets>=snapshotSkipSets);
+ console.log(JSON.stringify({originalRecordsChanged:changed,records:db.prepare('SELECT COUNT(*) AS count FROM records').get().count,skipSets:currentSkipSets}));
 } finally {db.close();}
 JS
 printf '\nRelease: %s\nSnapshot: %s\n' "$release" "$snapshot"

@@ -1,9 +1,16 @@
-param([string]$SshTarget = 'root@175.178.13.169')
+param(
+    [string]$SshTarget = 'root@175.178.13.169',
+    [string]$JumpHost = ''
+)
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=yes')
 if ($SshTarget -notmatch '^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$') { throw 'Invalid SSH target.' }
+if ($JumpHost) {
+    if ($JumpHost -notmatch '^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+(:[0-9]{1,5})?$') { throw 'Invalid jump host.' }
+    $sshOptions += @('-J', $JumpHost)
+}
 Push-Location $projectRoot
 try {
     npm.cmd run verify
@@ -17,7 +24,7 @@ try {
     $siteOutput = node scripts/build-site.js --site-only $version
     if ($LASTEXITCODE -ne 0) { throw 'Site build failed.' }
     $site = $siteOutput | ConvertFrom-Json
-    $files = @('server/app.js', 'server/store.js', 'server/validation.js', 'server/deploy/nginx.conf')
+    $files = @('server/app.js', 'server/badges.js', 'server/index.js', 'server/store.js', 'server/validation.js', 'server/deploy/nginx.conf')
     $siteRoot = Join-Path $projectRoot '.tmp/site-build'
     foreach ($file in $files) {
         if ((Get-Item -LiteralPath (Join-Path $projectRoot $file)).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Deployment files must be regular files.' }

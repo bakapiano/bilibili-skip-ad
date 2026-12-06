@@ -1,14 +1,22 @@
 import { DEFAULT_PET_SETTINGS } from "./pet-config.js";
 
 export const MODEL = "deepseek-flash";
-export const BUILD_VERSION = "0.2.0";
+export const BUILD_VERSION = "1.0.0";
 export const SETTINGS_VERSION = 2;
 export const DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
+export const DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
 export const PROMPT_VERSION = "ad-cues-v6-json";
 export const SCHEMA_VERSION = 1;
 export const MAX_BYTES = 4 * 1024 * 1024;
 export const DEFAULT_SETTINGS = Object.freeze({
   ...DEFAULT_PET_SETTINGS,
+  theme: "auto",
+  modelProvider: "deepseek",
+  gatewayUrl: "",
+  gatewayModel: "",
+  gatewayProtocol: "openai",
+  gatewayNoKey: false,
+  gatewayEndpoint: "",
   consent: false,
   autoAnalyze: false,
   autoSkip: false,

@@ -4,7 +4,17 @@ import { AnalysisService } from "../../extension/lib/service.js";
 import { SharedClient } from "../../extension/lib/providers.js";
 import { AppError, cacheKey } from "../../extension/lib/core.js";
 import { PROMPT_VERSION } from "../../extension/lib/constants.js";
-import { context, labels, ref, defaults, database, deferred, json } from "./fixtures.js";
+import {
+  context,
+  labels,
+  sharedMatch,
+  video,
+  ref,
+  defaults,
+  database,
+  deferred,
+  json,
+} from "./fixtures.js";
 
 async function fixture(overrides = {}) {
   const ctx = await context();
@@ -42,7 +52,14 @@ async function uploadFixture(overrides = {}) {
   const shared = new SharedClient(
     async (url, init) => {
       requests.push({ url, init });
-      return json({ schema_version: 1, status: "accepted", submission_id: "test-receipt" });
+      return json({
+        schema_version: 2,
+        status: "accepted",
+        id: 101,
+        prefix: "0000",
+        priority: 30,
+        created: true,
+      });
     },
     async () => true,
   );
@@ -85,16 +102,16 @@ test("new analysis automatically uploads once after local save and reuses its re
   const result = await f.service.analyze(ref);
   assert.equal(result.job.status, "done");
   assert.equal(result.record.source, "deepseek");
-  assert.match(result.notice, /已自动上传/);
+  assert.match(result.notice, /已上传共享缓存/);
   assert.equal(result.warning, "");
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].init.method, "POST");
   assert.equal(f.requests[0].init.credentials, "omit");
-  assert.equal(new URL(f.requests[0].url).pathname, "/v1/candidates");
+  assert.equal(new URL(f.requests[0].url).pathname, "/v2/segments");
   assert.equal(f.requests[0].init.body.includes(defaults.apiKey), false);
   const row = (await f.db.all("outbox"))[0];
   assert.equal(row.status, "sent");
-  assert.equal(row.receipt.submission_id, "test-receipt");
+  assert.equal(row.receipt.id, 101);
   await f.service.prepare(ref);
   await f.service.analyze(ref);
   await f.service.upload(result.record.key);
@@ -122,7 +139,7 @@ test("automatic-upload opt-out keeps manual upload and the master opt-out gates 
 test("cache-only analysis and page preparation keep automatic upload dormant", async () => {
   const f = await uploadFixture();
   f.settings.sharedRead = true;
-  f.shared.lookup = async () => labels(f.ctx);
+  f.shared.lookup = async () => sharedMatch(f.ctx);
   assert.equal((await f.service.analyze(ref)).record.source, "shared");
   assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
   assert.equal(f.requests.length, 0);
@@ -143,24 +160,31 @@ test("automatic-upload failures keep analysis successful with one attempt and a 
     await t.test(`HTTP ${status}`, async () => {
       const f = await uploadFixture();
       let attempts = 0;
-      const sentKeys = [];
+      const sentBodies = [];
       f.shared.fetcher = async (_url, init) => {
-        sentKeys.push(init.headers["Idempotency-Key"]);
+        sentBodies.push(init.body);
         attempts++;
         return attempts === 1
           ? json({ error: "synthetic" }, { status })
-          : json({ schema_version: 1, status: "accepted", submission_id: "retry-receipt" });
+          : json({
+              schema_version: 2,
+              status: "accepted",
+              id: 202,
+              prefix: "0000",
+              priority: 30,
+              created: true,
+            });
       };
       const result = await f.service.analyze(ref);
       assert.equal(result.job.status, "done");
       assert.equal(result.record.segments.length, 1);
-      assert.match(result.warning, /已保存在本地.*自动上传暂未完成/);
+      assert.match(result.warning, /已保存在本机.*自动上传未完成/);
       assert.equal(attempts, 1);
       assert.equal((await f.db.all("outbox"))[0].status, "error");
       assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
       await f.service.upload(result.record.key);
       assert.equal(attempts, 2);
-      assert.equal(sentKeys[0], sentKeys[1]);
+      assert.equal(sentBodies[0], sentBodies[1]);
       assert.equal((await f.db.all("outbox"))[0].status, "sent");
       assert.equal(f.count.model, 1);
       assert.equal(
@@ -242,7 +266,7 @@ test("explicit online refresh queries the server even with a local record and ke
     },
   });
   const first = await f.service.analyze(ref);
-  remote = labels(ctx);
+  remote = sharedMatch(ctx);
   const before = requests;
   assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
   assert.equal(requests, before);
@@ -405,7 +429,7 @@ test("shared hit becomes local cache and shared failure allows explicit local an
   const ctx = await context();
   const hit = await fixture({
     settings: async () => ({ ...defaults, sharedRead: true }),
-    shared: { lookup: async () => labels(ctx) },
+    shared: { lookup: async () => sharedMatch(ctx) },
   });
   assert.equal((await hit.service.analyze(ref)).record.source, "shared");
   assert.equal(hit.count.model, 0);
@@ -426,7 +450,7 @@ test("shared hit becomes local cache and shared failure allows explicit local an
 test("keyless cache mode applies shared and zero-ad records with model consent disabled", async () => {
   for (const zeroAds of [false, true]) {
     const ctx = await context();
-    const remote = { ...labels(ctx), ...(zeroAds ? { segments: [] } : {}) };
+    const remote = sharedMatch(ctx, zeroAds ? { segments: [] } : {});
     const f = await fixture({
       settings: async () => ({ ...defaults, apiKey: "", consent: false, sharedRead: true }),
       shared: {
@@ -436,11 +460,119 @@ test("keyless cache mode applies shared and zero-ad records with model consent d
     });
     const result = await f.service.prepare(ref);
     assert.equal(result.record.source, "shared");
+    assert.equal(result.record.decisionMode, "confirmed");
     assert.equal(result.record.segments.length, zeroAds ? 0 : 1);
     assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
     assert.equal(f.count.model, 0);
     assert.equal((await f.db.stats()).apiCalls, 0);
   }
+});
+
+test("BSBSB historical record hits with no subtitles, no API key and no ASR, and caches locally", async () => {
+  let lookups = 0;
+  let asrCalls = 0;
+  const f = await fixture({
+    settings: async () => ({
+      ...defaults,
+      apiKey: "",
+      consent: false,
+      sharedRead: true,
+      asrEnabled: false,
+    }),
+    bili: {
+      metadata: async () => ({ video }),
+      load: async () => {
+        throw new AppError("NO_SUBTITLE", "未获取到字幕");
+      },
+    },
+    asr: {
+      transcribe: async () => {
+        asrCalls++;
+        return assert.fail("BSBSB hit must not run ASR");
+      },
+    },
+    shared: {
+      lookup: async (ctx) => {
+        lookups++;
+        assert.equal(ctx.transcript_sha256, "");
+        return sharedMatch(ctx, {
+          skipSetId: 888,
+          sharedSource: "bsbsb",
+          sourceVersion: "bsbsb-2026-11-22",
+          model: "bsbsb",
+          priority: 25,
+          tsha: null,
+        });
+      },
+    },
+  });
+  const first = await f.service.prepare(ref);
+  assert.equal(first.record.source, "shared");
+  assert.equal(first.record.decisionMode, "confirmed");
+  assert.equal(first.record.skipSetId, 888);
+  assert.equal(first.record.sharedSource, "bsbsb");
+  assert.equal(Object.hasOwn(first.record.segments[0], "confidence"), false);
+  assert.equal(lookups, 1);
+  assert.equal(asrCalls, 0);
+  assert.equal(f.count.model, 0);
+
+  // Reload hits local cache with 0 network lookups.
+  const second = await f.service.prepare(ref);
+  assert.equal(second.record.source, "local-cache");
+  assert.equal(second.record.skipSetId, 888);
+  assert.equal(lookups, 1);
+});
+
+test("dismissing a shared segment fires best-effort POST /v2/feedback once without breaking local dismiss", async () => {
+  const ctx = await context();
+  const feedbackCalls = [];
+  let failFeedback = false;
+  const f = await fixture({
+    settings: async () => ({ ...defaults, apiKey: "", consent: false, sharedRead: true }),
+    shared: {
+      lookup: async () => sharedMatch(ctx, { skipSetId: 555 }),
+      feedback: async (skipSetId) => {
+        feedbackCalls.push(skipSetId);
+        if (failFeedback) {
+          throw new AppError("SHARED_NETWORK", "offline");
+        }
+        return { schema_version: 2, status: "recorded", skip_set_id: skipSetId };
+      },
+    },
+  });
+  const prepared = await f.service.prepare(ref);
+  const dismissed = await f.service.updateSegments(ref, {
+    key: prepared.record.key,
+    action: "dismiss",
+    index: 0,
+  });
+  assert.equal(dismissed.record.segments[0].dismissed, true);
+  assert.deepEqual(feedbackCalls, [555]);
+  // Restoring and dismissing again does not duplicate feedback.
+  await f.service.updateSegments(ref, { key: prepared.record.key, action: "restore", index: 0 });
+  await f.service.updateSegments(ref, { key: prepared.record.key, action: "dismiss", index: 0 });
+  assert.deepEqual(feedbackCalls, [555]);
+
+  // Network failure on feedback still persists local dismiss cleanly.
+  failFeedback = true;
+  const g = await fixture({
+    settings: async () => ({ ...defaults, apiKey: "", consent: false, sharedRead: true }),
+    shared: {
+      lookup: async () => sharedMatch(ctx, { skipSetId: 556 }),
+      feedback: async (skipSetId) => {
+        feedbackCalls.push(skipSetId);
+        throw new AppError("SHARED_NETWORK", "offline");
+      },
+    },
+  });
+  const p2 = await g.service.prepare(ref);
+  const d2 = await g.service.updateSegments(ref, {
+    key: p2.record.key,
+    action: "dismiss",
+    index: 0,
+  });
+  assert.equal(d2.record.segments[0].dismissed, true);
+  assert.deepEqual(feedbackCalls, [555, 556]);
 });
 
 test("keyless cache miss and unavailable shared records remain cache-only results", async () => {
@@ -449,9 +581,9 @@ test("keyless cache miss and unavailable shared records remain cache-only result
   });
   const miss = await f.service.prepare(ref);
   assert.equal(miss.record, null);
-  assert.match(miss.notice, /共享缓存暂未收录/);
+  assert.match(miss.notice, /线上暂无该视频缓存/);
   assert.equal(f.count.model, 0);
-  f.service.shared.lookup = async () => ({ ...labels(f.ctx), transcript_sha256: "0".repeat(64) });
+  f.service.shared.lookup = async () => ({ schemaVersion: 1, segments: [] });
   const invalid = await f.service.prepare(ref);
   assert.equal(invalid.record, null);
   assert.match(invalid.warning, /不匹配/);

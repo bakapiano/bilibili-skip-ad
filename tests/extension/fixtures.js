@@ -1,5 +1,5 @@
-import { normalize } from "../../extension/lib/core.js";
-import { DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
+import { hash, normalize } from "../../extension/lib/core.js";
+import { DEFAULT_SETTINGS, MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
 import { LocalDB } from "../../extension/lib/db.js";
 import { IDBFactory } from "fake-indexeddb";
 
@@ -36,6 +36,47 @@ export const labels = (ctx) => ({
     },
   ],
 });
+export const sharedMatch = (ctx, overrides = {}) => ({
+  schemaVersion: 2,
+  skipSetId: 101,
+  sharedSource: "official",
+  sourceVersion: PROMPT_VERSION,
+  model: MODEL,
+  priority: 30,
+  tsha: ctx.transcript_sha256 || null,
+  summary: "一段合成赞助口播",
+  segments: [
+    {
+      start: 10,
+      end: 20,
+      brand: "测试品牌",
+      reason: "赞助声明、优惠与购买引导",
+    },
+  ],
+  ...overrides,
+});
+export async function v2Bucket(ctx, entries) {
+  const prefix = (await hash(ctx.video.bvid)).slice(0, 4);
+  const list = entries ?? [
+    {
+      id: 101,
+      cid: ctx.video.cid,
+      duration: ctx.video.duration,
+      source: "official",
+      source_version: PROMPT_VERSION,
+      model: MODEL,
+      priority: 30,
+      tsha: ctx.transcript_sha256 || null,
+      summary: "一段合成赞助口播",
+      s: [[10, 20, "测试品牌", "赞助声明、优惠与购买引导"]],
+    },
+  ];
+  return {
+    schema_version: 2,
+    prefix,
+    videos: list.length ? { [ctx.video.bvid]: list } : {},
+  };
+}
 // Synthetic model wire response; cache fixtures continue using the internal JSON labels above.
 export const pipeOutput = "2|3|测试品牌|赞助声明、优惠与购买引导|0.98";
 export const jsonOutput = JSON.stringify({

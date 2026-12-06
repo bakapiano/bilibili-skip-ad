@@ -1,0 +1,34 @@
+{
+  "name": "biliskip-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "studio": "remotion studio src/index.js --port=43830 --public-dir=public",
+    "capture": "node scripts/capture.mjs",
+    "tts": "node scripts/generate-narration.mjs",
+    "audio": "node scripts/prepare-audio.mjs",
+    "render": "node scripts/render.mjs",
+    "cover": "node scripts/render-cover.mjs",
+    "verify": "node --test tests/*.test.js",
+    "qa": "node scripts/qa.mjs",
+    "pet:capture": "node scripts/capture-pet.mjs",
+    "pet:tts": "node scripts/generate-narration.mjs --project-dir pet-0.2 --output-dir public/pet-0.2/audio/originals",
+    "pet:audio": "node scripts/prepare-audio.mjs pet-0.2 pet-0.2/audio",
+    "pet:cover": "node scripts/render-pet.mjs --cover-only",
+    "pet:render": "node scripts/render-pet.mjs --video-only --revision=r2",
+    "pet:qa": "node scripts/qa-pet.mjs --revision=r2"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.532",
+    "@remotion/cli": "4.0.532",
+    "@remotion/renderer": "4.0.532",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "remotion": "4.0.532"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

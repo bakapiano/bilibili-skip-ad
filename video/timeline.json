@@ -1,0 +1,255 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "durationInFrames": 1758,
+  "voice": "AI 配音 · 微软晓晓",
+  "voiceId": "zh-CN-XiaoxiaoNeural",
+  "ttsRate": "+10%",
+  "captionTiming": "Microsoft WordBoundary / 100ns",
+  "speed": 1.109471732142857,
+  "rawSeconds": 62.130417,
+  "segments": [
+    {
+      "id": "intro",
+      "scene": "intro",
+      "from": 9,
+      "durationInFrames": 154,
+      "audioDuration": 4.904167,
+      "rawDuration": 5.474542,
+      "trimStart": 0,
+      "audio": "audio/intro.wav",
+      "captions": [
+        {
+          "text": "搓了一个小插件",
+          "from": 10,
+          "durationInFrames": 38
+        },
+        {
+          "text": "用 DeepSeek 识别并跳过",
+          "from": 48,
+          "durationInFrames": 55
+        },
+        {
+          "text": "B站视频里的恰饭片段",
+          "from": 103,
+          "durationInFrames": 54
+        }
+      ]
+    },
+    {
+      "id": "install",
+      "scene": "install",
+      "from": 163,
+      "durationInFrames": 166,
+      "audioDuration": 5.319542,
+      "rawDuration": 5.883625,
+      "trimStart": 0,
+      "audio": "audio/install.wav",
+      "captions": [
+        {
+          "text": "油猴和 Chrome 扩展都可以用",
+          "from": 164,
+          "durationInFrames": 61
+        },
+        {
+          "text": "官网能选择安装方式",
+          "from": 225,
+          "durationInFrames": 54
+        },
+        {
+          "text": "也能直接下载 ZIP",
+          "from": 279,
+          "durationInFrames": 44
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "scene": "settings",
+      "from": 329,
+      "durationInFrames": 268,
+      "audioDuration": 8.726063,
+      "rawDuration": 9.663167,
+      "trimStart": 0,
+      "audio": "audio/settings.wav",
+      "captions": [
+        {
+          "text": "填好 DeepSeek 的 API Key",
+          "from": 330,
+          "durationInFrames": 60
+        },
+        {
+          "text": "确认字幕授权，再开自动分析",
+          "from": 390,
+          "durationInFrames": 79
+        },
+        {
+          "text": "新版设置改完自动保存",
+          "from": 469,
+          "durationInFrames": 60
+        },
+        {
+          "text": "左侧可以快速切换分区",
+          "from": 529,
+          "durationInFrames": 62
+        }
+      ]
+    },
+    {
+      "id": "demo",
+      "scene": "demo",
+      "from": 597,
+      "durationInFrames": 274,
+      "audioDuration": 8.90025,
+      "rawDuration": 9.856333,
+      "trimStart": 0,
+      "audio": "audio/demo.wav",
+      "captions": [
+        {
+          "text": "点播放器里的小电视",
+          "from": 598,
+          "durationInFrames": 48
+        },
+        {
+          "text": "就能打开右侧面板",
+          "from": 646,
+          "durationInFrames": 53
+        },
+        {
+          "text": "广告会标在进度条上",
+          "from": 699,
+          "durationInFrames": 49
+        },
+        {
+          "text": "播放到广告，或者手动点进去",
+          "from": 748,
+          "durationInFrames": 70
+        },
+        {
+          "text": "都会自动跳到末尾",
+          "from": 818,
+          "durationInFrames": 47
+        }
+      ]
+    },
+    {
+      "id": "cost",
+      "scene": "cost",
+      "from": 871,
+      "durationInFrames": 270,
+      "audioDuration": 8.783167,
+      "rawDuration": 9.731375,
+      "trimStart": 0,
+      "audio": "audio/cost.wav",
+      "captions": [
+        {
+          "text": "共享缓存没填 Key 也能用",
+          "from": 872,
+          "durationInFrames": 70
+        },
+        {
+          "text": "之前八分钟的视频",
+          "from": 942,
+          "durationInFrames": 44
+        },
+        {
+          "text": "识别只花了不到一分钱",
+          "from": 986,
+          "durationInFrames": 59
+        },
+        {
+          "text": "命中共享缓存，这轮模型费用就是零",
+          "from": 1045,
+          "durationInFrames": 90
+        }
+      ]
+    },
+    {
+      "id": "asr",
+      "scene": "asr",
+      "from": 1141,
+      "durationInFrames": 186,
+      "audioDuration": 5.990167,
+      "rawDuration": 6.66775,
+      "trimStart": 0,
+      "audio": "audio/asr.wav",
+      "captions": [
+        {
+          "text": "遇到没有字幕的视频",
+          "from": 1142,
+          "durationInFrames": 44
+        },
+        {
+          "text": "还可以按需开启本地语音转写",
+          "from": 1186,
+          "durationInFrames": 72
+        },
+        {
+          "text": "音频就在自己的电脑里处理",
+          "from": 1258,
+          "durationInFrames": 63
+        }
+      ]
+    },
+    {
+      "id": "references",
+      "scene": "references",
+      "from": 1327,
+      "durationInFrames": 260,
+      "audioDuration": 8.453292,
+      "rawDuration": 9.401792,
+      "trimStart": 0,
+      "audio": "audio/references.wav",
+      "captions": [
+        {
+          "text": "这个项目调研参考了小电视空降助手",
+          "from": 1328,
+          "durationInFrames": 84
+        },
+        {
+          "text": "bilijump-ai、biliadskip",
+          "from": 1412,
+          "durationInFrames": 63
+        },
+        {
+          "text": "和 bilibili-ai-subtitle",
+          "from": 1475,
+          "durationInFrames": 57
+        },
+        {
+          "text": "感谢这些项目的作者",
+          "from": 1532,
+          "durationInFrames": 49
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "scene": "outro",
+      "from": 1587,
+      "durationInFrames": 153,
+      "audioDuration": 4.895688,
+      "rawDuration": 5.451833,
+      "trimStart": 0,
+      "audio": "audio/outro.wav",
+      "captions": [
+        {
+          "text": "官网和 GitHub 放在简介",
+          "from": 1588,
+          "durationInFrames": 57
+        },
+        {
+          "text": "欢迎来试试",
+          "from": 1645,
+          "durationInFrames": 32
+        },
+        {
+          "text": "也欢迎提问题、交代码",
+          "from": 1677,
+          "durationInFrames": 57
+        }
+      ]
+    }
+  ]
+}

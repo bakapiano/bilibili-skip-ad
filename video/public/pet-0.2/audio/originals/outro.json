@@ -1,0 +1,77 @@
+{
+  "text_sha256": "0ed6c99ce36dd4bc170029bf8da6ce2fad6ee86dbe8e1b966b99f950606e0f92",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+5%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.2.8",
+  "generated_at": "2026-10-08T16:17:44.364841+00:00",
+  "audio_sha256": "3383efddd9bf6cdd00628c7f8179604b599e2cea2aa171ea3b00ceb3c6fff3e1",
+  "duration_seconds": 4.8,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "欢迎",
+      "offset": 976250,
+      "duration": 3690410
+    },
+    {
+      "text": "试用",
+      "offset": 4785830,
+      "duration": 4642910
+    },
+    {
+      "text": "插件",
+      "offset": 12166660,
+      "duration": 3690410
+    },
+    {
+      "text": "的",
+      "offset": 15857080,
+      "duration": 714160
+    },
+    {
+      "text": "详细",
+      "offset": 16809580,
+      "duration": 3809580
+    },
+    {
+      "text": "介绍",
+      "offset": 20737910,
+      "duration": 4642910
+    },
+    {
+      "text": "可以",
+      "offset": 26333330,
+      "duration": 2500000
+    },
+    {
+      "text": "参考",
+      "offset": 28952500,
+      "duration": 3452080
+    },
+    {
+      "text": "上",
+      "offset": 32404580,
+      "duration": 1785830
+    },
+    {
+      "text": "一",
+      "offset": 34309580,
+      "duration": 1190410
+    },
+    {
+      "text": "期",
+      "offset": 35500000,
+      "duration": 1309580
+    },
+    {
+      "text": "视频",
+      "offset": 36928750,
+      "duration": 5476250
+    }
+  ]
+}

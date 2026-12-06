@@ -165,7 +165,7 @@ function communitySegments(sample) {
 function segmentsTable(segments, video) {
   const table = node("table");
   const head = node("tr");
-  for (const t of ["时间 / 原视频", "对象与理由", "评分"]) {
+  for (const t of ["时间 / 原视频", "对象与理由", "评分 / 确认来源"]) {
     head.append(node("th", t));
   }
   const thead = node("thead");
@@ -177,8 +177,12 @@ function segmentsTable(segments, video) {
     const time = node("td");
     time.append(link(video, `${stamp(s.start)} → ${stamp(s.end)}`, s.start));
     const reason = node("td");
-    reason.append(node("strong", s.brand || ""), node("p", s.reason || ""));
-    tr.append(time, reason, node("td", s.confidence === undefined ? "—" : String(s.confidence)));
+    reason.append(node("strong", s.brand || s.subject || ""), node("p", s.reason || ""));
+    const decision =
+      s.confidence !== undefined
+        ? String(s.confidence)
+        : { "first-pass": "首轮确认", "thinking-review": "思考复核确认" }[s.source] || "—";
+    tr.append(time, reason, node("td", decision));
     body.append(tr);
   }
   table.append(body);
@@ -876,7 +880,15 @@ async function showOutlier(row, sourceRun = state.run, loadHistory = true) {
   if (preserve.length) {
     root.append(rangeLinks("人工确认正文保护区", preserve, video));
   }
-  root.append(node("h4", "本轮模型输出（含各片段评分）"), segmentsTable(row.segments || [], video));
+  root.append(
+    node(
+      "h4",
+      sourceRun.metricPolicy?.version === "confirmed-time-rates-v1"
+        ? "本轮确认广告（无数字评分）"
+        : "本轮模型输出（含各片段评分）",
+    ),
+    segmentsTable(row.segments || [], video),
+  );
   root.append(detail("本轮原始回复", row.rawOutput || "本轮尚未取得回复"));
   if (row.reasoningContent) {
     root.append(detail("本轮思考模式返回内容（reasoning_content）", row.reasoningContent));
