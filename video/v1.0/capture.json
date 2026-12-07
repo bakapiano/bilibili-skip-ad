@@ -1,0 +1,114 @@
+{
+  "capturedAt": "2026-12-07T15:09:28.663Z",
+  "extensionVersion": "1.0.0",
+  "apiKeyConfigured": false,
+  "modelRequests": 0,
+  "video": {
+    "bvid": "BV1pikzzgEGm",
+    "duration": 806,
+    "source": "local-cache",
+    "segmentCount": 2,
+    "featuredSegment": {
+      "start": 156.04,
+      "end": 252.48,
+      "duration": 96.44
+    }
+  },
+  "playerEvents": [
+    {
+      "kind": "automatic-skip",
+      "clipTime": 3.606,
+      "from": 156.04,
+      "to": 368.94,
+      "triggerMs": 2806
+    },
+    {
+      "kind": "manual-seek-stay",
+      "clipTime": 6.893,
+      "targetTime": 164.04,
+      "verifiedTimeAfterStay": 165.14
+    }
+  ],
+  "settingsEvents": [
+    {
+      "action": "start-light-openai",
+      "clipTime": 0
+    },
+    {
+      "action": "preset-claude",
+      "clipTime": 1.207
+    },
+    {
+      "action": "preset-zhipu",
+      "clipTime": 2.726
+    },
+    {
+      "action": "preset-kimi",
+      "clipTime": 4.05
+    },
+    {
+      "action": "preset-ollama-nokey",
+      "clipTime": 5.359
+    },
+    {
+      "action": "preset-custom",
+      "clipTime": 7.13
+    },
+    {
+      "action": "tab-general",
+      "clipTime": 8.595
+    },
+    {
+      "action": "theme-dark",
+      "clipTime": 9.404
+    },
+    {
+      "action": "tab-model-dark",
+      "clipTime": 10.313
+    },
+    {
+      "action": "dark-preset-ollama",
+      "clipTime": 11.572
+    }
+  ],
+  "clips": {
+    "settingsMp4": {
+      "file": "v1.0/clips/settings-demo.mp4",
+      "width": 1280,
+      "height": 720,
+      "codec": "h264",
+      "fps": "30/1",
+      "duration": 13.4
+    },
+    "playerMp4": {
+      "file": "v1.0/clips/player-demo.mp4",
+      "width": 1600,
+      "height": 720,
+      "codec": "h264",
+      "fps": "30/1",
+      "duration": 10.533
+    },
+    "playerWebm": {
+      "file": "v1.0/clips/player-demo.webm",
+      "width": 1600,
+      "height": 720,
+      "codec": "vp9",
+      "fps": "30/1",
+      "duration": 10.533
+    }
+  },
+  "images": {
+    "settingsLight": "v1.0/images/settings-light.png",
+    "settingsDark": "v1.0/images/settings-dark.png",
+    "playerBeforeSkip": "v1.0/images/player-before-skip.png",
+    "playerAfterSkip": "v1.0/images/player-after-skip.png",
+    "playerManualStay": "v1.0/images/player-manual-stay.png"
+  },
+  "sanitization": {
+    "brandAlias": "NicoSkip",
+    "siteAlias": "N站",
+    "originalLogoPreserved": true,
+    "sourceFilesModified": false
+  },
+  "status": "passed"
+}

@@ -18,7 +18,15 @@
     "pet:audio": "node scripts/prepare-audio.mjs pet-0.2 pet-0.2/audio",
     "pet:cover": "node scripts/render-pet.mjs --cover-only",
     "pet:render": "node scripts/render-pet.mjs --video-only --revision=r2",
-    "pet:qa": "node scripts/qa-pet.mjs --revision=r2"
+    "pet:qa": "node scripts/qa-pet.mjs --revision=r2",
+    "v1:studio": "remotion studio src/v1-index.js --port=43831 --public-dir=public",
+    "v1:capture": "node scripts/capture-v1.mjs",
+    "v1:tts": "node scripts/generate-narration.mjs --project-dir v1.0 --output-dir public/v1.0/audio/originals",
+    "v1:audio": "node scripts/prepare-audio.mjs v1.0 v1.0/audio",
+    "v1:cover": "node scripts/render-v1.mjs --cover-only",
+    "v1:stills": "node scripts/render-v1.mjs --video-only --stills-only",
+    "v1:render": "node scripts/render-v1.mjs",
+    "v1:qa": "node scripts/qa-v1.mjs"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.532",

@@ -1,0 +1,147 @@
+{
+  "text_sha256": "289a56c5106e346ff8309456e6a9e49c11e9bde1b55d1482ead06edc48cf9d87",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.4.2",
+  "generated_at": "2026-12-07T14:25:32.815785+00:00",
+  "audio_sha256": "94fff6059af921e63591e2792c3889b17489d4b8117e384bea5ffc042f1e6721",
+  "duration_seconds": 10.392,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "无",
+      "offset": 954580,
+      "duration": 1590830
+    },
+    {
+      "text": "字幕",
+      "offset": 2545410,
+      "duration": 2727080
+    },
+    {
+      "text": "视频",
+      "offset": 5386250,
+      "duration": 5454580
+    },
+    {
+      "text": "可",
+      "offset": 11750000,
+      "duration": 1590830
+    },
+    {
+      "text": "开",
+      "offset": 13340830,
+      "duration": 1477080
+    },
+    {
+      "text": "本地",
+      "offset": 14931660,
+      "duration": 3181660
+    },
+    {
+      "text": "离线",
+      "offset": 18340830,
+      "duration": 3295410
+    },
+    {
+      "text": "转写",
+      "offset": 21750000,
+      "duration": 4772910
+    },
+    {
+      "text": "音频",
+      "offset": 29250000,
+      "duration": 3977080
+    },
+    {
+      "text": "留",
+      "offset": 33340830,
+      "duration": 1363750
+    },
+    {
+      "text": "在",
+      "offset": 34704580,
+      "duration": 1477080
+    },
+    {
+      "text": "本机",
+      "offset": 36409160,
+      "duration": 3409160
+    },
+    {
+      "text": "处理",
+      "offset": 39931660,
+      "duration": 4431660
+    },
+    {
+      "text": "Chrome",
+      "offset": 49545410,
+      "duration": 3181660
+    },
+    {
+      "text": "扩展",
+      "offset": 52727080,
+      "duration": 5000000
+    },
+    {
+      "text": "和",
+      "offset": 58636250,
+      "duration": 1363750
+    },
+    {
+      "text": "油猴",
+      "offset": 60113750,
+      "duration": 3750000
+    },
+    {
+      "text": "同步",
+      "offset": 64090830,
+      "duration": 2954580
+    },
+    {
+      "text": "更新",
+      "offset": 67159160,
+      "duration": 4431660
+    },
+    {
+      "text": "开源",
+      "offset": 73295410,
+      "duration": 3181660
+    },
+    {
+      "text": "免费",
+      "offset": 76590830,
+      "duration": 4545410
+    },
+    {
+      "text": "地址",
+      "offset": 84204580,
+      "duration": 3636250
+    },
+    {
+      "text": "放",
+      "offset": 87954580,
+      "duration": 1818330
+    },
+    {
+      "text": "评论",
+      "offset": 89772910,
+      "duration": 3068330
+    },
+    {
+      "text": "区置",
+      "offset": 92954580,
+      "duration": 3409160
+    },
+    {
+      "text": "顶",
+      "offset": 96363750,
+      "duration": 2386250
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "text_sha256": "bfc48a0024a56a88f7a5552bfbf486c3b913d906a959579b0671685da0279174",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.4.2",
+  "generated_at": "2026-12-07T14:25:23.625089+00:00",
+  "audio_sha256": "01fa6d0f34c108d304473232d6005487bbe39b5af85bf530dfac307f47a77617",
+  "duration_seconds": 11.184,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "这个",
+      "offset": 954580,
+      "duration": 2613750
+    },
+    {
+      "text": "自动",
+      "offset": 3795410,
+      "duration": 2727080
+    },
+    {
+      "text": "跳",
+      "offset": 6636250,
+      "duration": 1704580
+    },
+    {
+      "text": "过",
+      "offset": 8340830,
+      "duration": 1022910
+    },
+    {
+      "text": "插件",
+      "offset": 9477080,
+      "duration": 5000000
+    },
+    {
+      "text": "更",
+      "offset": 15386250,
+      "duration": 1590830
+    },
+    {
+      "text": "到",
+      "offset": 16977080,
+      "duration": 1363750
+    },
+    {
+      "text": "1.0",
+      "offset": 18568330,
+      "duration": 5113750
+    },
+    {
+      "text": "正式",
+      "offset": 23795410,
+      "duration": 3181660
+    },
+    {
+      "text": "版",
+      "offset": 26977080,
+      "duration": 2159160
+    },
+    {
+      "text": "了",
+      "offset": 29136250,
+      "duration": 1931660
+    },
+    {
+      "text": "推广",
+      "offset": 36136250,
+      "duration": 3295410
+    },
+    {
+      "text": "段落",
+      "offset": 39545410,
+      "duration": 3863750
+    },
+    {
+      "text": "会标",
+      "offset": 43636250,
+      "duration": 3409160
+    },
+    {
+      "text": "在",
+      "offset": 47159160,
+      "duration": 1477080
+    },
+    {
+      "text": "进度",
+      "offset": 48863750,
+      "duration": 2500000
+    },
+    {
+      "text": "条",
+      "offset": 51363750,
+      "duration": 2272500
+    },
+    {
+      "text": "上",
+      "offset": 53636250,
+      "duration": 2500000
+    },
+    {
+      "text": "播到",
+      "offset": 57954580,
+      "duration": 3068330
+    },
+    {
+      "text": "自动",
+      "offset": 61250000,
+      "duration": 2954580
+    },
+    {
+      "text": "跳",
+      "offset": 64318330,
+      "duration": 2613330
+    },
+    {
+      "text": "过",
+      "offset": 66931660,
+      "duration": 2159160
+    },
+    {
+      "text": "想",
+      "offset": 72500000,
+      "duration": 1590830
+    },
+    {
+      "text": "回去",
+      "offset": 74204580,
+      "duration": 2613750
+    },
+    {
+      "text": "听",
+      "offset": 76818330,
+      "duration": 1363750
+    },
+    {
+      "text": "两",
+      "offset": 78295410,
+      "duration": 2272910
+    },
+    {
+      "text": "句",
+      "offset": 80568330,
+      "duration": 2272910
+    },
+    {
+      "text": "手动",
+      "offset": 85227080,
+      "duration": 3295410
+    },
+    {
+      "text": "拖回",
+      "offset": 88636250,
+      "duration": 5000000
+    },
+    {
+      "text": "也",
+      "offset": 94545410,
+      "duration": 1363750
+    },
+    {
+      "text": "不会",
+      "offset": 95909160,
+      "duration": 2840830
+    },
+    {
+      "text": "硬弹",
+      "offset": 98977080,
+      "duration": 3409160
+    },
+    {
+      "text": "出去",
+      "offset": 102386250,
+      "duration": 4090830
+    }
+  ]
+}

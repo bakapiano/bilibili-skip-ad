@@ -1,0 +1,112 @@
+{
+  "text_sha256": "fbad66f81d3c5c60118391b021106ce4c7cfac26b860ef0cdad17d70c072fa50",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.4.2",
+  "generated_at": "2026-12-07T14:25:19.654741+00:00",
+  "audio_sha256": "940f1c44af732726986025ef9ed4b02cc7c936df6edf90b2531600ccf0a7c6fd",
+  "duration_seconds": 7.296,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "看",
+      "offset": 954580,
+      "duration": 2159160
+    },
+    {
+      "text": "N",
+      "offset": 3113750,
+      "duration": 1817910
+    },
+    {
+      "text": "站",
+      "offset": 4931660,
+      "duration": 2386250
+    },
+    {
+      "text": "长视频",
+      "offset": 9477080,
+      "duration": 5795410
+    },
+    {
+      "text": "最",
+      "offset": 15500000,
+      "duration": 1704580
+    },
+    {
+      "text": "烦",
+      "offset": 17204580,
+      "duration": 1818330
+    },
+    {
+      "text": "什么",
+      "offset": 19022910,
+      "duration": 3522910
+    },
+    {
+      "text": "听到",
+      "offset": 27613750,
+      "duration": 2727080
+    },
+    {
+      "text": "关键",
+      "offset": 30454580,
+      "duration": 3863750
+    },
+    {
+      "text": "处",
+      "offset": 34318330,
+      "duration": 2954580
+    },
+    {
+      "text": "突然",
+      "offset": 38181660,
+      "duration": 2954580
+    },
+    {
+      "text": "开始",
+      "offset": 41250000,
+      "duration": 2613750
+    },
+    {
+      "text": "念",
+      "offset": 44090830,
+      "duration": 1704580
+    },
+    {
+      "text": "推广",
+      "offset": 45795410,
+      "duration": 4545410
+    },
+    {
+      "text": "还",
+      "offset": 52613750,
+      "duration": 1136250
+    },
+    {
+      "text": "得",
+      "offset": 53750000,
+      "duration": 1136250
+    },
+    {
+      "text": "伸手",
+      "offset": 55000000,
+      "duration": 4204580
+    },
+    {
+      "text": "拖进",
+      "offset": 59431660,
+      "duration": 3522910
+    },
+    {
+      "text": "度条",
+      "offset": 62954580,
+      "duration": 4659160
+    }
+  ]
+}

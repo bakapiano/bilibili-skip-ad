@@ -1,0 +1,147 @@
+{
+  "text_sha256": "a78b4608e8a1228ebcfdf47409cc63d9220e55af0c56fcca12fb78a80ed078f4",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.4.2",
+  "generated_at": "2026-12-07T14:25:26.492977+00:00",
+  "audio_sha256": "5c313065ded96ce7cb383806a27a97dda9b185e8424b1ae46baef79ec9f2f5d4",
+  "duration_seconds": 11.16,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "1.0",
+      "offset": 954580,
+      "duration": 5909160
+    },
+    {
+      "text": "不用",
+      "offset": 7886250,
+      "duration": 2727080
+    },
+    {
+      "text": "折腾",
+      "offset": 10727080,
+      "duration": 3750000
+    },
+    {
+      "text": "Key",
+      "offset": 15272910,
+      "duration": 2158750
+    },
+    {
+      "text": "了",
+      "offset": 17431660,
+      "duration": 1818330
+    },
+    {
+      "text": "内置",
+      "offset": 24318330,
+      "duration": 3863750
+    },
+    {
+      "text": "二十多万",
+      "offset": 28409160,
+      "duration": 5340830
+    },
+    {
+      "text": "条",
+      "offset": 33750000,
+      "duration": 2159160
+    },
+    {
+      "text": "历史",
+      "offset": 36136250,
+      "duration": 2727080
+    },
+    {
+      "text": "记录",
+      "offset": 38977080,
+      "duration": 4204580
+    },
+    {
+      "text": "加上",
+      "offset": 44090830,
+      "duration": 3863750
+    },
+    {
+      "text": "自有",
+      "offset": 48181660,
+      "duration": 2500000
+    },
+    {
+      "text": "共享",
+      "offset": 50795410,
+      "duration": 3068330
+    },
+    {
+      "text": "缓存",
+      "offset": 53977080,
+      "duration": 5227080
+    },
+    {
+      "text": "CDN",
+      "offset": 62045410,
+      "duration": 5568330
+    },
+    {
+      "text": "加速",
+      "offset": 67727080,
+      "duration": 3522910
+    },
+    {
+      "text": "秒出",
+      "offset": 71477080,
+      "duration": 3068330
+    },
+    {
+      "text": "标记",
+      "offset": 74659160,
+      "duration": 4659160
+    },
+    {
+      "text": "热门",
+      "offset": 81477080,
+      "duration": 3522910
+    },
+    {
+      "text": "视频",
+      "offset": 85113750,
+      "duration": 5113750
+    },
+    {
+      "text": "装",
+      "offset": 91136250,
+      "duration": 2159160
+    },
+    {
+      "text": "上",
+      "offset": 93295410,
+      "duration": 2727080
+    },
+    {
+      "text": "就",
+      "offset": 96931660,
+      "duration": 1363750
+    },
+    {
+      "text": "能",
+      "offset": 98295410,
+      "duration": 1136250
+    },
+    {
+      "text": "免费",
+      "offset": 99545410,
+      "duration": 3863750
+    },
+    {
+      "text": "跳",
+      "offset": 103409160,
+      "duration": 2954580
+    }
+  ]
+}

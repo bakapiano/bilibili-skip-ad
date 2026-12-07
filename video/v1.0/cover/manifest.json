@@ -1,0 +1,63 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "safeCrop": {
+    "x": 240,
+    "y": 0,
+    "width": 1440,
+    "height": 1080
+  },
+  "badgeText": "AI",
+  "titleLine1": "自动识别并跳过",
+  "titleLine2": "NicoNico 上视频恰饭片段",
+  "titleLine3": "的浏览器插件",
+  "versionTag": "1.0",
+  "title": {
+    "x": 286,
+    "y": 344,
+    "width": 896,
+    "height": 392
+  },
+  "logo": {
+    "x": 1206,
+    "y": 324,
+    "width": 432,
+    "height": 432
+  },
+  "contentBox": {
+    "x": 286,
+    "y": 324,
+    "width": 1352,
+    "height": 432
+  },
+  "files": [
+    {
+      "file": "nicoskip-v1-cover-1920x1080.png",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 139343,
+      "sha256": "851b71e72b755b54a00bdb6d875e9732781e2b3443d5405526e0ac2426c30d7f"
+    },
+    {
+      "file": "nicoskip-v1-cover-1920x1080.jpg",
+      "width": 1920,
+      "height": 1080,
+      "bytes": 179162,
+      "sha256": "1461ff07aba04de3e11a0d49f2bb3f87c5f078993f6ad4df19473c33cd108aa7"
+    },
+    {
+      "file": "nicoskip-v1-cover-1440x1080.png",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 124631,
+      "sha256": "ebc5e5a489378c631216867d5a2b138cbfd701cd1391852ea56fb87adac696de"
+    },
+    {
+      "file": "nicoskip-v1-cover-1440x1080.jpg",
+      "width": 1440,
+      "height": 1080,
+      "bytes": 168110,
+      "sha256": "5566dc833e3c1393acf9bbf2cf4f140819e4273223d769aa9bd8e92c1f5c5f9f"
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "text_sha256": "1d616de8f4f9de0201452506be74ad588f458a2c4156b2a6da0645a4482dc1ee",
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+10%",
+  "volume": "+0%",
+  "pitch": "+0Hz",
+  "provider": "Microsoft Edge online TTS",
+  "gender": "Female",
+  "locale": "zh-CN",
+  "edge_tts_version": "7.4.2",
+  "generated_at": "2026-12-07T14:25:29.574744+00:00",
+  "audio_sha256": "1aa916616aaafebaabc8fa0ca62da7d0ec1dc6e91ea0cdbf40991bf142b7ea10",
+  "duration_seconds": 13.656,
+  "boundary_unit": "100ns",
+  "boundaries": [
+    {
+      "text": "遇上",
+      "offset": 954580,
+      "duration": 3181660
+    },
+    {
+      "text": "新",
+      "offset": 4363750,
+      "duration": 1704580
+    },
+    {
+      "text": "视频",
+      "offset": 6068330,
+      "duration": 5000000
+    },
+    {
+      "text": "设置",
+      "offset": 13227080,
+      "duration": 3068330
+    },
+    {
+      "text": "页",
+      "offset": 16295410,
+      "duration": 2159160
+    },
+    {
+      "text": "也",
+      "offset": 18681660,
+      "duration": 1136250
+    },
+    {
+      "text": "全",
+      "offset": 19931660,
+      "duration": 2045410
+    },
+    {
+      "text": "套重",
+      "offset": 21977080,
+      "duration": 3636250
+    },
+    {
+      "text": "做",
+      "offset": 25727080,
+      "duration": 2045410
+    },
+    {
+      "text": "了",
+      "offset": 27772910,
+      "duration": 1704580
+    },
+    {
+      "text": "OpenAI",
+      "offset": 34545410,
+      "duration": 7727080
+    },
+    {
+      "text": "Claude",
+      "offset": 44090830,
+      "duration": 4431660
+    },
+    {
+      "text": "智谱",
+      "offset": 50795410,
+      "duration": 4772910
+    },
+    {
+      "text": "Kimi",
+      "offset": 57613750,
+      "duration": 4204580
+    },
+    {
+      "text": "MiniMax",
+      "offset": 63863750,
+      "duration": 6590830
+    },
+    {
+      "text": "硅基",
+      "offset": 72272910,
+      "duration": 3068330
+    },
+    {
+      "text": "流动",
+      "offset": 75454580,
+      "duration": 3977080
+    },
+    {
+      "text": "本地",
+      "offset": 81590830,
+      "duration": 3409160
+    },
+    {
+      "text": "Ollama",
+      "offset": 85227080,
+      "duration": 4318330
+    },
+    {
+      "text": "或",
+      "offset": 90454580,
+      "duration": 2045410
+    },
+    {
+      "text": "自定义",
+      "offset": 92613750,
+      "duration": 3977080
+    },
+    {
+      "text": "反代",
+      "offset": 96590830,
+      "duration": 4090830
+    },
+    {
+      "text": "点",
+      "offset": 103522910,
+      "duration": 1817910
+    },
+    {
+      "text": "预设",
+      "offset": 105340830,
+      "duration": 3409160
+    },
+    {
+      "text": "就",
+      "offset": 108977080,
+      "duration": 1022910
+    },
+    {
+      "text": "能",
+      "offset": 110000000,
+      "duration": 1477080
+    },
+    {
+      "text": "切",
+      "offset": 111477080,
+      "duration": 2840830
+    },
+    {
+      "text": "还",
+      "offset": 116363750,
+      "duration": 2045410
+    },
+    {
+      "text": "支持",
+      "offset": 118409160,
+      "duration": 3863750
+    },
+    {
+      "text": "免",
+      "offset": 122500000,
+      "duration": 2045410
+    },
+    {
+      "text": "Key",
+      "offset": 124545410,
+      "duration": 1704580
+    },
+    {
+      "text": "模式",
+      "offset": 126363750,
+      "duration": 4886250
+    }
+  ]
+}

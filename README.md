@@ -202,3 +202,13 @@ npm run server
 - [bilibili-ai-subtitle](https://github.com/ccBilly-aipm/bilibili-ai-subtitle)：B 站字幕获取与处理思路参考。
 
 欢迎提交 Issue、复现样本与 Pull Request；贡献代码前请阅读 [项目协作规范](AGENTS.md)。
+
+## Star History
+
+<a href="https://star-history.com/#bakapiano/bilibili-skip-ad&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=bakapiano/bilibili-skip-ad&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=bakapiano/bilibili-skip-ad&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=bakapiano/bilibili-skip-ad&type=Date" />
+  </picture>
+</a>

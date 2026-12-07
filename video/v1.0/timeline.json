@@ -1,0 +1,181 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "durationInFrames": 1621,
+  "voice": "AI 配音 微软晓晓",
+  "voiceId": "zh-CN-XiaoxiaoNeural",
+  "ttsRate": "+10%",
+  "captionTiming": "Microsoft WordBoundary / 100ns",
+  "speed": 1,
+  "rawSeconds": 52.145458,
+  "pacing": {
+    "introFrames": 9,
+    "gapFrames": 6,
+    "endFrames": 18,
+    "headMarginSeconds": 0.12,
+    "tailMarginSeconds": 0.22
+  },
+  "segments": [
+    {
+      "id": "hook",
+      "scene": "hook",
+      "from": 9,
+      "durationInFrames": 215,
+      "audioDuration": 6.960042,
+      "rawDuration": 6.981375,
+      "trimStart": 0,
+      "audio": "v1.0/audio/hook.wav",
+      "captions": [
+        {
+          "text": "看 N站 长视频最烦什么",
+          "from": 11,
+          "durationInFrames": 80
+        },
+        {
+          "text": "听到关键处突然开始念推广",
+          "from": 91,
+          "durationInFrames": 75
+        },
+        {
+          "text": "还得伸手拖进度条",
+          "from": 166,
+          "durationInFrames": 52
+        }
+      ]
+    },
+    {
+      "id": "demo",
+      "scene": "demo",
+      "from": 224,
+      "durationInFrames": 332,
+      "audioDuration": 10.846375,
+      "rawDuration": 10.867708,
+      "trimStart": 0,
+      "audio": "v1.0/audio/demo.wav",
+      "captions": [
+        {
+          "text": "这个自动跳过插件更到 1.0 正式版了",
+          "from": 226,
+          "durationInFrames": 105
+        },
+        {
+          "text": "推广段落会标在进度条上，播到自动跳过",
+          "from": 331,
+          "durationInFrames": 109
+        },
+        {
+          "text": "想回去听两句",
+          "from": 440,
+          "durationInFrames": 38
+        },
+        {
+          "text": "手动拖回也不会硬弹出去",
+          "from": 478,
+          "durationInFrames": 72
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "scene": "cache",
+      "from": 556,
+      "durationInFrames": 332,
+      "audioDuration": 10.835042,
+      "rawDuration": 10.856375,
+      "trimStart": 0,
+      "audio": "v1.0/audio/cache.wav",
+      "captions": [
+        {
+          "text": "1.0 不用折腾 Key 了",
+          "from": 558,
+          "durationInFrames": 70
+        },
+        {
+          "text": "内置二十多万条历史记录加上自有共享缓存",
+          "from": 628,
+          "durationInFrames": 113
+        },
+        {
+          "text": "CDN 加速秒出标记",
+          "from": 741,
+          "durationInFrames": 58
+        },
+        {
+          "text": "热门视频装上就能免费跳",
+          "from": 799,
+          "durationInFrames": 83
+        }
+      ]
+    },
+    {
+      "id": "models",
+      "scene": "models",
+      "from": 888,
+      "durationInFrames": 406,
+      "audioDuration": 13.303729,
+      "rawDuration": 13.345,
+      "trimStart": 0,
+      "audio": "v1.0/audio/models.wav",
+      "captions": [
+        {
+          "text": "遇上新视频，设置页也全套重做了",
+          "from": 890,
+          "durationInFrames": 100
+        },
+        {
+          "text": "OpenAI、Claude、智谱、Kimi",
+          "from": 990,
+          "durationInFrames": 88
+        },
+        {
+          "text": "MiniMax、硅基流动",
+          "from": 1078,
+          "durationInFrames": 54
+        },
+        {
+          "text": "本地 Ollama 或自定义反代",
+          "from": 1132,
+          "durationInFrames": 65
+        },
+        {
+          "text": "点预设就能切，还支持免 Key 模式",
+          "from": 1197,
+          "durationInFrames": 91
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "scene": "outro",
+      "from": 1294,
+      "durationInFrames": 309,
+      "audioDuration": 10.073667,
+      "rawDuration": 10.095,
+      "trimStart": 0,
+      "audio": "v1.0/audio/outro.wav",
+      "captions": [
+        {
+          "text": "无字幕视频可开本地离线转写",
+          "from": 1296,
+          "durationInFrames": 85
+        },
+        {
+          "text": "音频留在本机处理",
+          "from": 1381,
+          "durationInFrames": 60
+        },
+        {
+          "text": "Chrome 扩展和油猴同步更新",
+          "from": 1441,
+          "durationInFrames": 72
+        },
+        {
+          "text": "开源免费，地址放评论区置顶",
+          "from": 1513,
+          "durationInFrames": 84
+        }
+      ]
+    }
+  ]
+}

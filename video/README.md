@@ -1,5 +1,18 @@
 # BiliSkip 宣传视频
 
+## 1.0 正式版宣传片（Niconico 脱敏演示版）
+
+本轮新增独立 1.0.0 宣传片与封面工程（`video/v1.0/`、`video/public/v1.0/`），采用与上一期一致的微软晓晓女声
+`zh-CN-XiaoxiaoNeural`（`+10%`）及 `0.1.10` 节奏参数，结合隔离 Playwright 采集的 1.0 实机播放器与新版设置页录屏，通过 Remotion
+完成 5 镜动画、逐词字幕与 16:9 / 4:3 封面渲染。全片及封面采用 N站 / NicoSkip 脱敏包装，成片输出至
+`dist/biliskip-v1.0/nicoskip-v1.0.mp4`，工程与复现命令见[本期 README](v1.0/README.md)。
+
+```powershell
+npm --prefix video run v1:cover
+npm --prefix video run v1:render
+npm --prefix video run v1:qa
+```
+
 ## 0.2 宠物宣传短片
 
 本轮使用用户确认的「吃白饭但是干活的大肥鱼来了」文稿，Playwright采集实机演示，

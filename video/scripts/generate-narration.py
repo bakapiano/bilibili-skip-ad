@@ -1,4 +1,4 @@
-"""Generate the reviewed public narration with Microsoft's Chinese female voice.
+"""Generate the reviewed public narration with Microsoft's configured Chinese voice.
 
 Existing matching clips are reused. A changed voice/text requires moving the old
 output to an explicit backup first. Requests are serial and stop on any failure.
@@ -34,7 +34,7 @@ def write_json(file, value):
 async def generate(segment=None, project_root=ROOT, output=OUTPUT):
     config = json.loads((project_root / "voice.json").read_text(encoding="utf-8"))
     rows = json.loads((project_root / "narration.json").read_text(encoding="utf-8"))
-    assert config["gender"] == "Female"
+    assert config["gender"] in ("Female", "Male")
     for row in rows:
         assert re.fullmatch(r"[a-z][a-z-]*", row["id"])
         assert not re.search(r"\bsk-[A-Za-z0-9]{20,}|SESSDATA\s*[:=]", row["text"])
@@ -66,9 +66,12 @@ async def generate(segment=None, project_root=ROOT, output=OUTPUT):
         if verified_voice is None:
             voices = await asyncio.wait_for(edge_tts.list_voices(), timeout=45)
             verified_voice = next(voice for voice in voices if voice["ShortName"] == config["voice"])
-            assert verified_voice["Gender"] == "Female"
+            assert verified_voice["Gender"] == config["gender"]
             assert verified_voice["Locale"] == config["locale"]
-            print(f"Verified voice: {config['voice']} / Female / {config['locale']}", flush=True)
+            print(
+                f"Verified voice: {config['voice']} / {verified_voice['Gender']} / {config['locale']}",
+                flush=True,
+            )
         print(f"Generating public narration: {row['id']}", flush=True)
         communicate = edge_tts.Communicate(
             row["text"],
