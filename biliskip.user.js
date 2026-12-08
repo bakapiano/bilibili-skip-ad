@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.0.0.1
+// @version      1.0.1.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -11819,7 +11819,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.0.0";
+  var BUILD_VERSION = "1.0.1";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -12473,6 +12473,26 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       noKey: true
     }
   ]);
+  function isLocalOrPrivateHost(hostname) {
+    const host = String(hostname || "").toLowerCase();
+    if (!host) {
+      return false;
+    }
+    if (host === "localhost" || host === "[::1]" || host === "::1") {
+      return true;
+    }
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const [a4, b, c3, d3] = ipv4.slice(1).map(Number);
+      if (a4 <= 255 && b <= 255 && c3 <= 255 && d3 <= 255) {
+        return a4 === 127 || a4 === 10 || a4 === 172 && b >= 16 && b <= 31 || a4 === 192 && b === 168 || a4 === 100 && b >= 64 && b <= 127 || a4 === 169 && b === 254;
+      }
+    }
+    if (/\.(?:local|lan|internal)$/.test(host)) {
+      return true;
+    }
+    return !host.includes(".") && !host.includes(":");
+  }
   function gatewayBase(value) {
     if (typeof value !== "string" || !value.trim() || /\s/.test(value.trim()) || /^[/\\]/.test(value.trim())) {
       throw new Error("请填写网关 Base URL。");
@@ -12480,23 +12500,36 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     value = value.trim();
     const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
     if (!explicit && /^[a-z][\w+.-]*:(?!\d+(?:\/|$))/i.test(value)) {
-      throw new Error("地址格式无效，请填写 https:// 或本机 http://。");
+      throw new Error("地址格式无效，请填写 HTTP 或 HTTPS 的 Base URL。");
     }
-    const local = /^(?:127\.0\.0\.1|localhost)(?=[:/]|$)/i.test(value);
     let url;
     try {
-      url = new URL(explicit ? value : (local ? "http://" : "https://") + value);
+      if (explicit) {
+        url = new URL(value);
+      } else {
+        const probe = new URL("http://" + value);
+        url = isLocalOrPrivateHost(probe.hostname) ? probe : new URL("https://" + value);
+      }
     } catch {
-      throw new Error("地址格式无效，请填写 https:// 或本机 http://。");
+      throw new Error("地址格式无效，请填写 HTTP 或 HTTPS 的 Base URL。");
     }
-    const loopback = ["localhost", "127.0.0.1"].includes(url.hostname);
-    if (!loopback && url.protocol !== "https:" || !["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || /[?#]/.test(value) || /%|\\/.test(value) || !/^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]*$/.test(url.pathname)) {
-      throw new Error("网关须为 HTTPS 或本机回环 HTTP 的 Base URL，不可包含凭据、参数或片段。");
+    if (!["https:", "http:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash || /[?#]/.test(value) || /%|\\/.test(value) || !/^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]*$/.test(url.pathname)) {
+      throw new Error("请填写 HTTP 或 HTTPS 的 Base URL，不可包含凭据、参数或片段。");
     }
     if (url.pathname.replace(/\/$/, "").endsWith("/chat/completions")) {
       throw new Error("请填写 Base URL（例如以 /v1 结尾），不包含 /chat/completions。");
     }
     return url.href.replace(/\/$/, "");
+  }
+  function isHttpGateway(value) {
+    if (typeof value !== "string" || !value.trim()) {
+      return false;
+    }
+    try {
+      return new URL(gatewayBase(value)).protocol === "http:";
+    } catch {
+      return false;
+    }
   }
   function gatewayConfig(settings) {
     if (settings.modelProvider !== "compatible" || !settings.gatewayUrl) {
@@ -15249,7 +15282,7 @@ ${INSERT_BEFORE}`
           assert(
             await this.service.gatewayPermission(gateway),
             "HOST",
-            "网关地址须为 HTTPS 或本机回环 HTTP。"
+            "网关地址须为合法的 HTTP 或 HTTPS Base URL。"
           );
         }
         if (gatewayNamespace(gateway) !== gatewayNamespace(gatewayConfig(current))) {
@@ -17697,6 +17730,7 @@ ${INSERT_BEFORE}`
         return false;
       }
     }, [settings.hasGatewayKey, settings.gatewayUrl, gatewayUrlInput]);
+    const gatewayIsHttp = A2(() => isHttpGateway(gatewayUrlInput), [gatewayUrlInput]);
     return /* @__PURE__ */ a3(
       "div",
       {
@@ -18164,7 +18198,7 @@ ${INSERT_BEFORE}`
                             ref: gatewayUrlRef,
                             type: "text",
                             class: "bs-input",
-                            placeholder: "https://api.openai.com/v1 或 http://127.0.0.1:11434/v1",
+                            placeholder: "https://api.openai.com/v1 或 http://192.168.1.10:3000/v1",
                             value: gatewayUrlInput,
                             onInput: (e3) => {
                               setGatewayCustomActive(false);
@@ -18209,6 +18243,16 @@ ${INSERT_BEFORE}`
                               } catch {
                               }
                             }
+                          }
+                        ),
+                        /* @__PURE__ */ a3(
+                          "div",
+                          {
+                            id: "gateway-http-hint",
+                            class: "bs-row-desc",
+                            style: { marginTop: "6px" },
+                            hidden: !gatewayIsHttp,
+                            children: gatewayNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
                           }
                         )
                       ] }),
