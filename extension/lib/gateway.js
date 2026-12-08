@@ -77,6 +77,34 @@ export const GATEWAY_PRESETS = Object.freeze([
   },
 ]);
 
+function isLocalOrPrivateHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host) {
+    return false;
+  }
+  if (host === "localhost" || host === "[::1]" || host === "::1") {
+    return true;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b, c, d] = ipv4.slice(1).map(Number);
+    if (a <= 255 && b <= 255 && c <= 255 && d <= 255) {
+      return (
+        a === 127 ||
+        a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254)
+      );
+    }
+  }
+  if (/\.(?:local|lan|internal)$/.test(host)) {
+    return true;
+  }
+  return !host.includes(".") && !host.includes(":");
+}
+
 // Never derive a privileged request destination from page messages or model output.
 export function gatewayBase(value) {
   if (
@@ -90,19 +118,22 @@ export function gatewayBase(value) {
   value = value.trim();
   const explicit = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
   if (!explicit && /^[a-z][\w+.-]*:(?!\d+(?:\/|$))/i.test(value)) {
-    throw new Error("地址格式无效，请填写 https:// 或本机 http://。");
+    throw new Error("地址格式无效，请填写 HTTP 或 HTTPS 的 Base URL。");
   }
-  const local = /^(?:127\.0\.0\.1|localhost)(?=[:/]|$)/i.test(value);
   let url;
   try {
-    url = new URL(explicit ? value : (local ? "http://" : "https://") + value);
+    if (explicit) {
+      url = new URL(value);
+    } else {
+      const probe = new URL("http://" + value);
+      url = isLocalOrPrivateHost(probe.hostname) ? probe : new URL("https://" + value);
+    }
   } catch {
-    throw new Error("地址格式无效，请填写 https:// 或本机 http://。");
+    throw new Error("地址格式无效，请填写 HTTP 或 HTTPS 的 Base URL。");
   }
-  const loopback = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (
-    (!loopback && url.protocol !== "https:") ||
     !["https:", "http:"].includes(url.protocol) ||
+    !url.hostname ||
     url.username ||
     url.password ||
     url.search ||
@@ -111,12 +142,23 @@ export function gatewayBase(value) {
     /%|\\/.test(value) ||
     !/^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]*$/.test(url.pathname)
   ) {
-    throw new Error("网关须为 HTTPS 或本机回环 HTTP 的 Base URL，不可包含凭据、参数或片段。");
+    throw new Error("请填写 HTTP 或 HTTPS 的 Base URL，不可包含凭据、参数或片段。");
   }
   if (url.pathname.replace(/\/$/, "").endsWith("/chat/completions")) {
     throw new Error("请填写 Base URL（例如以 /v1 结尾），不包含 /chat/completions。");
   }
   return url.href.replace(/\/$/, "");
+}
+
+export function isHttpGateway(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return false;
+  }
+  try {
+    return new URL(gatewayBase(value)).protocol === "http:";
+  } catch {
+    return false;
+  }
 }
 
 // Host access is scheme + hostname; the transport separately pins the exact port and path.

@@ -154,3 +154,18 @@ test("GM adapter allows arbitrary HTTPS custom gateways across OpenAI/Responses/
   assert.equal(f.requests[0].details.headers["x-api-key"], "ant-secret");
   assert.equal(f.requests[0].details.headers["anthropic-version"], "2023-06-01");
 });
+
+test("GM adapter allows LAN and explicit HTTP custom gateways while rejecting non-gateway HTTP", () => {
+  const lan = { base: "http://192.168.1.10:3000/v1", model: "gpt-4.1-mini" };
+  for (const suffix of ["/models", "/chat/completions", "/responses", "/messages"]) {
+    assert.equal(allowedTarget(lan.base + suffix, lan).model, true);
+  }
+  assert.throws(() => allowedTarget(lan.base + "/admin", lan), { code: "HOST" });
+  assert.throws(() => allowedTarget(lan.base + "/chat/completions"), { code: "HOST" });
+  assert.throws(() => allowedTarget("http://api.deepseek.com/chat/completions", lan), {
+    code: "HOST",
+  });
+  assert.throws(() => allowedTarget("http://biliskipad.bakapiano.com/v2/skip/a3f9", lan), {
+    code: "HOST",
+  });
+});

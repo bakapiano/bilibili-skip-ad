@@ -6,6 +6,7 @@ import {
   GATEWAY_PRESETS,
   gatewayBase,
   gatewayConfig,
+  isHttpGateway,
   validGatewayModel,
 } from "../extension/lib/gateway.js";
 import { createAutoSave } from "../extension/lib/auto-save.js";
@@ -955,6 +956,7 @@ export function SettingsApp({ adapter, controllerRef }) {
       return false;
     }
   }, [settings.hasGatewayKey, settings.gatewayUrl, gatewayUrlInput]);
+  const gatewayIsHttp = useMemo(() => isHttpGateway(gatewayUrlInput), [gatewayUrlInput]);
 
   return (
     <div
@@ -1401,7 +1403,7 @@ export function SettingsApp({ adapter, controllerRef }) {
                     ref={gatewayUrlRef}
                     type="text"
                     class="bs-input"
-                    placeholder="https://api.openai.com/v1 或 http://127.0.0.1:11434/v1"
+                    placeholder="https://api.openai.com/v1 或 http://192.168.1.10:3000/v1"
                     value={gatewayUrlInput}
                     onInput={(e) => {
                       setGatewayCustomActive(false);
@@ -1448,6 +1450,16 @@ export function SettingsApp({ adapter, controllerRef }) {
                       }
                     }}
                   />
+                  <div
+                    id="gateway-http-hint"
+                    class="bs-row-desc"
+                    style={{ marginTop: "6px" }}
+                    hidden={!gatewayIsHttp}
+                  >
+                    {gatewayNoKeyDraft
+                      ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务"
+                      : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"}
+                  </div>
                 </div>
                 <div class="bs-field">
                   <div class="bs-field-head">

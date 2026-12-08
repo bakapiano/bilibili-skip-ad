@@ -7,6 +7,7 @@ import {
   gatewayKeyFor,
   gatewayNamespace,
   gatewayRequest,
+  isHttpGateway,
 } from "../../extension/lib/gateway.js";
 import { listGatewayModels } from "../../extension/lib/gateway-probe.js";
 import { gatewayHostPattern } from "../../extension/lib/gateway.js";
@@ -26,17 +27,41 @@ const config = gatewayConfig(settings);
 test("gateway secrets are bound to the exact normalized base and never reused for another destination", () => {
   assert.equal(config.base, "http://127.0.0.1:7863/v1");
   assert.equal(gatewayBase("api.openai.com/v1"), "https://api.openai.com/v1");
+  assert.equal(gatewayBase("api.example.com/v1"), "https://api.example.com/v1");
+  assert.equal(gatewayBase("127.0.0.1.evil.test/v1"), "https://127.0.0.1.evil.test/v1");
   assert.equal(gatewayBase("localhost:7863/v1"), "http://localhost:7863/v1");
   assert.equal(gatewayBase("https://localhost:7863/v1"), "https://localhost:7863/v1");
+  assert.equal(gatewayBase("[::1]:3000/v1"), "http://[::1]:3000/v1");
+  assert.equal(gatewayBase("http://192.168.1.10:3000/v1/"), "http://192.168.1.10:3000/v1");
+  assert.equal(gatewayBase("192.168.1.10:3000/v1"), "http://192.168.1.10:3000/v1");
+  assert.equal(gatewayBase("10.0.0.5:3000/v1"), "http://10.0.0.5:3000/v1");
+  assert.equal(gatewayBase("172.16.0.2:3000/v1"), "http://172.16.0.2:3000/v1");
+  assert.equal(gatewayBase("100.64.0.1:3000/v1"), "http://100.64.0.1:3000/v1");
+  assert.equal(gatewayBase("169.254.1.2:3000/v1"), "http://169.254.1.2:3000/v1");
+  assert.equal(gatewayBase("nas.local:3000/v1"), "http://nas.local:3000/v1");
+  assert.equal(gatewayBase("newapi.lan:3000/v1"), "http://newapi.lan:3000/v1");
+  assert.equal(gatewayBase("llm.internal:3000/v1"), "http://llm.internal:3000/v1");
+  assert.equal(gatewayBase("nas:3000/v1"), "http://nas:3000/v1");
+  assert.equal(gatewayBase("http://api.example.com:3000/v1"), "http://api.example.com:3000/v1");
+  assert.equal(gatewayBase("https://192.168.1.10:3000/v1"), "https://192.168.1.10:3000/v1");
+  assert.equal(gatewayBase("172.32.0.1:3000/v1"), "https://172.32.0.1:3000/v1");
+  assert.equal(isHttpGateway("http://192.168.1.10:3000/v1"), true);
+  assert.equal(isHttpGateway("192.168.1.10:3000/v1"), true);
+  assert.equal(isHttpGateway("https://api.openai.com/v1"), false);
+  assert.equal(isHttpGateway("api.openai.com/v1"), false);
   assert.equal(gatewayHostPattern(config.base), "http://127.0.0.1/*");
+  assert.equal(gatewayHostPattern("http://192.168.1.10:3000/v1"), "http://192.168.1.10/*");
   for (const url of [
-    "http://example.org/v1",
-    "http://127.0.0.1.evil.test/v1",
+    "ftp://192.168.1.10/v1",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
     "https://name:pw@example.org/v1",
+    "http://name:pw@192.168.1.10:3000/v1",
     "https://example.org/v1?key=x",
+    "http://192.168.1.10:3000/v1#frag",
     "https://example.org/v1/chat/completions",
   ]) {
-    assert.throws(() => gatewayBase(url));
+    assert.throws(() => gatewayBase(url), `expected gatewayBase to reject ${url}`);
   }
   const secret = gatewaySecret(config.base, "fixture-key", null);
   assert.equal(gatewayKeyFor(secret, config), "fixture-key");
@@ -576,7 +601,12 @@ test("AnalysisService.abort cancels an in-flight gateway request and releases th
 
 test("gateway validation and model probe wrap failures as AppError so safeError preserves clear guidance", async () => {
   const { AppError, safeError, validateSettings } = await import("../../extension/lib/core.js");
-  for (const badUrl of ["not a valid url", "http://127.0.0.1:abc/v1", "http://example.com/v1"]) {
+  for (const badUrl of [
+    "not a valid url",
+    "http://127.0.0.1:abc/v1",
+    "ftp://192.168.1.10/v1",
+    "http://user:pass@192.168.1.10:3000/v1",
+  ]) {
     let caught;
     try {
       validateSettings({ modelProvider: "compatible", gatewayUrl: badUrl });

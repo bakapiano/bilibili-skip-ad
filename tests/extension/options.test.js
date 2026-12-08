@@ -738,4 +738,23 @@ test("preset switch flow OpenAI -> Ollama -> Custom -> custom URL -> Ollama pers
   await f.get("preset-custom").emit("click");
   assert.equal(f.get("gateway-url").value, "http://127.0.0.1:4141/v1");
   assert.equal(f.settings().gatewayUrl, "http://127.0.0.1:4141/v1");
+
+  // HTTP plaintext hint appears for HTTP/LAN URLs and reflects no-key vs key mode; hides on HTTPS.
+  assert.equal(f.get("gateway-http-hint").hidden, false);
+  assert.match(f.get("gateway-http-hint").textContent, /API Key 会明文传输/);
+  f.get("gateway-url").value = "192.168.1.10:3000/v1";
+  await f.get("gateway-url").emit("input");
+  await f.get("gateway-url").emit("change");
+  assert.equal(f.settings().gatewayUrl, "http://192.168.1.10:3000/v1");
+  assert.equal(f.get("gateway-http-hint").hidden, false);
+  assert.match(f.get("gateway-http-hint").textContent, /API Key 会明文传输/);
+
+  f.get("gateway-no-key").checked = true;
+  await f.get("gateway-no-key").emit("change");
+  assert.equal(f.get("gateway-http-hint").hidden, false);
+  assert.doesNotMatch(f.get("gateway-http-hint").textContent, /API Key 会明文传输/);
+  assert.match(f.get("gateway-http-hint").textContent, /HTTP 明文连接/);
+
+  await f.get("preset-openai").emit("click");
+  assert.equal(f.get("gateway-http-hint").hidden, true);
 });

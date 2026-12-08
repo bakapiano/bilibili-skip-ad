@@ -112,7 +112,7 @@ export class UserscriptRuntime {
         assert(
           await this.service.gatewayPermission(gateway),
           "HOST",
-          "网关地址须为 HTTPS 或本机回环 HTTP。",
+          "网关地址须为合法的 HTTP 或 HTTPS Base URL。",
         );
       }
       if (gatewayNamespace(gateway) !== gatewayNamespace(gatewayConfig(current))) {
