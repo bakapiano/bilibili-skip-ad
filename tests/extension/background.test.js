@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
-import { DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
+import { BILIBILI_PAGE_MATCHES, DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
 import { ref } from "./fixtures.js";
 
 test("background startup, sender checks and network-error response preserve secret isolation", async () => {
@@ -22,6 +22,8 @@ test("background startup, sender checks and network-error response preserve secr
   };
   const access = [];
   const listeners = [];
+  const queriedTabFilters = [];
+  let openedOptionsCount = 0;
   let fetchCalls = 0;
   let currentUrl = `https://www.bilibili.com/video/${ref.bvid}`;
   globalThis.indexedDB = new IDBFactory();
@@ -33,6 +35,9 @@ test("background startup, sender checks and network-error response preserve secr
     runtime: {
       id: "test-extension",
       getURL: (p) => `chrome-extension://test-extension/${p}`,
+      openOptionsPage: async () => {
+        openedOptionsCount++;
+      },
       onMessage: { addListener: (fn) => listeners.push(fn) },
       onInstalled: { addListener() {} },
     },
@@ -46,7 +51,10 @@ test("background startup, sender checks and network-error response preserve secr
     },
     tabs: {
       onRemoved: { addListener() {} },
-      query: async () => [],
+      query: async (filter) => {
+        queriedTabFilters.push(filter);
+        return [];
+      },
       get: async (id) => ({ id, url: currentUrl }),
       sendMessage: async () => ({}),
     },
@@ -248,6 +256,34 @@ test("background startup, sender checks and network-error response preserve secr
     assert.equal(asrCleared.ok, true);
     assert.equal(asrCleared.data.hasAsrApiKey, false);
     assert.equal(asrCleared.data.asrReady, false);
+
+    // broadcastSettings queries all BILIBILI_PAGE_MATCHES; OPEN_OPTIONS & GET_PAGE_STATE accept /list/watchlater.
+    const broadcastQuery = queriedTabFilters.find((item) => Array.isArray(item?.url));
+    assert.deepEqual(broadcastQuery?.url, [...BILIBILI_PAGE_MATCHES]);
+    const watchlaterSender = {
+      id: "test-extension",
+      frameId: 0,
+      tab: { id: 9 },
+      url: "https://www.bilibili.com/list/watchlater",
+    };
+    const openedWl = await request({ type: "OPEN_OPTIONS" }, watchlaterSender);
+    assert.equal(openedWl.ok, true);
+    assert.equal(openedOptionsCount, 1);
+    assert.equal(
+      (
+        await request(
+          { type: "OPEN_OPTIONS" },
+          { ...watchlaterSender, url: "https://www.bilibili.com/" },
+        )
+      ).error.code,
+      "SENDER",
+    );
+    currentUrl = "https://www.bilibili.com/list/watchlater?oid=882939610&bvid=BV1hK4y1b7TJ";
+    const wlState = await request(
+      { type: "GET_PAGE_STATE", video: { bvid: "BV1hK4y1b7TJ", page: 1 } },
+      watchlaterSender,
+    );
+    assert.equal(wlState.ok, true);
   } finally {
     Object.assign(globalThis, original);
   }

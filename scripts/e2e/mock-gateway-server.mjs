@@ -179,12 +179,46 @@ function decodeBase64Wav(value) {
   return { valid: isValidWavBuffer(buffer), buffer };
 }
 
-function serializeAdContent(model, behavior) {
+function promptRequestsConfidence(payload) {
+  if (!payload || typeof payload !== "object") {
+    return false;
+  }
+  if (typeof payload.system === "string" && payload.system.includes('"confidence"')) {
+    return true;
+  }
+  if (typeof payload.instructions === "string" && payload.instructions.includes('"confidence"')) {
+    return true;
+  }
+  if (Array.isArray(payload.messages)) {
+    for (const msg of payload.messages) {
+      if (
+        msg?.role === "system" &&
+        typeof msg.content === "string" &&
+        msg.content.includes('"confidence"')
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function serializeAdContent(model, behavior, payload = null) {
   if (model === "mock-invalid-json") {
     return "not valid json output";
   }
-  const value = behavior.adResult ?? MOCK_AD_RESULT;
-  return typeof value === "string" ? value : JSON.stringify(value);
+  if (behavior.adResult !== undefined) {
+    return typeof behavior.adResult === "string"
+      ? behavior.adResult
+      : JSON.stringify(behavior.adResult);
+  }
+  if (promptRequestsConfidence(payload)) {
+    return JSON.stringify({
+      ...MOCK_AD_RESULT,
+      blocks: MOCK_AD_RESULT.blocks.map((block) => ({ ...block, confidence: 0.96 })),
+    });
+  }
+  return JSON.stringify(MOCK_AD_RESULT);
 }
 
 function setCorsHeaders(response) {
@@ -242,6 +276,8 @@ export async function startMockGatewayServer(options = {}) {
       payloadMode: null,
       status: 200,
       wavValid: null,
+      wavBytes: null,
+      userText: null,
       hasAuth,
     };
 
@@ -297,6 +333,7 @@ export async function startMockGatewayServer(options = {}) {
               record.payloadMode = "raw_b64";
               const decoded = decodeBase64Wav(rawData);
               record.wavValid = decoded.valid;
+              record.wavBytes = decoded.buffer ? decoded.buffer.length : 0;
               if (decoded.valid) {
                 status = 200;
                 const content =
@@ -330,6 +367,10 @@ export async function startMockGatewayServer(options = {}) {
             }
           } else {
             record.kind = "chat_llm";
+            const userMessage = Array.isArray(payload.messages)
+              ? payload.messages.find((msg) => msg?.role === "user")
+              : null;
+            record.userText = typeof userMessage?.content === "string" ? userMessage.content : null;
             if (record.model === "mock-responses-only") {
               status = 400;
               body = {
@@ -349,7 +390,7 @@ export async function startMockGatewayServer(options = {}) {
                     index: 0,
                     message: {
                       role: "assistant",
-                      content: serializeAdContent(record.model, behavior),
+                      content: serializeAdContent(record.model, behavior, payload),
                     },
                     finish_reason: "stop",
                   },
@@ -385,7 +426,7 @@ export async function startMockGatewayServer(options = {}) {
                 content: [
                   {
                     type: "output_text",
-                    text: serializeAdContent(record.model, behavior),
+                    text: serializeAdContent(record.model, behavior, payload),
                   },
                 ],
               },
@@ -434,7 +475,7 @@ export async function startMockGatewayServer(options = {}) {
             content: [
               {
                 type: "text",
-                text: serializeAdContent(record.model, behavior),
+                text: serializeAdContent(record.model, behavior, payload),
               },
             ],
             stop_reason: "end_turn",
@@ -452,6 +493,7 @@ export async function startMockGatewayServer(options = {}) {
           record.model = parsed.fields.model || null;
           record.responseFormat = parsed.fields.response_format || null;
           const fileEntry = parsed.files.file || null;
+          record.wavBytes = fileEntry ? fileEntry.data.length : 0;
           record.wavValid = Boolean(fileEntry && isValidWavBuffer(fileEntry.data));
           if (record.responseFormat === "verbose_json") {
             status = 400;

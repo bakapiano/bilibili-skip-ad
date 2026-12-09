@@ -783,3 +783,21 @@ test("userscript runtime testGateway and testAsrApi run isolated probes with rea
   assert.equal(asrRes.text, "搓了一个小插件。");
   assert.equal(asrRes.detail, "转写结果：搓了一个小插件。");
 });
+
+test("userscript runtime verifies watchlater, playlist and av playback URLs", () => {
+  const f = setup();
+  for (const [href, expected] of [
+    [
+      "https://www.bilibili.com/list/watchlater?oid=882939610&bvid=BV1hK4y1b7TJ",
+      { bvid: "BV1hK4y1b7TJ", page: 1 },
+    ],
+    [
+      "https://www.bilibili.com/list/478691043?bvid=BV1pikzzgEGm",
+      { bvid: "BV1pikzzgEGm", page: 1 },
+    ],
+    ["https://www.bilibili.com/video/av117720590910821/?p=2", { bvid: "BV1pikzzgEGm", page: 2 }],
+  ]) {
+    f.runtime.location.href = href;
+    assert.deepEqual(f.runtime.verify(expected), expected);
+  }
+});

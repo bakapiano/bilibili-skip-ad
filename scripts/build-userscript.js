@@ -3,12 +3,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { BUILD_VERSION } from "../extension/lib/constants.js";
+import { BILIBILI_PAGE_MATCHES, BUILD_VERSION } from "../extension/lib/constants.js";
 import { ASR_ASSETS, asrAssetUrl } from "../userscript/asr-assets.js";
 import assert from "node:assert/strict";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 export const USERSCRIPT_VERSION = `${BUILD_VERSION}.1`;
+export const USERSCRIPT_MATCHES = BILIBILI_PAGE_MATCHES;
 
 export async function bundleUserscript({ petPreviewSource } = {}) {
   const worker = await build({
@@ -55,7 +56,7 @@ export async function bundleUserscript({ petPreviewSource } = {}) {
     "// @license      MIT",
     "// @homepageURL  https://biliskipad.bakapiano.com/",
     "// @supportURL   https://github.com/bakapiano/bilibili-skip-ad/issues",
-    "// @match        https://www.bilibili.com/video/*",
+    ...USERSCRIPT_MATCHES.map((pattern) => `// @match        ${pattern}`),
     "// @run-at       document-idle",
     "// @noframes",
     ...ASR_ASSETS.map(

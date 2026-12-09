@@ -627,7 +627,7 @@ globalThis.BiliSkipPopup = function mountPopup({
     const hasWarning = !current?.busy && Boolean(current?.warning);
     const isWorking = Boolean(current?.busy);
     $("video-title").textContent =
-      record?.video.title || current?.videoTitle || active?.video?.bvid || "请打开 B站标准视频页";
+      record?.video.title || current?.videoTitle || active?.video?.bvid || "请打开 B站视频或播单页";
     const sourceText = record
       ? P.sourceLabel(record.source)
       : current?.analyzing

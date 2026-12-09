@@ -5,7 +5,7 @@ import { webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { bundleUserscript, USERSCRIPT_VERSION } from "../../scripts/build-userscript.js";
-import { DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
+import { BILIBILI_PAGE_MATCHES, DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
 import { ASR_ASSETS, asrAssetUrl } from "../../userscript/asr-assets.js";
 import { SETTINGS_KEY } from "../../userscript/runtime.js";
 import { gmFixture, lockFixture } from "./fixtures.js";
@@ -279,6 +279,9 @@ test("preview userscript waits for GM settings before its first mirrored appeara
 test("single-file artifact declares scoped grants and bundles shared business/player/view sources", () => {
   assert.ok(bundle.code.startsWith("// ==UserScript==\n"));
   assert.ok(bundle.code.includes(`// @version      ${USERSCRIPT_VERSION}\n`));
+  for (const matchPattern of BILIBILI_PAGE_MATCHES) {
+    assert.ok(bundle.code.includes(`// @match        ${matchPattern}\n`), matchPattern);
+  }
   assert.ok(Buffer.byteLength(bundle.code) < 2 * 1024 * 1024);
   for (const asset of ASR_ASSETS) {
     assert.ok(
@@ -916,4 +919,10 @@ test("userscript custom audio uses local files and GM storage, then restores def
   f.click(root.getElementById("pet-audio-reset"));
   await settle(() => f.values.get(SETTINGS_KEY).petAudio === "");
   assert.equal(f.values.get(SETTINGS_KEY).petAudioName, "");
+});
+
+test("userscript bundle main entry routes both gateway and asrApi targets through createGMFetch", async () => {
+  const source = await readFile(new URL("../../userscript/main.js", import.meta.url), "utf8");
+  assert.match(source, /asrApi:\s*asrApiConfig\(saved\)/);
+  assert.match(source, /gateway:\s*gatewayConfig\(saved\)/);
 });

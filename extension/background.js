@@ -1,8 +1,9 @@
-import { DEFAULT_SETTINGS, SETTINGS_VERSION } from "./lib/constants.js";
+import { BILIBILI_PAGE_MATCHES, DEFAULT_SETTINGS, SETTINGS_VERSION } from "./lib/constants.js";
 import {
   AppError,
   assert,
   fromUrl,
+  isPlaybackPageUrl,
   safeError,
   validateSettings,
   publicRecord,
@@ -139,7 +140,7 @@ async function pageIdentity(sender, input) {
 }
 async function broadcastSettings() {
   const settings = publicSettings(await fullSettings());
-  for (const tab of await chrome.tabs.query({ url: "https://www.bilibili.com/video/*" })) {
+  for (const tab of await chrome.tabs.query({ url: [...BILIBILI_PAGE_MATCHES] })) {
     chrome.tabs.sendMessage(tab.id, { type: "BILISKIP_SETTINGS", settings }).catch(() => {});
   }
 }
@@ -181,7 +182,8 @@ async function handle(message, sender) {
   }
   if (message.type === "OPEN_OPTIONS") {
     assert(
-      ui || (sender.id === chrome.runtime.id && sender.frameId === 0 && fromUrl(sender.url)),
+      ui ||
+        (sender.id === chrome.runtime.id && sender.frameId === 0 && isPlaybackPageUrl(sender.url)),
       "SENDER",
       "请求来源异常。",
     );

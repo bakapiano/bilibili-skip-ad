@@ -17,7 +17,7 @@
 [![广告片段](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsegments&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 [![节省时间](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsaved-time&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 
-[官网](https://biliskipad.bakapiano.com/) | [核心亮点](#核心亮点) | [安装与使用](#安装与使用) | [使用说明](docs/extension.md) | [更新日志](docs/releases/1.1.0.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
+[官网](https://biliskipad.bakapiano.com/) | [核心亮点](#核心亮点) | [安装与使用](#安装与使用) | [使用说明](docs/extension.md) | [更新日志](docs/releases/1.1.1.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
 
 </div>
 
@@ -28,7 +28,7 @@
 | [Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/597956-biliskip-ai-%E5%B9%BF%E5%91%8A%E8%B7%B3%E8%BF%87) | [Chrome 应用商店](https://chromewebstore.google.com/detail/oebfplajlnbkabikbcadhhjhjdijahjk) | [下载 ZIP](https://biliskipad.bakapiano.com/downloads/biliskip.zip) / [校验值](https://biliskipad.bakapiano.com/downloads/biliskip.zip.sha256) |
 | Tampermonkey 5.4+，支持 Chrome / Edge 等浏览器                                                                   | 工具栏弹窗、独立设置页与原生进度条标记                                                       | 解压后加载，或直接加载仓库 `extension/` 目录                                                                                                   |
 
-> 当前源码版本：扩展 **1.1.0**，油猴 **1.1.0.1**。官网、Chrome 应用商店与 Greasy Fork 按各自发布流程同步更新。
+> 当前源码版本：扩展 **1.1.1**，油猴 **1.1.1.1**。官网、Chrome 应用商店与 Greasy Fork 按各自发布流程同步更新。
 
 <details>
 <summary>统计口径说明</summary>
@@ -46,7 +46,7 @@
 - **多协议 AI 识别，内置 10 个常用服务商预设**：未命中共享缓存的新视频，支持直连 **DeepSeek**，或接入 **OpenAI（Chat / Responses 自动适配与流式解析）** 与 **Anthropic Messages** 协议网关；内置 OpenAI、Claude、智谱 GLM、Kimi、MiniMax、硅基流动、阿里百炼、火山方舟、OpenRouter、Ollama 快捷预设与「无需 API Key」开关，校验通过的新结果可自动脱敏共享给社区（绝不上传网关地址或 API Key）。
 - **阿里云 CDN 前缀分桶加速**：v2 查询按 `sha256(bvid)` 前 4 位前缀分桶（`GET /v2/skip/:prefix4`），通过阿里云国内 CDN（`cdn.biliskipad.bakapiano.com`）低延迟分发，既不向服务端暴露具体观看的 BV 号，又在 CDN 异常时自动回退源站。
 - **本地离线与自定义 API 语音转写（ASR）**：视频完全无字幕轨道时，可选浏览器本机 CPU 离线转写（SenseVoiceSmall INT8，约 239 MB，CDN 优先下载并统一校验 SHA-256），也可切换 **API 语音转写**（支持 OpenAI Audio 与 Chat Audio、静音谷底自动切片、8 个内置服务商预设、局域网与免 Key 模式），并在设置页一键「测试识别」与「测试转写」。
-- **双端统一界面与原生交互**：扩展与油猴共享统一设置页与播放器面板（支持跟随系统 / 浅色 / 深色主题），在 B 站原生进度条绘制金色广告色带，支持自动跳过、边界试听、分析中止、手动跳过、撤销保留、短视频豁免与共享误标匿名纠错投票。
+- **双端统一界面与全站 UGC 播放支持**：扩展与油猴共享统一设置页与播放器面板（支持跟随系统 / 浅色 / 深色主题），覆盖普通视频、稍后再看、收藏夹与合集播单、AV 号页及活动专题页，在 B 站原生进度条绘制金色广告色带，支持自动跳过、边界试听、分析中止、手动跳过、撤销保留、短视频豁免与共享误标匿名纠错投票。
 
 ## 实际效果
 

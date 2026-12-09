@@ -807,3 +807,26 @@ test("SPA identity propagation retries are bounded and recover a transient sende
   assert.equal(failures, 3);
   assert.equal(g.host.dataset.state, "error");
 });
+test("content controller resolves watchlater, playlist and av URLs to canonical BV routes", async () => {
+  const f = fixture();
+  await flush();
+  const cases = [
+    [
+      "https://www.bilibili.com/list/watchlater?oid=882939610&bvid=BV1hK4y1b7TJ&spm_id_from=333",
+      "BV1hK4y1b7TJ",
+      1,
+    ],
+    ["https://www.bilibili.com/list/ml999/BV17x411w7KC?p=2", "BV17x411w7KC", 2],
+    ["https://www.bilibili.com/video/av117720590910821/", "BV1pikzzgEGm", 1],
+  ];
+  for (const [href, bvid, page] of cases) {
+    f.requests.length = 0;
+    f.location.href = href;
+    f.tick();
+    await flush();
+    const stateReq = f.requests.find((item) => item.type === "GET_PAGE_STATE");
+    assert.ok(stateReq, `Expected GET_PAGE_STATE for ${href}`);
+    assert.deepEqual({ ...stateReq.video }, { bvid, page, route: `${bvid}:p${page}` });
+    assert.equal(f.host.dataset.video, `${bvid}:p${page}`);
+  }
+});

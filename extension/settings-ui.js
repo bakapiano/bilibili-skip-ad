@@ -739,9 +739,17 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
 // extension/lib/constants.js
-var BUILD_VERSION = "1.1.0";
+var BUILD_VERSION = "1.1.1";
 var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
 var MAX_BYTES = 4 * 1024 * 1024;
+var BILIBILI_PAGE_MATCHES = Object.freeze([
+  "https://www.bilibili.com/video/*",
+  "https://www.bilibili.com/s/video/*",
+  "https://www.bilibili.com/list/*",
+  "https://www.bilibili.com/medialist/play/*",
+  "https://www.bilibili.com/festival/*",
+  "https://www.bilibili.com/watchlater/*"
+]);
 var DEFAULT_SETTINGS = Object.freeze({
   ...DEFAULT_PET_SETTINGS,
   theme: "auto",
@@ -986,6 +994,7 @@ function assert(condition, code, message) {
     throw new AppError(code, message);
   }
 }
+var BV_MAX_AID = 1n << 51n;
 function sharedOrigin(value) {
   if (!value) {
     return "";

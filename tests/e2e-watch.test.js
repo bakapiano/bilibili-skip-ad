@@ -714,14 +714,21 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
   assert.throws(() => parseArgs(["--suite=bogus"]), /Unsupported --suite=bogus/);
   assert.throws(() => parseArgs(["--only=,"]), /--only requires/);
 
-  assert.deepEqual(SCENARIO_IDS, ["settings-presets", "llm-gateway", "asr-api", "player-skip"]);
+  assert.deepEqual(SCENARIO_IDS, [
+    "settings-presets",
+    "llm-gateway",
+    "asr-api",
+    "player-skip",
+    "playback-urls",
+    "long-video-asr",
+  ]);
   assert.deepEqual(
     selectScenarios({ suite: "local", target: "chrome" }).map((s) => s.id),
     ["settings-presets", "llm-gateway", "asr-api"],
   );
   assert.deepEqual(
     selectScenarios({ suite: "player", target: "userscript" }).map((s) => s.id),
-    ["player-skip"],
+    ["player-skip", "playback-urls", "long-video-asr"],
   );
   assert.deepEqual(
     selectScenarios({ suite: "all", only: ["asr-api", "player-skip"], target: "chrome" }).map(
@@ -733,4 +740,19 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
     () => selectScenarios({ suite: "all", only: ["unknown-id"], target: "chrome" }),
     /Unknown scenario "unknown-id"/,
   );
+
+  const asrOpts = parseArgs([
+    "--only=long-video-asr",
+    "--asr-mode=local",
+    "--asr-url=http://127.0.0.1:8001/v1",
+    "--asr-model=Qwen/Qwen3-ASR-0.6B",
+    "--asr-concurrency=6",
+  ]);
+  assert.equal(asrOpts.asrMode, "local");
+  assert.equal(asrOpts.asrUrl, "http://127.0.0.1:8001/v1");
+  assert.equal(asrOpts.asrModel, "Qwen/Qwen3-ASR-0.6B");
+  assert.equal(asrOpts.asrConcurrency, 6);
+  assert.throws(() => parseArgs(["--asr-mode=bogus"]), /Unsupported --asr-mode=bogus/);
+  assert.throws(() => parseArgs(["--asr-concurrency=3"]), /Unsupported --asr-concurrency=3/);
+  assert.throws(() => parseArgs(["--asr-url=not-a-url"]), /Invalid --asr-url/);
 });

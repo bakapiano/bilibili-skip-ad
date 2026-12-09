@@ -32,8 +32,120 @@ export function assert(condition, code, message) {
 }
 export const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 export const isId = (value) => Number.isSafeInteger(value) && value > 0;
+const BV_XOR_CODE = 23442827791579n;
+const BV_MAX_AID = 1n << 51n;
+const BV_BASE = 58n;
+const BV_TABLE = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+const BV_RE = /^BV[0-9A-Za-z]{10}$/;
+const AV_RE = /^[aA][vV]([1-9][0-9]{0,15})$/;
+const AID_RE = /^[1-9][0-9]{0,15}$/;
+const PAGE_RE = /^[1-9][0-9]{0,3}$/;
+const VIDEO_PATH_RE = /^\/(?:s\/)?video\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})\/?$/;
+const LIST_PATH_RE = /^\/(?:list|medialist\/play)\/[^/]+(?:\/([^/]+))?\/?$/;
+const FESTIVAL_PATH_RE = /^\/festival\/[^/]+\/?$/;
+const WATCHLATER_PATH_RE = /^\/watchlater\/?$/;
+const WATCHLATER_HASH_RE = /^#\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})(?:\/p([^/?#]+))?\/?$/;
+
+export function av2bv(value) {
+  let aid;
+  if (typeof value === "bigint") {
+    aid = value;
+  } else if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      return null;
+    }
+    aid = BigInt(value);
+  } else if (typeof value === "string") {
+    if (!AID_RE.test(value)) {
+      return null;
+    }
+    aid = BigInt(value);
+  } else {
+    return null;
+  }
+  if (aid < 1n || aid >= BV_MAX_AID) {
+    return null;
+  }
+  const chars = ["B", "V", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0"];
+  let tmp = (BV_MAX_AID | aid) ^ BV_XOR_CODE;
+  for (let i = 11; i >= 3; i--) {
+    chars[i] = BV_TABLE[Number(tmp % BV_BASE)];
+    tmp /= BV_BASE;
+  }
+  [chars[3], chars[9]] = [chars[9], chars[3]];
+  [chars[4], chars[7]] = [chars[7], chars[4]];
+  const bvid = chars.join("");
+  return BV_RE.test(bvid) ? bvid : null;
+}
+
+function parseVideoToken(token) {
+  if (typeof token !== "string") {
+    return null;
+  }
+  if (BV_RE.test(token)) {
+    return token;
+  }
+  const avMatch = token.match(AV_RE);
+  return avMatch ? av2bv(avMatch[1]) : null;
+}
+
+function parsePageParam(raw) {
+  if (raw === null || raw === undefined || raw === "") {
+    return 1;
+  }
+  if (typeof raw !== "string" || !PAGE_RE.test(raw)) {
+    return null;
+  }
+  const page = Number(raw);
+  return Number.isSafeInteger(page) && page >= 1 && page <= 1000 ? page : null;
+}
+
+function resolveQueryBvid(params) {
+  if (params.has("bvid")) {
+    const rawBvid = params.get("bvid") || "";
+    return BV_RE.test(rawBvid) ? rawBvid : null;
+  }
+  if (params.has("oid")) {
+    const fromOid = av2bv(params.get("oid") || "");
+    if (fromOid) {
+      return fromOid;
+    }
+    if (!params.has("aid")) {
+      return null;
+    }
+  }
+  if (params.has("aid")) {
+    return av2bv(params.get("aid") || "");
+  }
+  return null;
+}
+
+export function isPlaybackPageUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com") {
+      return false;
+    }
+    const { pathname } = url;
+    if (
+      VIDEO_PATH_RE.test(pathname) ||
+      FESTIVAL_PATH_RE.test(pathname) ||
+      WATCHLATER_PATH_RE.test(pathname)
+    ) {
+      return true;
+    }
+    const listMatch = pathname.match(LIST_PATH_RE);
+    if (listMatch) {
+      return listMatch[1] === undefined || Boolean(parseVideoToken(listMatch[1]));
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function identity(input) {
-  assert(input && /^BV[0-9A-Za-z]{10}$/.test(input.bvid), "VIDEO", "视频 BV 号异常。");
+  assert(input && BV_RE.test(input.bvid), "VIDEO", "视频 BV 号异常。");
   const page = input.page ?? 1;
   assert(isId(page) && page <= 1000, "VIDEO", "分 P 参数异常。");
   return { bvid: input.bvid, page };
@@ -41,11 +153,52 @@ export function identity(input) {
 export function fromUrl(value) {
   try {
     const url = new URL(value);
-    const match = url.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/);
-    if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com" || !match) {
+    if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com") {
       return null;
     }
-    return identity({ bvid: match[1], page: Number(url.searchParams.get("p") || 1) });
+    const { pathname, searchParams, hash: rawHash } = url;
+    let bvid = null;
+    let page = null;
+
+    const videoMatch = pathname.match(VIDEO_PATH_RE);
+    if (videoMatch) {
+      bvid = parseVideoToken(videoMatch[1]);
+      page = parsePageParam(searchParams.get("p"));
+    } else {
+      const listMatch = pathname.match(LIST_PATH_RE);
+      if (listMatch) {
+        bvid =
+          listMatch[1] !== undefined
+            ? parseVideoToken(listMatch[1])
+            : resolveQueryBvid(searchParams);
+        page = parsePageParam(searchParams.get("p"));
+      } else if (FESTIVAL_PATH_RE.test(pathname)) {
+        bvid = resolveQueryBvid(searchParams);
+        page = parsePageParam(searchParams.get("p"));
+      } else if (WATCHLATER_PATH_RE.test(pathname)) {
+        const [hashPath, hashQuery = ""] = rawHash.split("?");
+        if (hashPath && hashPath !== "#" && hashPath !== "#/") {
+          const hashMatch = hashPath.match(WATCHLATER_HASH_RE);
+          if (!hashMatch) {
+            return null;
+          }
+          const hashParams = new URLSearchParams(hashQuery);
+          bvid = parseVideoToken(hashMatch[1]);
+          page =
+            hashMatch[2] !== undefined
+              ? parsePageParam(hashMatch[2])
+              : parsePageParam(hashParams.get("p") ?? searchParams.get("p"));
+        } else {
+          bvid = resolveQueryBvid(searchParams);
+          page = parsePageParam(searchParams.get("p"));
+        }
+      }
+    }
+
+    if (!bvid || !page) {
+      return null;
+    }
+    return identity({ bvid, page });
   } catch {
     return null;
   }

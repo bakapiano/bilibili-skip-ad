@@ -13,6 +13,7 @@ import { UserscriptRuntime, SETTINGS_KEY } from "./runtime.js";
 import { createPanel } from "./panel.js";
 import { userscriptAsr } from "./asr.js";
 import { createGMFetch } from "./network.js";
+import { asrApiConfig } from "../extension/lib/asr-api.js";
 import { gatewayConfig } from "../extension/lib/gateway.js";
 
 async function start() {
@@ -25,7 +26,13 @@ async function start() {
   let controller;
   let notice;
   let pet;
-  const fetcher = createGMFetch(GM, async () => gatewayConfig(await GM.getValue(SETTINGS_KEY, {})));
+  const fetcher = createGMFetch(GM, async () => {
+    const saved = await GM.getValue(SETTINGS_KEY, {});
+    return {
+      gateway: gatewayConfig(saved),
+      asrApi: asrApiConfig(saved),
+    };
+  });
   const asr = userscriptAsr(GM, fetcher);
   const runtime = new UserscriptRuntime({
     gm: GM,

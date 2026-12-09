@@ -1,13 +1,21 @@
 import { DEFAULT_PET_SETTINGS } from "./pet-config.js";
 
 export const MODEL = "deepseek-flash";
-export const BUILD_VERSION = "1.1.0";
+export const BUILD_VERSION = "1.1.1";
 export const SETTINGS_VERSION = 2;
 export const DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
 export const DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
 export const PROMPT_VERSION = "ad-cues-v6-json";
 export const SCHEMA_VERSION = 1;
 export const MAX_BYTES = 4 * 1024 * 1024;
+export const BILIBILI_PAGE_MATCHES = Object.freeze([
+  "https://www.bilibili.com/video/*",
+  "https://www.bilibili.com/s/video/*",
+  "https://www.bilibili.com/list/*",
+  "https://www.bilibili.com/medialist/play/*",
+  "https://www.bilibili.com/festival/*",
+  "https://www.bilibili.com/watchlater/*",
+]);
 export const DEFAULT_SETTINGS = Object.freeze({
   ...DEFAULT_PET_SETTINGS,
   theme: "auto",

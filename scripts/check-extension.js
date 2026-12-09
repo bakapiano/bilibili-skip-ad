@@ -3,7 +3,8 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { BUILD_VERSION } from "../extension/lib/constants.js";
+import { BILIBILI_PAGE_MATCHES, BUILD_VERSION } from "../extension/lib/constants.js";
+import { USERSCRIPT_MATCHES } from "./build-userscript.js";
 
 const root = fileURLToPath(new URL("../extension/", import.meta.url));
 async function walk(directory) {
@@ -51,6 +52,16 @@ const allowedHosts = [
   "https://cdn.biliskipad.bakapiano.com/*",
 ];
 assert.deepEqual(manifest.host_permissions, allowedHosts);
+assert.deepEqual(
+  manifest.content_scripts[0]?.matches,
+  [...BILIBILI_PAGE_MATCHES],
+  "Manifest content_scripts matches must equal BILIBILI_PAGE_MATCHES.",
+);
+assert.deepEqual(
+  [...USERSCRIPT_MATCHES],
+  [...BILIBILI_PAGE_MATCHES],
+  "Userscript @match list must equal BILIBILI_PAGE_MATCHES.",
+);
 const iconSizes = [16, 32, 48, 128];
 assert.deepEqual(Object.keys(manifest.icons).map(Number), iconSizes);
 for (const size of iconSizes) {

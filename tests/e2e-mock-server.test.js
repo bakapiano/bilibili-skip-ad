@@ -81,6 +81,9 @@ test("mock gateway passes real testGatewayConnection for OpenAI Chat, Chat->Resp
   assert.equal(chatResult.detail, "识别出 1 段示例广告（星云快充）");
   assert.equal(mock.requests.at(-1).kind, "chat_llm");
   assert.equal(mock.requests.at(-1).hasAuth, false);
+  assert.ok(
+    typeof mock.requests.at(-1).userText === "string" && mock.requests.at(-1).userText.length > 20,
+  );
 
   // 2) Chat 400 -> automatic fallback to /v1/responses
   mock.reset();
@@ -184,6 +187,8 @@ test("mock gateway validates WAV headers and exercises OpenAI Audio & Chat Audio
       ["openai_audio", "json", 200, true, false],
     ],
   );
+  assert.ok(mock.requests[0].wavBytes > 44);
+  assert.equal(mock.requests[1].wavBytes, mock.requests[0].wavBytes);
 
   // Second call hits cached format index -> zero 400s
   mock.reset();
@@ -289,6 +294,7 @@ test("mock gateway rejects corrupted WAV payloads and supports setBehavior / res
   });
   assert.equal(badUpload.status, 400);
   assert.equal(mock.requests.at(-1).wavValid, false);
+  assert.equal(mock.requests.at(-1).wavBytes, "NOT_A_WAV_HEADER_DATA".length);
 
   // Corrupted WAV in raw_b64 Chat Audio returns 400 and records wavValid: false
   const badChatAudio = await fetch(`${mock.baseUrl}/chat/completions`, {

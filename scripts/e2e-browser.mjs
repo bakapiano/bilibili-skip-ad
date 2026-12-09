@@ -8,6 +8,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { BUILD_VERSION, DEFAULT_SETTINGS, SETTINGS_VERSION } from "../extension/lib/constants.js";
+import { isPlaybackPageUrl } from "../extension/lib/core.js";
 import { PET_DIALOGUE_VERSION } from "../extension/lib/pet-config.js";
 import {
   playerAssetsSource,
@@ -75,6 +76,10 @@ export function parseArgs(argv) {
     mute: true,
     fresh: false,
     login: false,
+    asrMode: "api",
+    asrUrl: "",
+    asrModel: "Qwen/Qwen3-ASR-0.6B",
+    asrConcurrency: 4,
     videos: [...DEFAULT_VIDEOS],
   };
   for (const arg of argv) {
@@ -134,6 +139,39 @@ export function parseArgs(argv) {
         throw new Error(`Invalid BVID: ${bvid}`);
       }
       options.videos = [bvid];
+    } else if (arg.startsWith("--asr-mode=")) {
+      const value = arg.slice("--asr-mode=".length).trim();
+      if (!["api", "local"].includes(value)) {
+        throw new Error(`Unsupported --asr-mode=${value}. Use api or local.`);
+      }
+      options.asrMode = value;
+    } else if (arg.startsWith("--asr-url=")) {
+      const value = arg.slice("--asr-url=".length).trim();
+      if (!value) {
+        throw new Error("--asr-url requires a non-empty URL.");
+      }
+      let parsed;
+      try {
+        parsed = new URL(value);
+      } catch {
+        throw new Error(`Invalid --asr-url=${value}`);
+      }
+      if (!["http:", "https:"].includes(parsed.protocol)) {
+        throw new Error(`Unsupported protocol in --asr-url=${value}`);
+      }
+      options.asrUrl = value;
+    } else if (arg.startsWith("--asr-model=")) {
+      const value = arg.slice("--asr-model=".length).trim();
+      if (!value) {
+        throw new Error("--asr-model requires a non-empty model ID.");
+      }
+      options.asrModel = value;
+    } else if (arg.startsWith("--asr-concurrency=")) {
+      const value = Number(arg.slice("--asr-concurrency=".length).trim());
+      if (![1, 2, 4, 6, 8].includes(value)) {
+        throw new Error(`Unsupported --asr-concurrency=${value}. Use 1, 2, 4, 6, or 8.`);
+      }
+      options.asrConcurrency = value;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
@@ -153,6 +191,10 @@ export function parseArgs(argv) {
           "  --allow-model                     Allow real model/gateway calls during E2E verification",
           "  --unmute                          Allow audio playback (muted by default)",
           "  --video=BVxxxxxxxxxx              Open/verify a specific Bilibili video",
+          "  --asr-mode=api|local              ASR backend for long-video-asr scenario (default: api)",
+          "  --asr-url=<baseUrl>               Custom ASR API base URL (default: local mock server)",
+          "  --asr-model=<id>                  ASR model ID for API mode (default: Qwen/Qwen3-ASR-0.6B)",
+          "  --asr-concurrency=<1|2|4|6|8>     ASR concurrency (default: 4)",
           "  --fresh                           Reset persistent profile(s) before launch",
           "  --login                           Open persistent browser on bilibili.com to save shared login cookies",
         ].join("\n"),
@@ -445,9 +487,7 @@ export function pickActivePage(pages) {
       url !== "about:blank"
     );
   });
-  const videoPages = nonInternal.filter((page) =>
-    String(page.url() || "").includes("bilibili.com/video/"),
-  );
+  const videoPages = nonInternal.filter((page) => isPlaybackPageUrl(String(page.url() || "")));
   if (videoPages.length > 0) {
     return videoPages.at(-1);
   }
@@ -1282,26 +1322,42 @@ async function waitForBiliSkipReady(page, rootId) {
   await page.waitForTimeout(1000);
   return page.evaluate((id) => {
     const root = document.getElementById(id);
-    const markers = Array.from(document.querySelectorAll(".biliskip-native-marker")).map(
-      (marker) => ({
+    const markers = Array.from(document.querySelectorAll(".biliskip-native-marker"))
+      .map((marker) => ({
         start: Number(marker.dataset.start),
         end: Number(marker.dataset.end),
         brand: marker.dataset.brand || "",
-      }),
-    );
+      }))
+      .sort((a, b) => a.start - b.start || a.end - b.end);
     const button = document.querySelector(".biliskip-player-button");
     return {
       url: location.href,
       title: document.title,
       dataset: root ? { ...root.dataset } : null,
       markerCount: markers.length,
+      markers,
       firstMarker: markers[0] || null,
       hasPlayerButton: Boolean(button),
     };
   }, rootId);
 }
 
-async function verifySkipBehavior(page, rootId, segment) {
+function resolveExpectedSkipEnds(segment, markers = []) {
+  const expectedEnds = [segment.end];
+  let chainEnd = segment.end;
+  const sorted = [...markers]
+    .filter((item) => Number.isFinite(item?.start) && Number.isFinite(item?.end))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  for (const item of sorted) {
+    if (item.start <= chainEnd + 2.5 && item.end > chainEnd) {
+      chainEnd = item.end;
+      expectedEnds.push(chainEnd);
+    }
+  }
+  return expectedEnds;
+}
+
+async function verifySkipBehavior(page, rootId, segment, markers = []) {
   const ready = await page
     .waitForFunction(
       () => {
@@ -1316,6 +1372,7 @@ async function verifySkipBehavior(page, rootId, segment) {
   if (!ready) {
     return { attempted: false, reason: "video-metadata-unavailable" };
   }
+  const expectedEnds = resolveExpectedSkipEnds(segment, markers);
   // Seek just before the ad segment and let natural playback enter it (manual seek inside does not bounce).
   const leadIn = Math.max(0, segment.start - 0.8);
   await page.evaluate((seekTime) => {
@@ -1328,19 +1385,22 @@ async function verifySkipBehavior(page, rootId, segment) {
   }, leadIn);
   await page.waitForTimeout(2500);
   return page.evaluate(
-    ({ id, end }) => {
+    ({ id, ends }) => {
       const root = document.getElementById(id);
       const video = document.querySelector(".bpx-player-container video");
       const currentTime = video ? Number(video.currentTime.toFixed(3)) : null;
+      const jumpedToEnd =
+        currentTime !== null && ends.some((targetEnd) => Math.abs(currentTime - targetEnd) <= 3);
       return {
         attempted: true,
         currentTime,
-        expectedEnd: end,
-        jumpedToEnd: currentTime !== null && Math.abs(currentTime - end) <= 3,
+        expectedEnd: ends[ends.length - 1],
+        expectedEnds: ends,
+        jumpedToEnd,
         lastAction: root?.dataset.lastAction || "",
       };
     },
-    { id: rootId, end: segment.end },
+    { id: rootId, ends: expectedEnds },
   );
 }
 
@@ -1355,26 +1415,30 @@ function cleanE2eSettings() {
   };
 }
 
-async function resetChromeE2eSettings(context, extId) {
+async function applyChromeE2eSettings(context, extId, settings) {
   await withChromeStoragePage(context, extId, (target) =>
     target.evaluate(
-      async ({ settings, settingsVersion }) => {
+      async ({ nextSettings, settingsVersion }) => {
         await chrome.storage.local.set({
-          settings,
+          settings: nextSettings,
           settingsVersion,
           deepseekKey: "",
           gatewaySecret: null,
           asrApiSecret: null,
         });
       },
-      { settings: cleanE2eSettings(), settingsVersion: SETTINGS_VERSION },
+      { nextSettings: settings, settingsVersion: SETTINGS_VERSION },
     ),
   );
 }
 
-async function resetTampermonkeyE2eSettings(context, extId) {
+async function resetChromeE2eSettings(context, extId) {
+  await applyChromeE2eSettings(context, extId, cleanE2eSettings());
+}
+
+async function applyTampermonkeyE2eSettings(context, extId, settings) {
   const entries = [
-    ["biliskip:v1:settings", encodeTampermonkeyValue(cleanE2eSettings())],
+    ["biliskip:v1:settings", encodeTampermonkeyValue(settings)],
     ["biliskip:v1:deepseekKey", encodeTampermonkeyValue("")],
     ["biliskip:v1:gatewaySecret", encodeTampermonkeyValue(null)],
     ["biliskip:v1:asrApiSecret", encodeTampermonkeyValue(null)],
@@ -1415,18 +1479,150 @@ async function resetTampermonkeyE2eSettings(context, extId) {
   }
 }
 
-async function ensureChromeLocalMockPermission(context, extId) {
+async function resetTampermonkeyE2eSettings(context, extId) {
+  await applyTampermonkeyE2eSettings(context, extId, cleanE2eSettings());
+}
+
+async function clearVideoCacheForTarget(context, extId, isChrome, bvid) {
+  if (isChrome) {
+    await withChromeStoragePage(context, extId, (target) =>
+      target.evaluate(async (targetBvid) => {
+        const db = await new Promise((resolve, reject) => {
+          const req = globalThis.indexedDB.open("biliskip-v1", 2);
+          req.onupgradeneeded = () => {
+            const database = req.result;
+            for (const [name, keyPath] of [
+              ["records", "key"],
+              ["contexts", "route"],
+              ["jobs", "route"],
+              ["outbox", "id"],
+              ["events", "id"],
+              ["transcripts", "key"],
+            ]) {
+              if (!database.objectStoreNames.contains(name)) {
+                database.createObjectStore(
+                  name,
+                  name === "events" ? { keyPath, autoIncrement: true } : { keyPath },
+                );
+              }
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        try {
+          for (const [storeName, keyField] of [
+            ["records", "key"],
+            ["transcripts", "key"],
+            ["contexts", "route"],
+            ["jobs", "route"],
+            ["outbox", "id"],
+          ]) {
+            if (!db.objectStoreNames.contains(storeName)) {
+              continue;
+            }
+            const rows = await new Promise((resolve, reject) => {
+              const tx = db.transaction(storeName, "readonly");
+              const req = tx.objectStore(storeName).getAll();
+              req.onsuccess = () => resolve(req.result || []);
+              req.onerror = () => reject(req.error);
+            });
+            const toDelete = rows
+              .filter((row) => JSON.stringify(row).includes(targetBvid))
+              .map((row) => row?.[keyField])
+              .filter(Boolean);
+            if (toDelete.length > 0) {
+              await new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, "readwrite");
+                const store = tx.objectStore(storeName);
+                for (const key of toDelete) {
+                  store.delete(key);
+                }
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error);
+              });
+            }
+          }
+        } finally {
+          db.close();
+        }
+      }, bvid),
+    );
+    return;
+  }
+
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extId}/options.html#nav=dashboard`, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    await page.evaluate(async (targetBvid) => {
+      const all = await chrome.storage.local.get(null);
+      const stKey = Object.keys(all).find((key) => key.startsWith("!extdb.@st#"));
+      if (!stKey) {
+        return;
+      }
+      const uuid = stKey.slice("!extdb.@st#".length);
+      const data = all[stKey]?.value?.data || {};
+      for (const [key, value] of Object.entries(data)) {
+        const isCacheKey =
+          key.startsWith("biliskip:v1:records:") ||
+          key.startsWith("biliskip:v1:transcripts:") ||
+          key.startsWith("biliskip:v1:outbox:");
+        if (isCacheKey && (key.includes(targetBvid) || String(value || "").includes(targetBvid))) {
+          await new Promise((resolve) => {
+            chrome.runtime.sendMessage(
+              {
+                method: "saveStorageKey",
+                uuid,
+                key,
+                value: null,
+                removed: true,
+                ts: Date.now(),
+                id: "options",
+              },
+              () => resolve(true),
+            );
+          });
+        }
+      }
+    }, bvid);
+    await page.waitForTimeout(250);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+async function ensureChromeLocalMockPermission(context, extId, extraUrls = []) {
+  const patterns = new Set(["http://127.0.0.1/*"]);
+  for (const rawUrl of extraUrls) {
+    if (!rawUrl) {
+      continue;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      patterns.add(`${parsed.protocol}//${parsed.hostname}/*`);
+    } catch {
+      // Ignore malformed extra URLs.
+    }
+  }
   const extPage = await context.newPage();
   try {
     await extPage.goto(`chrome://extensions/?id=${extId}`, {
       waitUntil: "domcontentloaded",
       timeout: 15000,
     });
-    await extPage.evaluate(async (id) => {
-      if (chrome?.developerPrivate?.addHostPermission) {
-        await chrome.developerPrivate.addHostPermission(id, "http://127.0.0.1/*").catch(() => {});
-      }
-    }, extId);
+    await extPage.evaluate(
+      async ({ id, origins }) => {
+        if (chrome?.developerPrivate?.addHostPermission) {
+          for (const origin of origins) {
+            await chrome.developerPrivate.addHostPermission(id, origin).catch(() => {});
+          }
+        }
+      },
+      { id: extId, origins: [...patterns] },
+    );
   } finally {
     await extPage.close().catch(() => {});
   }
@@ -1690,6 +1886,9 @@ async function runTargetVerification(
   const selected = selectScenarios({ suite: options.suite, only: options.only, target });
   const localScenarios = selected.filter((item) => item.suite === "local");
   const runPlayerSkip = selected.some((item) => item.id === PLAYER_SKIP_SCENARIO.id);
+  const extraPlayerScenarios = selected.filter(
+    (item) => item.suite === "player" && item.id !== PLAYER_SKIP_SCENARIO.id && item.run,
+  );
 
   let extensionPath = path.join(ROOT, "extension");
   let userscriptCode = "";
@@ -1911,13 +2110,18 @@ async function runTargetVerification(
 
       // Test real skip behavior when Chrome autoSkip is enabled and ad markers are present.
       if (isChrome && matched.firstMarker) {
-        const skipResult = await verifySkipBehavior(page, rootId, matched.firstMarker);
+        const skipResult = await verifySkipBehavior(
+          page,
+          rootId,
+          matched.firstMarker,
+          matched.markers,
+        );
         report.checks.autoSkip = skipResult;
         if (skipResult.attempted) {
           assert.equal(
             skipResult.jumpedToEnd,
             true,
-            `[${target}] Expected seek into ad to skip near ${skipResult.expectedEnd}, got ${skipResult.currentTime}`,
+            `[${target}] Expected seek into ad to skip near ${skipResult.expectedEnds.join(" or ")}, got ${skipResult.currentTime}`,
           );
           playerAssertions.push("auto-skip");
         }
@@ -1967,6 +2171,78 @@ async function runTargetVerification(
         elapsedMs: Date.now() - playerStarted,
         assertions: playerAssertions,
       });
+    }
+
+    // 3. Run additional modular player scenarios (e.g. playback-urls, long-video-asr) in the same session.
+    if (extraPlayerScenarios.length > 0) {
+      const hasLongVideoAsr = extraPlayerScenarios.some((item) => item.id === "long-video-asr");
+      if (hasLongVideoAsr) {
+        await attachClosedShadowTracker(page);
+      }
+      if (isChrome) {
+        if (hasLongVideoAsr) {
+          await ensureChromeLocalMockPermission(context, extId, [options.asrUrl]);
+        }
+        if (!runPlayerSkip) {
+          if (sharedConfig && localScenarios.length === 0) {
+            await applyConfigToChrome(context, extId, sharedConfig);
+          }
+          await enableChromeAutoSkip(context, extId);
+        }
+      } else if (!runPlayerSkip && sharedConfig && localScenarios.length === 0) {
+        await applyConfigToTampermonkey(context, extId, sharedConfig);
+      }
+      const applySettings = (nextSettings) =>
+        isChrome
+          ? applyChromeE2eSettings(context, extId, nextSettings)
+          : applyTampermonkeyE2eSettings(context, extId, nextSettings);
+      const resetSettings = () =>
+        isChrome
+          ? resetChromeE2eSettings(context, extId)
+          : resetTampermonkeyE2eSettings(context, extId);
+      const clearVideoCache = (bvid) => clearVideoCacheForTarget(context, extId, isChrome, bvid);
+      for (const scenario of extraPlayerScenarios) {
+        const started = Date.now();
+        console.log(`[${target}] Running scenario "${scenario.id}" ...`);
+        try {
+          const outcome = await scenario.run({
+            target,
+            context,
+            page,
+            extId,
+            rootId,
+            panelId,
+            mockServer,
+            waitForBiliSkipReady,
+            applySettings,
+            clearVideoCache,
+            resetSettings,
+            report,
+            options,
+          });
+          const elapsedMs = Date.now() - started;
+          report.scenarios.push({
+            id: scenario.id,
+            title: scenario.title,
+            suite: scenario.suite,
+            status: "passed",
+            elapsedMs,
+            assertions: outcome?.assertions || [],
+            ...(outcome?.metrics ? { metrics: outcome.metrics } : {}),
+          });
+          console.log(`[${target}] Scenario "${scenario.id}" PASS (${elapsedMs}ms)`);
+        } catch (error) {
+          report.scenarios.push({
+            id: scenario.id,
+            title: scenario.title,
+            suite: scenario.suite,
+            status: "failed",
+            elapsedMs: Date.now() - started,
+            error: error.message,
+          });
+          throw error;
+        }
+      }
     }
 
     if (!options.allowModel) {
@@ -2258,7 +2534,7 @@ async function syncPlayerAssetsIfChanged() {
 async function capturePageState(page, panelId) {
   try {
     const url = page.url();
-    if (!url.includes("bilibili.com/video/")) {
+    if (!isPlaybackPageUrl(url)) {
       return null;
     }
     return await page.evaluate((id) => {
@@ -2825,7 +3101,7 @@ async function main() {
 
   const needsMockServer = targets.some((target) =>
     selectScenarios({ suite: options.suite, only: options.only, target }).some(
-      (scenario) => scenario.suite === "local",
+      (scenario) => scenario.suite === "local" || scenario.id === "long-video-asr",
     ),
   );
   const mockServer = needsMockServer ? await startMockGatewayServer() : null;

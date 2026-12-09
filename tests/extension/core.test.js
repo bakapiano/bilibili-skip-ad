@@ -1,11 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import {
+  av2bv,
   canonical,
   hash,
   normalize,
   fromUrl,
   identity,
+  isPlaybackPageUrl,
   validateLabels,
   parseOutput,
   sharedOrigin,
@@ -254,4 +258,162 @@ test("SPA authorization uses current Chrome tab URL while preserving sender orig
     () => verifyPage({ ...original, url: "https://evil.test" }, next, "self", currentUrl),
     { code: "SENDER" },
   );
+  // Bare /list/watchlater sender before SPA writes ?bvid=... must pass verifyPageSource & verifyPage.
+  const bareWatchlaterSender = {
+    id: "self",
+    frameId: 0,
+    tab: { id: 2 },
+    url: "https://www.bilibili.com/list/watchlater",
+  };
+  const wlVideo = { bvid: "BV1hK4y1b7TJ", page: 1 };
+  const wlCurrentUrl =
+    "https://www.bilibili.com/list/watchlater?oid=882939610&bvid=BV1hK4y1b7TJ&spm_id_from=333.1007";
+  assert.deepEqual(verifyPage(bareWatchlaterSender, wlVideo, "self", wlCurrentUrl), wlVideo);
+  assert.throws(
+    () =>
+      verifyPage(
+        { ...bareWatchlaterSender, url: "https://www.bilibili.com/" },
+        wlVideo,
+        "self",
+        wlCurrentUrl,
+      ),
+    { code: "SENDER" },
+  );
+});
+
+test("av2bv, all 7 Bilibili playback URL families, isPlaybackPageUrl and player-core parity", () => {
+  // Load real extension/player-core.js IIFE into a sandbox to assert 100% parity with core.js.
+  const sandbox = { URL, URLSearchParams };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    readFileSync(new URL("../../extension/player-core.js", import.meta.url), "utf8"),
+    sandbox,
+  );
+  const player = sandbox.BiliSkipPlayer;
+
+  const avVectors = [
+    [170001, "BV17x411w7KC"],
+    ["170001", "BV17x411w7KC"],
+    [882939610, "BV1hK4y1b7TJ"],
+    ["882939610", "BV1hK4y1b7TJ"],
+    [117720590910821, "BV1pikzzgEGm"],
+    ["117720590910821", "BV1pikzzgEGm"],
+    [117720590910821n, "BV1pikzzgEGm"],
+    [0, null],
+    [-5, null],
+    [1.5, null],
+    ["0170001", null],
+    ["av170001", null],
+    ["", null],
+    [1n << 51n, null],
+    [(1n << 51n) + 1n, null],
+    ["99999999999999999", null],
+    [null, null],
+  ];
+  for (const [input, expected] of avVectors) {
+    assert.equal(av2bv(input), expected, `core av2bv(${String(input)})`);
+    assert.equal(player.av2bv(input), expected, `player av2bv(${String(input)})`);
+  }
+
+  const urlCases = [
+    // 1. /video/(BV|av)
+    ["https://www.bilibili.com/video/BV1pikzzgEGm/", { bvid: "BV1pikzzgEGm", page: 1 }, true],
+    ["https://www.bilibili.com/video/BV1pikzzgEGm?p=3", { bvid: "BV1pikzzgEGm", page: 3 }, true],
+    ["https://www.bilibili.com/video/av117720590910821/", { bvid: "BV1pikzzgEGm", page: 1 }, true],
+    ["https://www.bilibili.com/video/AV170001?p=2", { bvid: "BV17x411w7KC", page: 2 }, true],
+    // 2. /s/video/(BV|av)
+    ["https://www.bilibili.com/s/video/BV1hK4y1b7TJ", { bvid: "BV1hK4y1b7TJ", page: 1 }, true],
+    ["https://www.bilibili.com/s/video/av882939610/?p=4", { bvid: "BV1hK4y1b7TJ", page: 4 }, true],
+    // 3. /list/*
+    [
+      "https://www.bilibili.com/list/watchlater?oid=882939610&bvid=BV1hK4y1b7TJ&p=2",
+      { bvid: "BV1hK4y1b7TJ", page: 2 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/list/watchlater?oid=882939610",
+      { bvid: "BV1hK4y1b7TJ", page: 1 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/list/478691043?bvid=BV1pikzzgEGm",
+      { bvid: "BV1pikzzgEGm", page: 1 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/list/ml12345/BV17x411w7KC?bvid=BV1hK4y1b7TJ",
+      { bvid: "BV17x411w7KC", page: 1 },
+      true,
+    ],
+    ["https://www.bilibili.com/list/ml12345/av170001/", { bvid: "BV17x411w7KC", page: 1 }, true],
+    ["https://www.bilibili.com/list/watchlater", null, true],
+    ["https://www.bilibili.com/list/watchlater?bvid=invalid&oid=882939610", null, true],
+    ["https://www.bilibili.com/list/ml12345/notabv", null, false],
+    // 4. /medialist/play/*
+    [
+      "https://www.bilibili.com/medialist/play/watchlater/BV1hK4y1b7TJ",
+      { bvid: "BV1hK4y1b7TJ", page: 1 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/medialist/play/ml12345?aid=170001&p=5",
+      { bvid: "BV17x411w7KC", page: 5 },
+      true,
+    ],
+    ["https://www.bilibili.com/medialist/play/watchlater", null, true],
+    // 5. /festival/*
+    [
+      "https://www.bilibili.com/festival/2025bnj?bvid=BV1pikzzgEGm",
+      { bvid: "BV1pikzzgEGm", page: 1 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/festival/2025bnj?aid=117720590910821",
+      { bvid: "BV1pikzzgEGm", page: 1 },
+      true,
+    ],
+    ["https://www.bilibili.com/festival/2025bnj?bvid=bad&aid=170001", null, true],
+    // 6. /watchlater/* (legacy hash & query)
+    [
+      "https://www.bilibili.com/watchlater/?p=9#/BV1hK4y1b7TJ/p2",
+      { bvid: "BV1hK4y1b7TJ", page: 2 },
+      true,
+    ],
+    [
+      "https://www.bilibili.com/watchlater/#/BV1hK4y1b7TJ/p2?p=9",
+      { bvid: "BV1hK4y1b7TJ", page: 2 },
+      true,
+    ],
+    ["https://www.bilibili.com/watchlater/#/av170001/p3", { bvid: "BV17x411w7KC", page: 3 }, true],
+    [
+      "https://www.bilibili.com/watchlater/?bvid=BV1pikzzgEGm&p=2",
+      { bvid: "BV1pikzzgEGm", page: 2 },
+      true,
+    ],
+    ["https://www.bilibili.com/watchlater/#/BV1hK4y1b7TJ/p1001", null, true],
+    ["https://www.bilibili.com/watchlater/", null, true],
+    // Invalid / rejected URLs
+    ["https://www.bilibili.com/video/bv1pikzzgEGm/", null, false],
+    ["http://www.bilibili.com/list/478691043?bvid=BV1pikzzgEGm", null, false],
+    ["https://m.bilibili.com/video/BV1pikzzgEGm", null, false],
+    ["https://evil.test/list/watchlater?bvid=BV1hK4y1b7TJ", null, false],
+    ["https://www.bilibili.com/video/BV1pikzzgEGm?p=0", null, true],
+    ["https://www.bilibili.com/video/BV1pikzzgEGm?p=1001", null, true],
+    ["https://www.bilibili.com/video/BV1pikzzgEGm?p=1.5", null, true],
+    ["https://www.bilibili.com/", null, false],
+    ["not a url", null, false],
+  ];
+
+  for (const [url, expected, expectedPlayback] of urlCases) {
+    const coreRes = fromUrl(url);
+    const playerRes = player.parse(url);
+    assert.deepEqual(coreRes, expected, `core fromUrl(${url})`);
+    assert.deepEqual(
+      playerRes ? { ...playerRes } : null,
+      expected ? { ...expected, route: `${expected.bvid}:p${expected.page}` } : null,
+      `player.parse(${url})`,
+    );
+    assert.equal(isPlaybackPageUrl(url), expectedPlayback, `core isPlaybackPageUrl(${url})`);
+    assert.equal(player.isPlaybackPage(url), expectedPlayback, `player.isPlaybackPage(${url})`);
+  }
 });

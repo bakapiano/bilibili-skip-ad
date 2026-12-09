@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, MODEL, PROMPT_VERSION, BUILD_VERSION } from "./constants.js";
-import { assert, identity, fromUrl } from "./core.js";
+import { assert, identity, fromUrl, isPlaybackPageUrl } from "./core.js";
 import { TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
 
 export function publicSettings(settings) {
@@ -47,7 +47,7 @@ export function verifyPageSource(sender, runtimeId) {
     sender.id === runtimeId &&
       sender.frameId === 0 &&
       Number.isInteger(sender.tab?.id) &&
-      fromUrl(sender.url),
+      isPlaybackPageUrl(sender.url),
     "SENDER",
     "页面请求来源异常。",
   );
