@@ -1,16 +1,20 @@
 import { AsrEngine } from "./asr/engine.js";
 const engine = new AsrEngine();
 let active;
-chrome.runtime.onMessage.addListener((message, sender) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("background.js")) {
-    return;
+    return false;
   }
-  if (message.type === "ASR_CANCEL" && message.id === active) {
+  if (message?.type === "ASR_PING") {
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "ASR_CANCEL" && message.id === active) {
     engine.close();
-    return;
+    return false;
   }
-  if (message.type !== "ASR_RUN") {
-    return;
+  if (message?.type !== "ASR_RUN") {
+    return false;
   }
   const send = (data) =>
     chrome.runtime.sendMessage({ type: "ASR_EVENT", id: message.id, ...data }).catch(() => {});
@@ -19,7 +23,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     return;
   }
   active = message.id;
-  let latest = "正在本地转写…";
+  let latest = message.apiOptions?.config ? "正在通过 API 转写…" : "正在本地转写…";
   const heartbeat = setInterval(() => void send({ progress: latest }), 10000);
   engine
     .transcribe(
@@ -31,6 +35,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         void send({ progress });
       },
       message.source,
+      message.apiOptions || null,
     )
     .then(
       (result) => send({ done: true, result }),
@@ -40,4 +45,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       clearInterval(heartbeat);
       active = null;
     });
+  return false;
 });
+chrome.runtime.sendMessage({ type: "ASR_READY" }).catch(() => {});

@@ -98,8 +98,13 @@ function optionsFixture(chromeOverrides = {}, extra = {}) {
     loadSettings: () => call({ type: "GET_SETTINGS" }),
     saveSettings: (payload) => call({ type: "SAVE_SETTINGS", ...payload }),
     authorizeGateway: (base) => chrome.permissions.request({ origins: [gatewayHostPattern(base)] }),
+    authorizeAsrGateway: (base) =>
+      chrome.permissions.request({ origins: [gatewayHostPattern(base)] }),
     authorizeShared: ensureOriginPermission,
     listGatewayModels: (draft) => call({ type: "LIST_GATEWAY_MODELS", draft }),
+    listAsrModels: (draft) => call({ type: "LIST_ASR_MODELS", draft }),
+    testGateway: (draft) => call({ type: "TEST_GATEWAY", draft }),
+    testAsrApi: (draft) => call({ type: "TEST_ASR_API", draft }),
     modelCache,
     beforeModelDownload: ensureModelPermission,
     loadCache: () => call({ type: "GET_CACHE" }),
@@ -130,6 +135,7 @@ function optionsFixture(chromeOverrides = {}, extra = {}) {
   return {
     document,
     window,
+    app,
     get(id) {
       const element = document.getElementById(id);
       if (element && !element.emit) {
@@ -757,4 +763,386 @@ test("preset switch flow OpenAI -> Ollama -> Custom -> custom URL -> Ollama pers
 
   await f.get("preset-openai").emit("click");
   assert.equal(f.get("gateway-http-hint").hidden, true);
+});
+
+test("ASR API settings switch mode, apply presets, list models, support manual model and HTTP hint", async (t) => {
+  const messages = [];
+  const saved = publicSettings(validateSettings());
+  const f = optionsFixture({
+    permissions: { request: async () => true },
+    runtime: {
+      sendMessage: async (msg) => {
+        messages.push(msg);
+        if (msg.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (msg.type === "LIST_ASR_MODELS") {
+          return {
+            ok: true,
+            data: {
+              models: ["Qwen/Qwen3-ASR-0.6B", "whisper-large-v3-turbo", "llama-3.3-70b"],
+            },
+          };
+        }
+        if (msg.type === "SAVE_SETTINGS") {
+          Object.assign(saved, msg.settings);
+          if (msg.asrApiKey) {
+            saved.hasAsrApiKey = true;
+          }
+          if (msg.clearAsrApiKey) {
+            saved.hasAsrApiKey = false;
+          }
+          saved.asrReady =
+            saved.asrProvider === "local" ||
+            Boolean(
+              saved.asrApiUrl && saved.asrApiModel && (saved.asrApiNoKey || saved.hasAsrApiKey),
+            );
+        }
+        return { ok: true, data: { ...saved } };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+
+  // Default is local CPU mode
+  assert.equal(f.get("asr-provider-local").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("asr-local-fields").hidden, false);
+  assert.equal(f.get("asr-api-fields").hidden, true);
+
+  // Switch to API mode
+  await f.get("asr-provider-api").emit("click");
+  assert.equal(f.get("asr-provider-api").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("asr-local-fields").hidden, true);
+  assert.equal(f.get("asr-api-fields").hidden, false);
+  assert.equal(saved.asrProvider, "api");
+
+  // Click local vLLM preset -> fills HTTP loopback URL, openai_audio, Qwen3-ASR default model, noKey=true
+  await f.get("asr-preset-vllm").emit("click");
+  assert.equal(f.get("asr-api-url").value, "http://127.0.0.1:8000/v1");
+  assert.equal(f.get("asr-protocol-openai-audio").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("asr-api-no-key").checked, true);
+  assert.equal(f.get("asr-api-key").parentElement.hidden, true);
+  assert.equal(f.get("asr-api-no-key-hint").hidden, false);
+  assert.equal(f.get("asr-http-hint").hidden, false);
+  assert.doesNotMatch(f.get("asr-http-hint").textContent, /API Key 会明文传输/);
+  assert.equal(f.get("asr-api-choices").value, "Qwen/Qwen3-ASR-0.6B");
+  assert.equal(f.get("asr-preset-vllm").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("asr-preset-speaches").getAttribute("aria-pressed"), "false");
+
+  // Fetch ASR model list and pick another returned model
+  await f.get("list-asr-models").emit("click");
+  const listMsg = messages.find((m) => m.type === "LIST_ASR_MODELS");
+  assert.equal(listMsg.draft.base, "http://127.0.0.1:8000/v1");
+  assert.equal(listMsg.draft.noKey, true);
+  assert.equal(f.get("asr-api-choices").value, "Qwen/Qwen3-ASR-0.6B");
+
+  // Click DashScope preset -> switches to chat_audio, HTTPS (hides HTTP hint), requires API key
+  await f.get("asr-preset-dashscope").emit("click");
+  assert.equal(f.get("asr-api-url").value, "https://dashscope.aliyuncs.com/compatible-mode/v1");
+  assert.equal(f.get("asr-protocol-chat-audio").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("asr-api-no-key").checked, false);
+  assert.equal(f.get("asr-api-key").parentElement.hidden, false);
+  assert.equal(f.get("asr-http-hint").hidden, true);
+  assert.equal(f.get("asr-api-choices").value, "qwen3-asr-flash");
+
+  // Click Custom -> clears built-in preset URL and supports manual model ID input
+  await f.get("asr-preset-custom").emit("click");
+  assert.equal(f.get("asr-api-url").value, "");
+  assert.equal(f.get("asr-preset-custom").getAttribute("aria-pressed"), "true");
+
+  f.get("asr-api-url").value = "http://192.168.1.25:8000/v1";
+  await f.get("asr-api-url").emit("input");
+  await f.get("asr-api-url").emit("change");
+  assert.equal(f.get("asr-http-hint").hidden, false);
+  assert.match(f.get("asr-http-hint").textContent, /API Key 会明文传输/);
+
+  f.get("asr-api-choices").value = "__manual__";
+  await f.get("asr-api-choices").emit("change");
+  assert.equal(f.get("asr-api-model").hidden, false);
+  f.get("asr-api-model").value = "custom-asr-v2";
+  await f.get("asr-api-model").emit("input");
+  await f.get("asr-api-model").emit("change");
+  assert.equal(saved.asrApiModel, "custom-asr-v2");
+});
+
+test("clicking #list-asr-models keeps draft URL across concurrent reload and handles permission denial", async (t) => {
+  const saved = publicSettings(validateSettings());
+  const listDeferred = deferred();
+  let allowPermission = true;
+  let listCalls = 0;
+  const f = optionsFixture({
+    permissions: {
+      request: async () => allowPermission,
+    },
+    runtime: {
+      sendMessage: async (msg) => {
+        if (msg.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (msg.type === "LIST_ASR_MODELS") {
+          listCalls += 1;
+          return listDeferred.promise;
+        }
+        if (msg.type === "SAVE_SETTINGS") {
+          Object.assign(saved, msg.settings);
+        }
+        return { ok: true, data: { ...saved } };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+
+  await f.get("asr-provider-api").emit("click");
+  await f.get("asr-preset-vllm").emit("click");
+  f.get("asr-api-url").value = "http://127.0.0.1:8001/v1";
+  await f.get("asr-api-url").emit("input");
+
+  const clickPromise = f.get("list-asr-models").emit("click");
+  await flush();
+  assert.equal(listCalls, 1);
+  // Concurrent settings broadcast reload while listing must not clobber the in-flight draft URL.
+  await f.app.reload();
+  assert.equal(f.get("asr-api-url").value, "http://127.0.0.1:8001/v1");
+
+  listDeferred.resolve({ ok: true, data: { models: ["Qwen/Qwen3-ASR-0.6B"] } });
+  await clickPromise;
+  assert.equal(f.get("notice").textContent, "已获取 1 个可用模型（转写模型已置顶）");
+  assert.equal(f.get("notice").classList.contains("error"), false);
+  assert.equal(f.get("asr-api-choices").value, "Qwen/Qwen3-ASR-0.6B");
+
+  // Denied permission surfaces clean Chinese notice without throwing.
+  allowPermission = false;
+  await f.get("list-asr-models").emit("click");
+  assert.equal(f.get("notice").textContent, "未获得该转写接口地址的访问权限");
+  assert.equal(f.get("notice").classList.contains("error"), true);
+});
+
+test("connection test buttons verify DeepSeek, compatible gateway and ASR API with loading, permission and error states", async (t) => {
+  const saved = publicSettings(validateSettings());
+  const messages = [];
+  const requestedOrigins = [];
+  let allowPermission = true;
+  let deepseekDeferred = null;
+  let asrDeferred = null;
+  let failGateway = false;
+  let failAsr = false;
+
+  const f = optionsFixture({
+    permissions: {
+      request: async (perm) => {
+        requestedOrigins.push(...(perm.origins || []));
+        return allowPermission;
+      },
+    },
+    runtime: {
+      sendMessage: async (msg) => {
+        messages.push(msg);
+        if (msg.type === "GET_CACHE") {
+          return { ok: true, data: { records: [], stats: {} } };
+        }
+        if (msg.type === "TEST_GATEWAY") {
+          if (msg.draft?.provider === "deepseek") {
+            if (deepseekDeferred) {
+              return deepseekDeferred.promise;
+            }
+            return {
+              ok: false,
+              error: { code: "AUTH", message: "DeepSeek API Key 无效或已过期。" },
+            };
+          }
+          if (failGateway) {
+            return {
+              ok: false,
+              error: { code: "OUTPUT", message: "模型未按要求返回有效 JSON，暂不兼容广告识别。" },
+            };
+          }
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              elapsedMs: 850,
+              model: msg.draft.model,
+              endpoint: "responses",
+              segmentCount: 1,
+              brand: "星云快充",
+              detail: "识别出 1 段示例广告（星云快充）",
+            },
+          };
+        }
+        if (msg.type === "TEST_ASR_API") {
+          if (asrDeferred) {
+            return asrDeferred.promise;
+          }
+          if (failAsr) {
+            return {
+              ok: false,
+              error: { code: "NETWORK", message: "无法连接转写接口，请检查本地服务是否启动。" },
+            };
+          }
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              elapsedMs: 380,
+              model: msg.draft.model,
+              protocol: msg.draft.protocol,
+              text: "搓了一个小插件",
+              detail: "转写结果：搓了一个小插件",
+            },
+          };
+        }
+        if (msg.type === "SAVE_SETTINGS") {
+          Object.assign(saved, msg.settings);
+        }
+        return { ok: true, data: { ...saved } };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+
+  // 1. DeepSeek test button: loading state, concurrent reload protection, success & error
+  deepseekDeferred = deferred();
+  f.get("api-key").value = "sk-deepseek-draft";
+  await f.get("api-key").emit("input");
+  const dsClick = f.get("test-deepseek").emit("click");
+  await flush();
+
+  assert.equal(f.get("test-deepseek").disabled, true);
+  assert.equal(f.get("test-deepseek").textContent, "测试中…");
+  assert.equal(f.get("deepseek-test-result").hidden, false);
+  assert.equal(f.get("deepseek-test-result").dataset.state, "testing");
+  await f.app.reload();
+  assert.equal(f.get("api-key").value, "sk-deepseek-draft");
+
+  deepseekDeferred.resolve({
+    ok: true,
+    data: {
+      ok: true,
+      elapsedMs: 1240,
+      model: "deepseek-chat",
+      endpoint: "chat",
+      segmentCount: 1,
+      brand: "星云快充",
+      detail: "识别出 1 段示例广告（星云快充）",
+    },
+  });
+  await dsClick;
+
+  assert.equal(f.get("test-deepseek").disabled, false);
+  assert.equal(f.get("test-deepseek").textContent, "测试识别");
+  assert.equal(f.get("deepseek-test-result").dataset.state, "ok");
+  assert.equal(
+    f.get("deepseek-test-result").textContent,
+    "测试通过，耗时 1.2s，识别出 1 段示例广告（星云快充）",
+  );
+  assert.equal(f.get("api-key").value, "sk-deepseek-draft");
+  const dsMsg = messages.find((m) => m.type === "TEST_GATEWAY" && m.draft?.provider === "deepseek");
+  assert.deepEqual(dsMsg.draft, { provider: "deepseek", key: "sk-deepseek-draft" });
+
+  // DeepSeek error state
+  deepseekDeferred = null;
+  await f.get("test-deepseek").emit("click");
+  assert.equal(f.get("deepseek-test-result").dataset.state, "error");
+  assert.match(f.get("deepseek-test-result").textContent, /DeepSeek API Key 无效/);
+
+  // 2. Compatible gateway test button: permission check, endpoint sync, draft retention, error
+  f.get("provider").value = "compatible";
+  await f.get("provider").emit("change");
+  await f.get("preset-openai").emit("click");
+  f.get("gateway-key").value = "sk-openai-draft";
+  await f.get("gateway-key").emit("input");
+  f.get("gateway-choices").value = "__manual__";
+  await f.get("gateway-choices").emit("change");
+  f.get("gateway-model").value = "gpt-5.4";
+  await f.get("gateway-model").emit("input");
+
+  allowPermission = false;
+  await f.get("test-gateway").emit("click");
+  assert.equal(f.get("gateway-test-result").dataset.state, "error");
+  assert.equal(f.get("gateway-test-result").textContent, "未获得该接口地址的访问权限");
+  assert.ok(requestedOrigins.includes("https://api.openai.com/*"));
+
+  allowPermission = true;
+  await f.get("test-gateway").emit("click");
+  assert.equal(f.get("gateway-test-result").dataset.state, "ok");
+  assert.equal(
+    f.get("gateway-test-result").textContent,
+    "测试通过，耗时 850ms，识别出 1 段示例广告（星云快充）",
+  );
+  // Draft key & model remain untouched after test
+  assert.equal(f.get("gateway-key").value, "sk-openai-draft");
+  assert.equal(f.get("gateway-model").value, "gpt-5.4");
+  // Detected responses endpoint is synced and saved on next model commit
+  await f.get("gateway-model").emit("change");
+  assert.equal(saved.gatewayEndpoint, "responses");
+
+  failGateway = true;
+  await f.get("test-gateway").emit("click");
+  assert.equal(f.get("gateway-test-result").dataset.state, "error");
+  assert.match(f.get("gateway-test-result").textContent, /有效 JSON/);
+
+  // 3. ASR API test button: loading state, permission check, transcript display, error
+  await f.get("asr-provider-api").emit("click");
+  await f.get("asr-preset-vllm").emit("click");
+  f.get("asr-api-url").value = "http://127.0.0.1:8001/v1";
+  await f.get("asr-api-url").emit("input");
+
+  allowPermission = false;
+  await f.get("test-asr-api").emit("click");
+  assert.equal(f.get("asr-test-result").dataset.state, "error");
+  assert.equal(f.get("asr-test-result").textContent, "未获得该转写接口地址的访问权限");
+  assert.ok(requestedOrigins.includes("http://127.0.0.1/*"));
+
+  allowPermission = true;
+  asrDeferred = deferred();
+  const asrClick = f.get("test-asr-api").emit("click");
+  await flush();
+  assert.equal(f.get("test-asr-api").disabled, true);
+  assert.equal(f.get("test-asr-api").textContent, "测试中…");
+  assert.equal(f.get("asr-test-result").dataset.state, "testing");
+  await f.app.reload();
+  assert.equal(f.get("asr-api-url").value, "http://127.0.0.1:8001/v1");
+
+  asrDeferred.resolve({
+    ok: true,
+    data: {
+      ok: true,
+      elapsedMs: 380,
+      model: "Qwen/Qwen3-ASR-0.6B",
+      protocol: "openai_audio",
+      text: "搓了一个小插件",
+      detail: "转写结果：搓了一个小插件",
+    },
+  });
+  await asrClick;
+  asrDeferred = null;
+
+  assert.equal(f.get("test-asr-api").disabled, false);
+  assert.equal(f.get("test-asr-api").textContent, "测试转写");
+  assert.equal(f.get("asr-test-result").dataset.state, "ok");
+  assert.equal(
+    f.get("asr-test-result").textContent,
+    "测试通过，耗时 380ms，转写结果：搓了一个小插件",
+  );
+  assert.equal(f.get("asr-api-url").value, "http://127.0.0.1:8001/v1");
+  const asrMsg = messages.find((m) => m.type === "TEST_ASR_API");
+  assert.deepEqual(asrMsg.draft, {
+    base: "http://127.0.0.1:8001/v1",
+    protocol: "openai_audio",
+    model: "Qwen/Qwen3-ASR-0.6B",
+    noKey: true,
+  });
+
+  failAsr = true;
+  await f.get("test-asr-api").emit("click");
+  assert.equal(f.get("asr-test-result").dataset.state, "error");
+  assert.match(f.get("asr-test-result").textContent, /无法连接转写接口/);
+
+  // Zero middle-dot concatenation in any test result message
+  assert.doesNotMatch(f.get("deepseek-test-result").textContent, /·/);
+  assert.doesNotMatch(f.get("gateway-test-result").textContent, /·/);
+  assert.doesNotMatch(f.get("asr-test-result").textContent, /·/);
 });

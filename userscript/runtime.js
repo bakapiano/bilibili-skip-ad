@@ -13,7 +13,8 @@ import { DeepSeekClient, SharedClient } from "../extension/lib/providers.js";
 import { AnalysisService } from "../extension/lib/service.js";
 import { GMStore } from "./storage.js";
 import { createGMFetch } from "./network.js";
-import { listGatewayModels } from "../extension/lib/gateway-probe.js";
+import { listGatewayModels, testGatewayConnection } from "../extension/lib/gateway-probe.js";
+import { asrApiConfig, listAsrApiModels, testAsrApiConnection } from "../extension/lib/asr-api.js";
 import {
   gatewayBase,
   gatewayConfig,
@@ -32,7 +33,13 @@ export class UserscriptRuntime {
     locks,
     openOptions,
     asr,
-    fetcher = createGMFetch(gm, async () => gatewayConfig(await gm.getValue(SETTINGS_KEY, {}))),
+    fetcher = createGMFetch(gm, async () => {
+      const saved = await gm.getValue(SETTINGS_KEY, {});
+      return {
+        gateway: gatewayConfig(saved),
+        asrApi: asrApiConfig(saved),
+      };
+    }),
   }) {
     Object.assign(this, { gm, location, locks, openOptions, fetcher, asr });
     this.listeners = new Set();
@@ -84,6 +91,13 @@ export class UserscriptRuntime {
         })
       : "";
     const gatewayReady = Boolean(gateway && gateway.model && (gateway.noKey || savedGatewayKey));
+    const asrApi = asrApiConfig(settings);
+    const savedAsrApiKey = asrApi
+      ? gatewayKeyFor(await this.gm.getValue("biliskip:v1:asrApiSecret", null), {
+          base: asrApi.base,
+        })
+      : "";
+    const asrApiKey = asrApi && !asrApi.noKey ? savedAsrApiKey : "";
     const deepseekKey = await this.gm.getValue(KEY_NAME, "");
     const modelReady =
       settings.modelProvider === "compatible" ? gatewayReady : Boolean(deepseekKey);
@@ -98,12 +112,14 @@ export class UserscriptRuntime {
       apiKey,
       modelReady,
       hasGatewayKey: Boolean(savedGatewayKey),
+      asrApiKey,
+      hasAsrApiKey: Boolean(savedAsrApiKey),
       consent: modelReady,
       autoAnalyze: Boolean(modelReady && settings.autoAnalyze),
       sharedToken: "",
     };
   }
-  async saveSettings(patch, gatewayKey, clearBase) {
+  async saveSettings(patch, gatewayKey, clearBase, asrOptions = {}) {
     return this.exclusive("settings", async () => {
       const current = await this.settings();
       const settings = validateSettings({ ...current, ...patch });
@@ -144,6 +160,41 @@ export class UserscriptRuntime {
         await this.gm.setValue("biliskip:v1:gatewaySecret", null);
         settings.autoAnalyze = false;
       }
+      const asrApi = asrApiConfig(settings);
+      if (asrApi) {
+        assert(
+          await this.service.gatewayPermission(asrApi),
+          "HOST",
+          "语音转写接口地址须为合法的 HTTP 或 HTTPS Base URL。",
+        );
+      }
+      if (asrOptions?.asrApiKey !== undefined) {
+        assert(asrApi, "SETTINGS", "请先填写语音转写接口地址。");
+        const storageKey = "biliskip:v1:asrApiSecret";
+        let secret;
+        try {
+          secret = gatewaySecret(
+            asrApi.base,
+            asrOptions.asrApiKey,
+            await this.gm.getValue(storageKey, null),
+          );
+        } catch (error) {
+          throw error instanceof AppError
+            ? error
+            : new AppError("SETTINGS", error?.message || "语音转写 API Key 格式异常。");
+        }
+        await this.gm.setValue(storageKey, secret);
+      }
+      if (asrOptions?.clearAsrApiBase !== undefined) {
+        assert(
+          asrApi &&
+            asrOptions.clearAsrApiBase === asrApi.base &&
+            asrApiConfig(current)?.base === asrOptions.clearAsrApiBase,
+          "SETTINGS",
+          "语音转写接口地址已变化。",
+        );
+        await this.gm.setValue("biliskip:v1:asrApiSecret", null);
+      }
       assert(
         settings.sharedBaseUrl === DEFAULT_SHARED_URL,
         "SETTINGS",
@@ -178,6 +229,55 @@ export class UserscriptRuntime {
     const fetcher = createGMFetch(this.gm, async () => ({ base: draft.base, directoryOnly: true }));
     try {
       return await listGatewayModels(draft, previous, fetcher, this.service.gatewayPermission);
+    } finally {
+      fetcher.dispose();
+    }
+  }
+  async listAsrModels(draft) {
+    const previous = await this.gm.getValue("biliskip:v1:asrApiSecret", null);
+    // This short-lived GM adapter authorizes only the draft directory URL, not transcription.
+    const fetcher = createGMFetch(this.gm, async () => ({
+      asrApi: { base: draft?.base, directoryOnly: true },
+    }));
+    try {
+      return await listAsrApiModels(draft, previous, fetcher, this.service.gatewayPermission);
+    } finally {
+      fetcher.dispose();
+    }
+  }
+  async testGateway(draft) {
+    const isDeepSeek = draft?.provider === "deepseek";
+    const [deepseekKey, gatewaySecret] = await Promise.all([
+      this.gm.getValue(KEY_NAME, ""),
+      this.gm.getValue("biliskip:v1:gatewaySecret", null),
+    ]);
+    const protocol = draft?.protocol === "anthropic" ? "anthropic" : "openai";
+    const paths = protocol === "anthropic" ? ["/messages"] : ["/chat/completions", "/responses"];
+    // Scope this short-lived GM adapter strictly to the tested provider's inference endpoint(s).
+    const fetcher = createGMFetch(this.gm, async () =>
+      isDeepSeek ? null : { gateway: { base: draft?.base, paths } },
+    );
+    try {
+      return await testGatewayConnection(
+        draft,
+        { deepseekKey, gatewaySecret },
+        fetcher,
+        this.service.gatewayPermission,
+      );
+    } finally {
+      fetcher.dispose();
+    }
+  }
+  async testAsrApi(draft) {
+    const previous = await this.gm.getValue("biliskip:v1:asrApiSecret", null);
+    const protocol = draft?.protocol === "chat_audio" ? "chat_audio" : "openai_audio";
+    const paths = protocol === "chat_audio" ? ["/chat/completions"] : ["/audio/transcriptions"];
+    // Scope this short-lived GM adapter strictly to the tested ASR endpoint.
+    const fetcher = createGMFetch(this.gm, async () => ({
+      asrApi: { base: draft?.base, paths },
+    }));
+    try {
+      return await testAsrApiConnection(draft, previous, fetcher, this.service.gatewayPermission);
     } finally {
       fetcher.dispose();
     }

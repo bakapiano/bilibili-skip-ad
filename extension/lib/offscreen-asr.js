@@ -1,14 +1,26 @@
 import { AppError, assert } from "./core.js";
 
 export class OffscreenAsr {
-  constructor() {
+  constructor({ pingTimeoutMs = 3000, pingInitialDelayMs = 50, pingMaxDelayMs = 100 } = {}) {
     this.pending = new Map();
+    this.readyWaiters = new Set();
+    this.pingTimeoutMs = pingTimeoutMs;
+    this.pingInitialDelayMs = pingInitialDelayMs;
+    this.pingMaxDelayMs = pingMaxDelayMs;
     chrome.runtime.onMessage.addListener((message, sender) => {
       if (
         sender.id !== chrome.runtime.id ||
-        sender.url !== chrome.runtime.getURL("offscreen.html") ||
-        message?.type !== "ASR_EVENT"
+        sender.url !== chrome.runtime.getURL("offscreen.html")
       ) {
+        return;
+      }
+      if (message?.type === "ASR_READY") {
+        for (const notify of [...this.readyWaiters]) {
+          notify();
+        }
+        return;
+      }
+      if (message?.type !== "ASR_EVENT") {
         return;
       }
       const task = this.pending.get(message.id);
@@ -29,6 +41,56 @@ export class OffscreenAsr {
       }
     });
   }
+  async waitForOffscreenReady() {
+    const deadline = Date.now() + this.pingTimeoutMs;
+    let delay = this.pingInitialDelayMs;
+    let readySignaled = false;
+    let wake = null;
+    const onReady = () => {
+      readySignaled = true;
+      wake?.();
+    };
+    this.readyWaiters.add(onReady);
+    try {
+      while (true) {
+        try {
+          const response = await chrome.runtime.sendMessage({ type: "ASR_PING" });
+          if (response?.ok === true) {
+            return;
+          }
+        } catch {
+          // Offscreen module script may still be loading and registering its listener.
+        }
+        if (readySignaled) {
+          try {
+            const response = await chrome.runtime.sendMessage({ type: "ASR_PING" });
+            if (response?.ok === true) {
+              return;
+            }
+          } catch {
+            // Fall through to bounded retry until deadline.
+          }
+          readySignaled = false;
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          throw new AppError("ASR", "语音后台启动失败，请重新加载扩展。");
+        }
+        await new Promise((resolve) => {
+          const finish = () => {
+            clearTimeout(timer);
+            wake = null;
+            resolve();
+          };
+          const timer = setTimeout(finish, Math.min(delay, remaining));
+          wake = finish;
+        });
+        delay = Math.min(this.pingMaxDelayMs, Math.round(delay * 1.5));
+      }
+    } finally {
+      this.readyWaiters.delete(onReady);
+    }
+  }
   async ensure() {
     if (!this.creating) {
       this.creating = (async () => {
@@ -45,7 +107,7 @@ export class OffscreenAsr {
                 ],
               },
               condition: {
-                requestDomains: ["bilivideo.com", "bilivideo.cn"],
+                requestDomains: ["bilivideo.com", "bilivideo.cn", "hdslb.com"],
                 initiatorDomains: [chrome.runtime.id],
                 resourceTypes: ["xmlhttprequest"],
               },
@@ -63,14 +125,15 @@ export class OffscreenAsr {
             justification: "本地音频解码与CPU语音识别Worker池",
           });
         }
+        await this.waitForOffscreenReady();
       })().finally(() => {
         this.creating = null;
       });
     }
     return this.creating;
   }
-  async transcribe(video, track, concurrency, progress, source = "biliskip") {
-    assert(!this.pending.size && !this.starting, "BUSY", "本地转写正在处理另一个视频。");
+  async transcribe(video, track, concurrency, progress, source = "biliskip", apiOptions = null) {
+    assert(!this.pending.size && !this.starting, "BUSY", "语音转写正在处理另一个视频。");
     this.starting = true;
     try {
       await this.ensure();
@@ -78,18 +141,72 @@ export class OffscreenAsr {
       this.starting = false;
     }
     const id = crypto.randomUUID();
+    const signal = apiOptions?.signal || null;
+    const wireApiOptions = apiOptions?.config
+      ? { config: apiOptions.config, apiKey: apiOptions.apiKey || "" }
+      : null;
     return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => {
+        const task = this.pending.get(id);
+        if (!task) {
+          return;
+        }
+        clearTimeout(task.timer);
+        this.pending.delete(id);
+        cleanup();
+        chrome.runtime.sendMessage({ type: "ASR_CANCEL", id }).catch(() => {});
+        reject(
+          new AppError(
+            "ASR_CANCELLED",
+            wireApiOptions ? "API 语音转写已停止。" : "本地语音转写已停止。",
+          ),
+        );
+      };
+      if (signal?.aborted) {
+        reject(
+          new AppError(
+            "ASR_CANCELLED",
+            wireApiOptions ? "API 语音转写已停止。" : "本地语音转写已停止。",
+          ),
+        );
+        return;
+      }
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new AppError("ASR_TIMEOUT", "本地转写超过20分钟，请降低并发后重试。"));
+        cleanup();
+        reject(new AppError("ASR_TIMEOUT", "语音转写超过20分钟，请降低并发后重试。"));
         chrome.runtime.sendMessage({ type: "ASR_CANCEL", id }).catch(() => {});
       }, 1200000);
-      this.pending.set(id, { resolve, reject, timer, progress });
+      this.pending.set(id, {
+        resolve: (value) => {
+          cleanup();
+          resolve(value);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+        timer,
+        progress,
+      });
+      signal?.addEventListener("abort", onAbort, { once: true });
       chrome.runtime
-        .sendMessage({ type: "ASR_RUN", id, video, track, concurrency, source })
+        .sendMessage({
+          type: "ASR_RUN",
+          id,
+          video,
+          track,
+          concurrency,
+          source,
+          ...(wireApiOptions ? { apiOptions: wireApiOptions } : {}),
+        })
         .catch(() => {
           clearTimeout(timer);
           this.pending.delete(id);
+          cleanup();
           reject(new AppError("ASR", "语音后台启动失败，请重新加载扩展。"));
         });
     });

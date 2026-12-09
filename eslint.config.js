@@ -62,6 +62,7 @@ export default defineConfig([
     name: "biliskip/video-capture",
     files: [
       "scripts/e2e-browser.mjs",
+      "scripts/e2e/**/*.mjs",
       "video/scripts/capture.mjs",
       "video/scripts/capture-pet.mjs",
     ],
@@ -71,6 +72,9 @@ export default defineConfig([
         location: "readonly",
         scrollTo: "readonly",
         chrome: "readonly",
+        window: "readonly",
+        Element: "readonly",
+        Event: "readonly",
       },
     },
   },

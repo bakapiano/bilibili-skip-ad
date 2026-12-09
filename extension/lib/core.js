@@ -6,7 +6,7 @@ import {
   PROMPT_VERSION,
   PRICING,
 } from "./constants.js";
-import { modelSource } from "./asr-config.js";
+import { ASR_API_PROTOCOLS, ASR_PROVIDERS, modelSource } from "./asr-config.js";
 import { validatePetSettings } from "./pet-config.js";
 import { selectUsagePrice } from "./pricing.js";
 import {
@@ -258,8 +258,12 @@ export function validateSettings(input = {}) {
   assert(["deepseek", "compatible"].includes(settings.modelProvider), "SETTINGS", "模型来源异常。");
   assert(GATEWAY_PROTOCOLS.includes(settings.gatewayProtocol), "SETTINGS", "接口协议设置异常。");
   assert(GATEWAY_ENDPOINTS.includes(settings.gatewayEndpoint), "SETTINGS", "接口路径设置异常。");
+  assert(ASR_PROVIDERS.includes(settings.asrProvider), "SETTINGS", "语音转写方式设置异常。");
+  assert(ASR_API_PROTOCOLS.includes(settings.asrApiProtocol), "SETTINGS", "语音转写协议设置异常。");
   assert(typeof settings.gatewayUrl === "string", "SETTINGS", "网关地址格式异常。");
   assert(typeof settings.gatewayModel === "string", "SETTINGS", "网关模型格式异常。");
+  assert(typeof settings.asrApiUrl === "string", "SETTINGS", "语音转写接口地址格式异常。");
+  assert(typeof settings.asrApiModel === "string", "SETTINGS", "语音转写模型格式异常。");
   try {
     if (settings.gatewayUrl) {
       settings.gatewayUrl = gatewayBase(settings.gatewayUrl);
@@ -270,6 +274,12 @@ export function validateSettings(input = {}) {
     const gateway = gatewayConfig(settings);
     if (gateway) {
       settings.gatewayUrl = gateway.base;
+    }
+    if (settings.asrApiUrl) {
+      settings.asrApiUrl = gatewayBase(settings.asrApiUrl);
+    }
+    if (settings.asrApiModel) {
+      assert(validGatewayModel(settings.asrApiModel), "SETTINGS", "语音转写模型 ID 格式异常。");
     }
   } catch (error) {
     if (error instanceof AppError) {
@@ -282,6 +292,7 @@ export function validateSettings(input = {}) {
     "autoAnalyze",
     "autoSkip",
     "gatewayNoKey",
+    "asrApiNoKey",
     "sharedRead",
     "sharedUpload",
     "autoUpload",

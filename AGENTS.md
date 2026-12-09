@@ -71,9 +71,10 @@ npm run pack
 涉及扩展 UI、播放器跳过行为、B 站页面注入或油猴适配的改动，统一使用 `scripts/e2e-browser.mjs` 在真实 B 站视频页验收，**不再在 `.tmp/` 另起零散一次性浏览器脚本**：
 
 ```powershell
+npm run e2e:local           # 单会话双端本地设置/LLM/ASR 点击 E2E（0 外网 LLM 费用，headless）
 npm run e2e:chrome          # 独立浏览器加载 extension/ 源码并自动断言
 npm run e2e:userscript      # 重新构建 dist/biliskip.user.js，自动安装进真实 Tampermonkey 5.4+ 并断言
-npm run e2e                 # 依次验收 Chrome 扩展 + 油猴双端
+npm run e2e                 # 依次验收 Chrome 扩展 + 油猴双端（默认 --suite=all，可用 --suite=local|player 与 --only=id1,id2 筛选）
 npm run e2e:preview         # 双端并排弹窗、跑完断言后保持打开（--keep-open）供人工查验效果
 npm run e2e:login           # 首次需要 B 站登录态时打开隔离 Profile 扫码登录（持久化复用）
 ```

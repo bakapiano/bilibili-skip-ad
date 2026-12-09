@@ -17,6 +17,7 @@ import {
   triggerDevReload,
   writeReloadTrigger,
 } from "../scripts/dev-control.mjs";
+import { SCENARIO_IDS, selectScenarios } from "../scripts/e2e/scenarios/index.mjs";
 import {
   bilibiliCookieFingerprint,
   classifyChangedFile,
@@ -28,6 +29,8 @@ import {
   normalizeSharedConfig,
   parseArgs,
   pickActivePage,
+  reloadChromeSession,
+  reloadUnpackedChromeExtension,
   resolveSharedConfigUpdate,
   sanitizeDevLogText,
   selectStaleE2ePids,
@@ -614,4 +617,120 @@ test("dev-control CLI parses flags and reports lock and status.json state", asyn
     assert.equal(afterResume.paused, false);
     assert.deepEqual(afterResume.pauseOwners, []);
   });
+});
+
+test("normalizeSharedConfig and resolveSharedConfigUpdate sync asrApiSecret", () => {
+  const baseline = normalizeSharedConfig({
+    settings: { asrProvider: "api", asrApiUrl: "http://127.0.0.1:8001/v1" },
+    asrApiSecret: { base: "https://dashscope.aliyuncs.com/compatible-mode/v1", key: "k-old" },
+  });
+  assert.ok(baseline);
+  assert.equal(baseline.asrApiSecret.key, "k-old");
+  assert.equal(resolveSharedConfigUpdate(baseline, baseline, baseline), null);
+
+  const updated = {
+    ...baseline,
+    asrApiSecret: { base: "https://dashscope.aliyuncs.com/compatible-mode/v1", key: "k-new" },
+  };
+  const resolved = resolveSharedConfigUpdate(baseline, updated, baseline);
+  assert.ok(resolved);
+  assert.equal(resolved.source, "chrome");
+  assert.equal(resolved.config.asrApiSecret.key, "k-new");
+});
+
+test("reloadUnpackedChromeExtension refreshes unpacked extension and reloadChromeSession reloads options tabs", async () => {
+  const actions = [];
+  const optionsPage = {
+    url: () => "chrome-extension://ext123/options.html",
+    isClosed: () => false,
+    reload: async () => {
+      actions.push("reload:options");
+    },
+  };
+  const videoPage = {
+    url: () => "https://www.bilibili.com/video/BV1pikzzgEGm/",
+    isClosed: () => false,
+    evaluate: async () => null,
+    waitForFunction: async () => {},
+    waitForTimeout: async () => {},
+    reload: async () => {
+      actions.push("reload:video");
+    },
+  };
+  const extPage = {
+    goto: async (url) => {
+      actions.push(`goto:${url}`);
+    },
+    evaluate: async (_fn, id) => {
+      actions.push(`developerPrivate.reload:${id}`);
+      return { supported: true, error: "" };
+    },
+    close: async () => {
+      actions.push("close:extPage");
+    },
+  };
+  const context = {
+    newPage: async () => extPage,
+    pages: () => [optionsPage, videoPage],
+    serviceWorkers: () => [{ url: () => "chrome-extension://ext123/background.js" }],
+    waitForEvent: async () => {},
+  };
+
+  const startup = await reloadUnpackedChromeExtension(context, "ext123");
+  assert.equal(startup.reloadedVia, "developerPrivate.reload");
+  assert.deepEqual(actions, [
+    "goto:chrome://extensions/?id=ext123",
+    "developerPrivate.reload:ext123",
+    "close:extPage",
+  ]);
+
+  actions.length = 0;
+  const session = {
+    context,
+    extId: "ext123",
+    page: videoPage,
+    rootId: "biliskip-extension-root",
+    panelId: "biliskip-extension-panel",
+  };
+  const hot = await reloadChromeSession(session);
+  assert.equal(hot.reloadedVia, "developerPrivate.reload");
+  assert.ok(actions.includes("reload:options"));
+  assert.ok(actions.includes("reload:video"));
+  assert.ok(session.lastReloadAt);
+});
+
+test("parseArgs parses --suite and --only and selectScenarios filters modular E2E suites", () => {
+  const defaults = parseArgs([]);
+  assert.equal(defaults.suite, "all");
+  assert.deepEqual(defaults.only, []);
+
+  const localOpts = parseArgs(["--suite=local", "--headless"]);
+  assert.equal(localOpts.suite, "local");
+  assert.equal(localOpts.headless, true);
+
+  const onlyOpts = parseArgs(["--only=llm-gateway,asr-api", "--only=llm-gateway"]);
+  assert.deepEqual(onlyOpts.only, ["llm-gateway", "asr-api"]);
+
+  assert.throws(() => parseArgs(["--suite=bogus"]), /Unsupported --suite=bogus/);
+  assert.throws(() => parseArgs(["--only=,"]), /--only requires/);
+
+  assert.deepEqual(SCENARIO_IDS, ["settings-presets", "llm-gateway", "asr-api", "player-skip"]);
+  assert.deepEqual(
+    selectScenarios({ suite: "local", target: "chrome" }).map((s) => s.id),
+    ["settings-presets", "llm-gateway", "asr-api"],
+  );
+  assert.deepEqual(
+    selectScenarios({ suite: "player", target: "userscript" }).map((s) => s.id),
+    ["player-skip"],
+  );
+  assert.deepEqual(
+    selectScenarios({ suite: "all", only: ["asr-api", "player-skip"], target: "chrome" }).map(
+      (s) => s.id,
+    ),
+    ["asr-api", "player-skip"],
+  );
+  assert.throws(
+    () => selectScenarios({ suite: "all", only: ["unknown-id"], target: "chrome" }),
+    /Unknown scenario "unknown-id"/,
+  );
 });

@@ -1,6 +1,6 @@
 {
   "name": "biliskip-extension",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -34,6 +34,7 @@
     "dev:resume": "node scripts/dev-control.mjs resume",
     "dev:reload": "node scripts/dev-control.mjs reload",
     "e2e": "node scripts/e2e-browser.mjs --target=both",
+    "e2e:local": "node scripts/e2e-browser.mjs --target=both --suite=local --headless",
     "e2e:chrome": "node scripts/e2e-browser.mjs --target=chrome",
     "e2e:userscript": "node scripts/e2e-browser.mjs --target=userscript",
     "e2e:preview": "node scripts/e2e-browser.mjs --target=both --keep-open --replace",

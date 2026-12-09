@@ -12,8 +12,12 @@ const unmount = globalThis.BiliSkipPopup({
   command: (tabId, message) => chrome.tabs.sendMessage(tabId, message),
   openOptions: () => chrome.runtime.openOptionsPage(),
   authorizeGateway: async (gatewayUrl) => {
-    const origin = gatewayHostPattern(gatewayUrl);
-    return Boolean(await chrome.permissions.request({ origins: [origin] }));
+    const urls = Array.isArray(gatewayUrl) ? gatewayUrl : [gatewayUrl];
+    const origins = [...new Set(urls.filter(Boolean).map((url) => gatewayHostPattern(url)))];
+    if (!origins.length) {
+      return false;
+    }
+    return Boolean(await chrome.permissions.request({ origins }));
   },
 });
 window.addEventListener("pagehide", unmount, { once: true });

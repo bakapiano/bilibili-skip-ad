@@ -9,6 +9,7 @@ import {
   isHttpGateway,
   validGatewayModel,
 } from "../extension/lib/gateway.js";
+import { ASR_API_PRESETS, asrApiConfig } from "../extension/lib/asr-api.js";
 import { createAutoSave } from "../extension/lib/auto-save.js";
 import { bindPetSettings } from "../extension/lib/pet-settings-view.js";
 import { ProviderIcon } from "./provider-icons.jsx";
@@ -16,6 +17,38 @@ import { applyThemeAttr, watchSystemTheme } from "./theme.js";
 
 const CACHE_PAGE_SIZES = [10, 20, 50];
 const MANUAL_MODEL_VALUE = "__manual__";
+const IDLE_TEST_RESULT = Object.freeze({ status: "idle", text: "" });
+
+function formatTestElapsed(elapsedMs) {
+  const ms = Number(elapsedMs);
+  if (!Number.isFinite(ms) || ms < 0) {
+    return "";
+  }
+  if (ms >= 1000) {
+    return `${(ms / 1000).toFixed(1)}s`;
+  }
+  return `${Math.round(ms)}ms`;
+}
+
+function formatGatewayTestSuccess(result) {
+  const elapsed = formatTestElapsed(result?.elapsedMs);
+  const detail = String(result?.detail || "").trim();
+  if (detail) {
+    return elapsed ? `测试通过，耗时 ${elapsed}，${detail}` : `测试通过，${detail}`;
+  }
+  return elapsed ? `连接成功，耗时 ${elapsed}` : "连接成功";
+}
+
+function formatAsrTestSuccess(result) {
+  const elapsed = formatTestElapsed(result?.elapsedMs);
+  const detail = String(result?.detail || "").trim();
+  const text = String(result?.text || "").trim();
+  const suffix = detail || (text ? `转写结果：${text}` : "");
+  if (suffix) {
+    return elapsed ? `测试通过，耗时 ${elapsed}，${suffix}` : `测试通过，${suffix}`;
+  }
+  return elapsed ? `连接成功，耗时 ${elapsed}` : "连接成功";
+}
 
 const NAV_ITEMS = [
   {
@@ -92,6 +125,7 @@ export function SettingsApp({ adapter, controllerRef }) {
   const thresholdRef = useRef(null);
   const modelSourceRef = useRef(null);
   const gatewayUrlRef = useRef(null);
+  const asrApiUrlRef = useRef(null);
   const downloadAbortRef = useRef(null);
   const revisionsRef = useRef(new Map());
   const failedSavesRef = useRef(new Map());
@@ -142,6 +176,29 @@ export function SettingsApp({ adapter, controllerRef }) {
   const [modelCached, setModelCached] = useState(false);
   const [modelDownloading, setModelDownloading] = useState(false);
   const [modelProgress, setModelProgress] = useState(0);
+  const [asrProviderDraft, setAsrProviderDraft] = useState("local");
+  const [asrApiUrlInput, setAsrApiUrlInput] = useState("");
+  const [asrApiProtocolDraft, setAsrApiProtocolDraft] = useState("openai_audio");
+  const [asrApiNoKeyDraft, setAsrApiNoKeyDraft] = useState(false);
+  const [asrCustomActive, setAsrCustomActive] = useState(false);
+  const [asrSelectedPresetId, setAsrSelectedPresetId] = useState("");
+  const [asrApiKeyInput, setAsrApiKeyInput] = useState("");
+  const [asrApiModels, setAsrApiModels] = useState([]);
+  const [asrApiChoice, setAsrApiChoice] = useState("");
+  const [asrApiModelInput, setAsrApiModelInput] = useState("");
+  const [asrListing, setAsrListing] = useState(false);
+  const [asrKeyBusy, setAsrKeyBusy] = useState(false);
+  const [deepseekTesting, setDeepseekTesting] = useState(false);
+  const [deepseekTestResult, setDeepseekTestResult] = useState(IDLE_TEST_RESULT);
+  const [gatewayTesting, setGatewayTesting] = useState(false);
+  const [gatewayTestResult, setGatewayTestResult] = useState(IDLE_TEST_RESULT);
+  const [asrTesting, setAsrTesting] = useState(false);
+  const [asrTestResult, setAsrTestResult] = useState(IDLE_TEST_RESULT);
+  const gatewayListingRef = useRef(false);
+  const asrListingRef = useRef(false);
+  const deepseekTestingRef = useRef(false);
+  const gatewayTestingRef = useRef(false);
+  const asrTestingRef = useRef(false);
   const [asrAvailState, setAsrAvailState] = useState(() =>
     adapter.asrAvailability?.state
       ? { ...adapter.asrAvailability.state }
@@ -215,6 +272,25 @@ export function SettingsApp({ adapter, controllerRef }) {
     setShortMinutesInput(String(next.shortVideoMinutes ?? 3));
     setThresholdInput(String(next.confidenceThreshold ?? 0.9));
     setSharedUrlInput(next.sharedBaseUrl || "");
+    setAsrProviderDraft(next.asrProvider === "api" ? "api" : "local");
+    setAsrCustomActive(false);
+    setAsrApiUrlInput(next.asrApiUrl || "");
+    setAsrApiProtocolDraft(next.asrApiProtocol === "chat_audio" ? "chat_audio" : "openai_audio");
+    setAsrApiNoKeyDraft(Boolean(next.asrApiNoKey));
+    const activeAsrModel = next.asrApiModel || "";
+    setAsrApiModelInput(activeAsrModel);
+    setAsrApiModels((prev) => {
+      if (activeAsrModel && prev.includes(activeAsrModel)) {
+        setAsrApiChoice(activeAsrModel);
+        return prev;
+      }
+      if (activeAsrModel) {
+        setAsrApiChoice(activeAsrModel);
+        return [activeAsrModel];
+      }
+      setAsrApiChoice("");
+      return prev;
+    });
     petBindingRef.current?.load(next);
     readyRef.current = true;
     setReady(true);
@@ -325,7 +401,17 @@ export function SettingsApp({ adapter, controllerRef }) {
   if (controllerRef) {
     controllerRef.current = {
       reload: () => {
-        if (!pendingSavesRef.current && !failedSavesRef.current.size && !gatewayKeyBusy) {
+        if (
+          !pendingSavesRef.current &&
+          !failedSavesRef.current.size &&
+          !gatewayKeyBusy &&
+          !asrKeyBusy &&
+          !gatewayListingRef.current &&
+          !asrListingRef.current &&
+          !deepseekTestingRef.current &&
+          !gatewayTestingRef.current &&
+          !asrTestingRef.current
+        ) {
           return reloadAll();
         }
         return Promise.resolve();
@@ -475,6 +561,7 @@ export function SettingsApp({ adapter, controllerRef }) {
         hydrateSettings(result);
       }
       setApiKeyInput("");
+      setDeepseekTestResult(IDLE_TEST_RESULT);
       setNoticeState({ text: "DeepSeek Key 已清除，本地记录已保留", error: false });
     } catch (error) {
       setNoticeState({ text: error?.message || "清除失败", error: true });
@@ -585,6 +672,7 @@ export function SettingsApp({ adapter, controllerRef }) {
       setGatewayChoice("");
       setGatewayModelInput("");
     }
+    setGatewayTestResult(IDLE_TEST_RESULT);
     setNoticeState({ text: "", error: false });
     void savePatch("gateway", async () => ({
       settings: {
@@ -702,6 +790,7 @@ export function SettingsApp({ adapter, controllerRef }) {
       });
       hydrateSettings(res);
       setGatewayKeyInput("");
+      setGatewayTestResult(IDLE_TEST_RESULT);
       setNoticeState({ text: "已清除网关 Key", error: false });
     } catch (error) {
       setNoticeState({ text: error?.message || "清除网关 Key 失败", error: true });
@@ -712,6 +801,7 @@ export function SettingsApp({ adapter, controllerRef }) {
     if (!event.isTrusted || gatewayListing) {
       return;
     }
+    gatewayListingRef.current = true;
     setGatewayListing(true);
     setNoticeState({ text: "", error: false });
     try {
@@ -739,7 +829,95 @@ export function SettingsApp({ adapter, controllerRef }) {
     } catch (error) {
       setNoticeState({ text: error?.message || "获取模型列表失败", error: true });
     } finally {
+      gatewayListingRef.current = false;
       setGatewayListing(false);
+    }
+  };
+
+  const handleTestDeepSeek = async (event) => {
+    if (!event.isTrusted || deepseekTestingRef.current) {
+      return;
+    }
+    deepseekTestingRef.current = true;
+    setDeepseekTesting(true);
+    setDeepseekTestResult({ status: "testing", text: "正在用示例广告测试识别…" });
+    try {
+      if (!adapter.testGateway) {
+        throw new Error("当前环境暂不支持连接测试");
+      }
+      const draftKey = apiKeyInput.trim();
+      const data = await adapter.testGateway({
+        provider: "deepseek",
+        ...(draftKey ? { key: draftKey } : {}),
+      });
+      setDeepseekTestResult({
+        status: "ok",
+        text: formatGatewayTestSuccess(data),
+      });
+    } catch (error) {
+      setDeepseekTestResult({
+        status: "error",
+        text: error?.message || "DeepSeek 识别测试失败",
+      });
+    } finally {
+      deepseekTestingRef.current = false;
+      setDeepseekTesting(false);
+    }
+  };
+
+  const handleTestGateway = async (event) => {
+    if (!event.isTrusted || gatewayTestingRef.current) {
+      return;
+    }
+    gatewayTestingRef.current = true;
+    setGatewayTesting(true);
+    setGatewayTestResult({ status: "testing", text: "正在用示例广告测试识别…" });
+    try {
+      const base = gatewayBase(gatewayUrlRef.current?.value ?? gatewayUrlInput);
+      const selectedModel = (
+        gatewayChoice === MANUAL_MODEL_VALUE
+          ? gatewayModelInput
+          : gatewayChoice || gatewayModelInput
+      ).trim();
+      if (!validGatewayModel(selectedModel)) {
+        throw new Error("请先选择或填写有效的模型 ID");
+      }
+      if (adapter.authorizeGateway && !(await adapter.authorizeGateway(base))) {
+        throw new Error("未获得该接口地址的访问权限");
+      }
+      if (!adapter.testGateway) {
+        throw new Error("当前环境暂不支持连接测试");
+      }
+      const detectedEndpoint =
+        gatewayProtocolDraft === "openai" &&
+        ["chat", "responses"].includes(gatewayEndpoints[selectedModel])
+          ? gatewayEndpoints[selectedModel]
+          : "";
+      const draftKey = gatewayNoKeyDraft ? "" : gatewayKeyInput.trim();
+      const data = await adapter.testGateway({
+        provider: "compatible",
+        base,
+        protocol: gatewayProtocolDraft,
+        model: selectedModel,
+        noKey: gatewayNoKeyDraft,
+        endpoint: detectedEndpoint,
+        ...(draftKey ? { key: draftKey } : {}),
+      });
+      if (gatewayProtocolDraft === "openai" && ["chat", "responses"].includes(data?.endpoint)) {
+        setGatewayEndpoints((prev) => ({ ...prev, [selectedModel]: data.endpoint }));
+      }
+      setGatewayTestResult({
+        status: "ok",
+        text: formatGatewayTestSuccess(data),
+      });
+    } catch (error) {
+      setGatewayTestResult({
+        status: "error",
+        text: error?.message || "接口识别测试失败",
+      });
+    } finally {
+      gatewayTestingRef.current = false;
+      setGatewayTesting(false);
     }
   };
 
@@ -800,6 +978,327 @@ export function SettingsApp({ adapter, controllerRef }) {
       gatewayEndpoints,
       savePatch,
     ],
+  );
+
+  const normalizeAsrApiDraft = () => {
+    const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+    return {
+      base,
+      key: asrApiNoKeyDraft ? "" : asrApiKeyInput.trim(),
+      noKey: asrApiNoKeyDraft,
+    };
+  };
+
+  const handleAsrProviderSelect = (nextProvider) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    setAsrProviderDraft(nextProvider);
+    setNoticeState({ text: "", error: false });
+    void savePatch("asrProvider", async () => ({
+      settings: { asrProvider: nextProvider },
+    }));
+  };
+
+  const handleAsrPresetSelect = (preset) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let normalizedCurrent = rawUrl;
+    if (rawUrl) {
+      try {
+        normalizedCurrent = gatewayBase(rawUrl);
+      } catch {
+        normalizedCurrent = rawUrl;
+      }
+    }
+    if (!preset) {
+      const currentMatchesPreset = ASR_API_PRESETS.some((item) => item.url === normalizedCurrent);
+      setAsrCustomActive(true);
+      setAsrSelectedPresetId("");
+      setAsrProviderDraft("api");
+      setNoticeState({ text: "", error: false });
+      if (currentMatchesPreset) {
+        setAsrApiUrlInput("");
+        setAsrApiModels([]);
+        setAsrApiChoice("");
+        setAsrApiModelInput("");
+        void savePatch("asrApi", async () => ({
+          settings: {
+            asrProvider: "api",
+            asrApiUrl: "",
+            asrApiModel: "",
+          },
+        }));
+      }
+      asrApiUrlRef.current?.focus();
+      return;
+    }
+    const urlChanged = normalizedCurrent !== preset.url;
+    setAsrCustomActive(false);
+    setAsrSelectedPresetId(preset.id);
+    setAsrProviderDraft("api");
+    setAsrApiUrlInput(preset.url);
+    setAsrApiProtocolDraft(preset.protocol);
+    setAsrApiNoKeyDraft(preset.noKey);
+    setAsrApiModelInput(preset.defaultModel);
+    setAsrApiModels((prev) =>
+      !urlChanged && prev.includes(preset.defaultModel) ? prev : [preset.defaultModel],
+    );
+    setAsrApiChoice(preset.defaultModel);
+    setAsrTestResult(IDLE_TEST_RESULT);
+    setNoticeState({ text: "", error: false });
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiUrl: preset.url,
+        asrApiProtocol: preset.protocol,
+        asrApiModel: preset.defaultModel,
+        asrApiNoKey: preset.noKey,
+      },
+    }));
+  };
+
+  const handleAsrProtocolSelect = (nextProtocol) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    setAsrApiProtocolDraft(nextProtocol);
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let base = "";
+    if (rawUrl) {
+      try {
+        base = gatewayBase(rawUrl);
+      } catch {
+        base = "";
+      }
+    }
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiProtocol: nextProtocol,
+        ...(base ? { asrApiUrl: base } : {}),
+      },
+    }));
+  };
+
+  const handleAsrApiNoKeyToggle = (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const checked = event.currentTarget.checked;
+    setAsrApiNoKeyDraft(checked);
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let base = "";
+    if (rawUrl) {
+      try {
+        base = gatewayBase(rawUrl);
+      } catch {
+        base = "";
+      }
+    }
+    const selectedModel =
+      asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput.trim() : asrApiChoice;
+    const modelOk = selectedModel && validGatewayModel(selectedModel);
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiNoKey: checked,
+        ...(base ? { asrApiUrl: base } : {}),
+        ...(base && modelOk ? { asrApiModel: selectedModel } : {}),
+      },
+    }));
+  };
+
+  const handleAsrApiKeyCommit = async (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const key = String(event.currentTarget?.value ?? asrApiKeyInput).trim();
+    if (!key) {
+      return;
+    }
+    setAsrKeyBusy(true);
+    try {
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const selectedModel =
+        asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput.trim() : asrApiChoice;
+      const modelOk = selectedModel && validGatewayModel(selectedModel);
+      const patch = {
+        asrProvider: "api",
+        asrApiUrl: base,
+        asrApiProtocol: asrApiProtocolDraft,
+        asrApiNoKey: false,
+        ...(modelOk ? { asrApiModel: selectedModel } : {}),
+      };
+      await savePatch(
+        "asrApiKey",
+        async () => ({
+          settings: patch,
+          asrApiKey: key,
+          asrApiBase: base,
+        }),
+        () => {
+          setAsrApiKeyInput("");
+          setNoticeState({ text: "转写接口 Key 已保存", error: false });
+        },
+      );
+    } catch (error) {
+      setNoticeState({ text: error?.message || "转写接口地址格式无效", error: true });
+    } finally {
+      setAsrKeyBusy(false);
+    }
+  };
+
+  const handleClearAsrApiKey = async (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
+    try {
+      const base = gatewayBase(asrApiUrlInput || currentRef.current.asrApiUrl);
+      const res = await autoSaveRef.current({
+        settings: {},
+        clearAsrApiKey: true,
+        asrApiBase: base,
+      });
+      hydrateSettings(res);
+      setAsrApiKeyInput("");
+      setAsrTestResult(IDLE_TEST_RESULT);
+      setNoticeState({ text: "已清除转写接口 Key", error: false });
+    } catch (error) {
+      setNoticeState({ text: error?.message || "清除转写接口 Key 失败", error: true });
+    }
+  };
+
+  const handleListAsrModels = async (event) => {
+    if (!event.isTrusted || asrListing) {
+      return;
+    }
+    asrListingRef.current = true;
+    setAsrListing(true);
+    setNoticeState({ text: "", error: false });
+    try {
+      const draft = normalizeAsrApiDraft();
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !(await authorize(draft.base))) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      if (!adapter.listAsrModels) {
+        throw new Error("当前环境暂不支持拉取转写模型列表");
+      }
+      const data = await adapter.listAsrModels(draft);
+      const models = Array.isArray(data?.models) ? data.models : [];
+      setAsrApiModels(models);
+      if (models.includes(asrApiModelInput)) {
+        setAsrApiChoice(asrApiModelInput);
+      } else if (models.length === 0) {
+        setAsrApiChoice(MANUAL_MODEL_VALUE);
+      } else {
+        setAsrApiChoice("");
+        setAsrApiModelInput("");
+      }
+      setNoticeState({
+        text: models.length
+          ? `已获取 ${models.length} 个可用模型（转写模型已置顶）`
+          : "接口未返回模型列表，可手动填写模型名",
+        error: false,
+      });
+    } catch (error) {
+      setNoticeState({ text: error?.message || "获取转写模型列表失败", error: true });
+    } finally {
+      asrListingRef.current = false;
+      setAsrListing(false);
+    }
+  };
+
+  const handleTestAsrApi = async (event) => {
+    if (!event.isTrusted || asrTestingRef.current) {
+      return;
+    }
+    asrTestingRef.current = true;
+    setAsrTesting(true);
+    setAsrTestResult({ status: "testing", text: "正在发送示例语音测试转写…" });
+    try {
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const selectedModel = (
+        asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput : asrApiChoice || asrApiModelInput
+      ).trim();
+      if (!validGatewayModel(selectedModel)) {
+        throw new Error("请先选择或填写有效的转写模型名");
+      }
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !(await authorize(base))) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      if (!adapter.testAsrApi) {
+        throw new Error("当前环境暂不支持转写测试");
+      }
+      const draftKey = asrApiNoKeyDraft ? "" : asrApiKeyInput.trim();
+      const data = await adapter.testAsrApi({
+        base,
+        protocol: asrApiProtocolDraft,
+        model: selectedModel,
+        noKey: asrApiNoKeyDraft,
+        ...(draftKey ? { key: draftKey } : {}),
+      });
+      setAsrTestResult({
+        status: "ok",
+        text: formatAsrTestSuccess(data),
+      });
+    } catch (error) {
+      setAsrTestResult({
+        status: "error",
+        text: error?.message || "转写接口测试失败",
+      });
+    } finally {
+      asrTestingRef.current = false;
+      setAsrTesting(false);
+    }
+  };
+
+  const commitAsrModel = useCallback(
+    async (modelId) => {
+      const cleanModel = String(modelId || "").trim();
+      if (!validGatewayModel(cleanModel)) {
+        throw new Error("请填写有效的转写模型名");
+      }
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !(await authorize(base))) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      const draftKey = asrApiNoKeyDraft ? "" : asrApiKeyInput.trim();
+      await savePatch(
+        "asrApiModel",
+        async () => {
+          asrApiConfig({
+            asrProvider: "api",
+            asrApiUrl: base,
+            asrApiProtocol: asrApiProtocolDraft,
+            asrApiModel: cleanModel,
+            asrApiNoKey: asrApiNoKeyDraft,
+          });
+          return {
+            settings: {
+              asrProvider: "api",
+              asrApiUrl: base,
+              asrApiProtocol: asrApiProtocolDraft,
+              asrApiModel: cleanModel,
+              asrApiNoKey: asrApiNoKeyDraft,
+            },
+            ...(draftKey ? { asrApiKey: draftKey, asrApiBase: base } : {}),
+          };
+        },
+        () => {
+          if (draftKey) {
+            setAsrApiKeyInput("");
+          }
+          setNoticeState({ text: "", error: false });
+        },
+      );
+    },
+    [adapter, asrApiUrlInput, asrApiKeyInput, asrApiProtocolDraft, asrApiNoKeyDraft, savePatch],
   );
 
   const handleDownloadModel = async (event) => {
@@ -957,6 +1456,65 @@ export function SettingsApp({ adapter, controllerRef }) {
     }
   }, [settings.hasGatewayKey, settings.gatewayUrl, gatewayUrlInput]);
   const gatewayIsHttp = useMemo(() => isHttpGateway(gatewayUrlInput), [gatewayUrlInput]);
+  const asrApiSelected = asrProviderDraft === "api";
+  const asrApiIsHttp = useMemo(() => isHttpGateway(asrApiUrlInput), [asrApiUrlInput]);
+  const asrUrlMatchesSaved = useMemo(() => {
+    if (!settings.hasAsrApiKey || !settings.asrApiUrl) {
+      return false;
+    }
+    try {
+      return gatewayBase(asrApiUrlInput) === settings.asrApiUrl;
+    } catch {
+      return false;
+    }
+  }, [settings.hasAsrApiKey, settings.asrApiUrl, asrApiUrlInput]);
+  const activeAsrPresetId = useMemo(() => {
+    if (asrCustomActive) {
+      return "";
+    }
+    let normalized = "";
+    try {
+      normalized = gatewayBase(asrApiUrlInput);
+    } catch {
+      return "";
+    }
+    const matches = ASR_API_PRESETS.filter(
+      (preset) => preset.url === normalized && preset.protocol === asrApiProtocolDraft,
+    );
+    if (matches.length === 0) {
+      return "";
+    }
+    if (matches.length === 1) {
+      return matches[0].id;
+    }
+    const cleanModel = asrApiModelInput.trim();
+    const byModel = matches.find((preset) => preset.defaultModel === cleanModel);
+    if (byModel) {
+      return byModel.id;
+    }
+    const bySelected = matches.find((preset) => preset.id === asrSelectedPresetId);
+    return bySelected ? bySelected.id : matches[0].id;
+  }, [asrCustomActive, asrApiUrlInput, asrApiProtocolDraft, asrApiModelInput, asrSelectedPresetId]);
+  const asrApiStatusText = useMemo(() => {
+    if (!ready) {
+      return "";
+    }
+    const hasModel = Boolean(asrApiModelInput.trim());
+    const hasUrl = Boolean(asrApiUrlInput.trim());
+    if (settings.asrProvider === "api" && settings.asrReady) {
+      return settings.asrApiNoKey ? "免 Key 转写接口与模型已就绪" : "转写接口 Key 与模型已就绪";
+    }
+    if (hasUrl && asrApiNoKeyDraft && !hasModel) {
+      return "免 Key 模式，请选择或填写转写模型";
+    }
+    if (hasUrl && settings.hasAsrApiKey && !hasModel) {
+      return "转写接口 Key 已保存，请选择或填写转写模型";
+    }
+    if (hasUrl && !asrApiNoKeyDraft && !settings.hasAsrApiKey) {
+      return "请填写转写接口 Key 或开启无需 API Key";
+    }
+    return "选择快捷预设或填写转写接口地址与模型名";
+  }, [ready, settings, asrApiUrlInput, asrApiModelInput, asrApiNoKeyDraft]);
 
   return (
     <div
@@ -1286,7 +1844,7 @@ export function SettingsApp({ adapter, controllerRef }) {
               <div id="deepseek-fields" class="bs-field-stack" hidden={compatibleSelected}>
                 {isDrawer ? (
                   <div class="bs-field">
-                    <div class="bs-input-row">
+                    <div class="bs-input-row bs-input-row-wrap">
                       <button
                         id="configure-key"
                         type="button"
@@ -1296,33 +1854,14 @@ export function SettingsApp({ adapter, controllerRef }) {
                         配置 / 更换 Key
                       </button>
                       <button
-                        id="clear-key"
+                        id="test-deepseek"
                         type="button"
                         class="bs-btn"
-                        onClick={handleClearDeepSeekKey}
+                        disabled={deepseekTesting}
+                        onClick={handleTestDeepSeek}
                       >
-                        清除 Key
+                        {deepseekTesting ? "测试中…" : "测试识别"}
                       </button>
-                    </div>
-                    <div class="bs-row-desc" style={{ marginTop: "6px" }}>
-                      Key 保存在油猴专属存储，按 DeepSeek 官网用量计费
-                    </div>
-                  </div>
-                ) : (
-                  <div class="bs-field">
-                    <label for="api-key">DeepSeek API Key</label>
-                    <div class="bs-input-row">
-                      <input
-                        id="api-key"
-                        type="password"
-                        class="bs-input"
-                        autocomplete="off"
-                        spellcheck={false}
-                        placeholder="留空保留已保存的 Key"
-                        value={apiKeyInput}
-                        onInput={(e) => setApiKeyInput(e.currentTarget.value)}
-                        onChange={handleApiKeyChange}
-                      />
                       <button
                         id="clear-key"
                         type="button"
@@ -1331,6 +1870,66 @@ export function SettingsApp({ adapter, controllerRef }) {
                       >
                         清除 Key
                       </button>
+                    </div>
+                    <div
+                      id="deepseek-test-result"
+                      role="status"
+                      aria-live="polite"
+                      class="bs-test-result"
+                      data-state={deepseekTestResult.status}
+                      hidden={!deepseekTestResult.text}
+                    >
+                      {deepseekTestResult.text}
+                    </div>
+                    <div class="bs-row-desc" style={{ marginTop: "6px" }}>
+                      Key 保存在油猴专属存储，按 DeepSeek 官网用量计费
+                    </div>
+                  </div>
+                ) : (
+                  <div class="bs-field">
+                    <label for="api-key">DeepSeek API Key</label>
+                    <div class="bs-input-row bs-input-row-wrap">
+                      <input
+                        id="api-key"
+                        type="password"
+                        class="bs-input"
+                        autocomplete="off"
+                        spellcheck={false}
+                        placeholder="留空保留已保存的 Key"
+                        value={apiKeyInput}
+                        onInput={(e) => {
+                          setApiKeyInput(e.currentTarget.value);
+                          setDeepseekTestResult(IDLE_TEST_RESULT);
+                        }}
+                        onChange={handleApiKeyChange}
+                      />
+                      <button
+                        id="test-deepseek"
+                        type="button"
+                        class="bs-btn"
+                        disabled={deepseekTesting}
+                        onClick={handleTestDeepSeek}
+                      >
+                        {deepseekTesting ? "测试中…" : "测试识别"}
+                      </button>
+                      <button
+                        id="clear-key"
+                        type="button"
+                        class="bs-btn"
+                        onClick={handleClearDeepSeekKey}
+                      >
+                        清除 Key
+                      </button>
+                    </div>
+                    <div
+                      id="deepseek-test-result"
+                      role="status"
+                      aria-live="polite"
+                      class="bs-test-result"
+                      data-state={deepseekTestResult.status}
+                      hidden={!deepseekTestResult.text}
+                    >
+                      {deepseekTestResult.text}
                     </div>
                     <div class="bs-row-desc" style={{ marginTop: "6px" }}>
                       按 DeepSeek 官网实际用量计费，建议创建专用限额 Key
@@ -1507,7 +2106,7 @@ export function SettingsApp({ adapter, controllerRef }) {
                 </div>
                 <div class="bs-field">
                   <label for="gateway-choices">选择模型</label>
-                  <div class="bs-input-row">
+                  <div class="bs-input-row bs-model-row">
                     <select
                       id="gateway-choices"
                       class="bs-input"
@@ -1518,6 +2117,7 @@ export function SettingsApp({ adapter, controllerRef }) {
                         }
                         const val = e.currentTarget.value;
                         setGatewayChoice(val);
+                        setGatewayTestResult(IDLE_TEST_RESULT);
                         if (val === MANUAL_MODEL_VALUE) {
                           setGatewayModelInput("");
                         } else if (val) {
@@ -1536,15 +2136,26 @@ export function SettingsApp({ adapter, controllerRef }) {
                       ))}
                       <option value={MANUAL_MODEL_VALUE}>手动填写模型 ID</option>
                     </select>
-                    <button
-                      id="list-gateway"
-                      type="button"
-                      class="bs-btn"
-                      disabled={gatewayListing}
-                      onClick={handleListGatewayModels}
-                    >
-                      {gatewayListing ? "获取中…" : "获取模型列表"}
-                    </button>
+                    <div class="bs-model-actions">
+                      <button
+                        id="list-gateway"
+                        type="button"
+                        class="bs-btn"
+                        disabled={gatewayListing}
+                        onClick={handleListGatewayModels}
+                      >
+                        {gatewayListing ? "获取中…" : "获取模型列表"}
+                      </button>
+                      <button
+                        id="test-gateway"
+                        type="button"
+                        class="bs-btn"
+                        disabled={gatewayTesting}
+                        onClick={handleTestGateway}
+                      >
+                        {gatewayTesting ? "测试中…" : "测试识别"}
+                      </button>
+                    </div>
                   </div>
                   <input
                     id="gateway-model"
@@ -1555,7 +2166,10 @@ export function SettingsApp({ adapter, controllerRef }) {
                     placeholder="例如 gpt-4.1-mini 或 deepseek-chat"
                     hidden={gatewayChoice !== MANUAL_MODEL_VALUE}
                     value={gatewayModelInput}
-                    onInput={(e) => setGatewayModelInput(e.currentTarget.value)}
+                    onInput={(e) => {
+                      setGatewayModelInput(e.currentTarget.value);
+                      setGatewayTestResult(IDLE_TEST_RESULT);
+                    }}
                     onChange={(e) => {
                       if (!e.isTrusted) {
                         return;
@@ -1565,6 +2179,16 @@ export function SettingsApp({ adapter, controllerRef }) {
                       );
                     }}
                   />
+                  <div
+                    id="gateway-test-result"
+                    role="status"
+                    aria-live="polite"
+                    class="bs-test-result"
+                    data-state={gatewayTestResult.status}
+                    hidden={!gatewayTestResult.text}
+                  >
+                    {gatewayTestResult.text}
+                  </div>
                 </div>
                 <div class="bs-row-desc">
                   开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）
@@ -1640,93 +2264,11 @@ export function SettingsApp({ adapter, controllerRef }) {
 
               <div class="bs-row">
                 <div class="bs-row-text">
-                  <div class="bs-row-title">无字幕时本地语音转写</div>
+                  <div class="bs-row-title">无字幕时语音转写</div>
                   <div class="bs-row-desc">
-                    视频没有自带字幕时在本机转写音频，首次需下载约 239 MB 模型
-                  </div>
-                  <div id="model-status" role="status" class="bs-row-desc">
-                    {modelStatus}
-                  </div>
-                  {isDrawer && (
-                    <div
-                      id="asr-resource-status"
-                      role="status"
-                      data-state={asrAvailState.status}
-                      class="bs-row-desc"
-                    >
-                      {asrAvailState.message}
-                    </div>
-                  )}
-                  <progress
-                    id="model-download-progress"
-                    class="bs-progress"
-                    max="100"
-                    value={modelProgress}
-                    hidden={!modelDownloading && modelProgress === 0}
-                    aria-label="模型下载进度"
-                  />
-                  <div class="bs-input-row" style={{ marginTop: "7px", flexWrap: "wrap" }}>
-                    <fieldset
-                      id="asr-resource-controls"
-                      disabled={asrPaused}
-                      style={{
-                        border: 0,
-                        padding: 0,
-                        margin: 0,
-                        display: "inline-flex",
-                        gap: "6px",
-                      }}
-                    >
-                      <button
-                        id="download-model"
-                        type="button"
-                        class="bs-btn bs-btn-sm"
-                        disabled={modelDownloading || asrPaused}
-                        onClick={handleDownloadModel}
-                      >
-                        {modelDownloading ? "下载中…" : modelCached ? "校验已缓存模型" : "下载模型"}
-                      </button>
-                      <button
-                        id="cancel-model-download"
-                        type="button"
-                        class="bs-btn bs-btn-sm"
-                        hidden={!modelDownloading}
-                        onClick={(e) => {
-                          if (e.isTrusted) {
-                            downloadAbortRef.current?.abort();
-                          }
-                        }}
-                      >
-                        取消下载
-                      </button>
-                    </fieldset>
-                    <button
-                      id="check-model-cache"
-                      type="button"
-                      class="bs-btn bs-btn-sm"
-                      onClick={(e) => {
-                        if (e.isTrusted) {
-                          void checkModelCache();
-                        }
-                      }}
-                    >
-                      检查缓存
-                    </button>
-                    {isDrawer && (
-                      <button
-                        id="check-asr-resources"
-                        type="button"
-                        class="bs-btn bs-btn-sm"
-                        disabled={asrAvailState.status === "checking"}
-                        onClick={(e) => {
-                          if (e.isTrusted) {
-                            checkAsrResources();
-                          }
-                        }}
-                      >
-                        {asrAvailState.status === "unavailable" ? "重新检查资源" : "检查转写资源"}
-                      </button>
-                    )}
+                    {asrApiSelected
+                      ? "视频没有自带字幕时调用转写 API 生成字幕，无需下载本地模型"
+                      : "视频没有自带字幕时在本机转写音频，首次需下载约 239 MB 模型"}
                   </div>
                 </div>
                 <input
@@ -1734,10 +2276,379 @@ export function SettingsApp({ adapter, controllerRef }) {
                   type="checkbox"
                   role="switch"
                   class="bs-switch"
-                  disabled={asrPaused}
+                  disabled={!asrApiSelected && asrPaused}
                   checked={Boolean(settings.asrEnabled)}
                   onChange={handleToggle("asrEnabled")}
                 />
+              </div>
+
+              <div class="bs-row">
+                <div class="bs-row-text">
+                  <div class="bs-row-title">转写方式</div>
+                  <div class="bs-row-desc">本地离线使用 CPU 运行，API 接口可连接云端或本地服务</div>
+                </div>
+                <div class="bs-seg" role="group" aria-label="转写方式">
+                  <button
+                    id="asr-provider-local"
+                    type="button"
+                    class="bs-seg-btn"
+                    aria-pressed={!asrApiSelected ? "true" : "false"}
+                    onClick={handleAsrProviderSelect("local")}
+                  >
+                    本地离线（CPU）
+                  </button>
+                  <button
+                    id="asr-provider-api"
+                    type="button"
+                    class="bs-seg-btn"
+                    aria-pressed={asrApiSelected ? "true" : "false"}
+                    onClick={handleAsrProviderSelect("api")}
+                  >
+                    API 接口
+                  </button>
+                </div>
+              </div>
+
+              <div id="asr-local-fields" class="bs-field-stack" hidden={asrApiSelected}>
+                <div id="model-status" role="status" class="bs-row-desc">
+                  {modelStatus}
+                </div>
+                {isDrawer && (
+                  <div
+                    id="asr-resource-status"
+                    role="status"
+                    data-state={asrAvailState.status}
+                    class="bs-row-desc"
+                  >
+                    {asrAvailState.message}
+                  </div>
+                )}
+                <progress
+                  id="model-download-progress"
+                  class="bs-progress"
+                  max="100"
+                  value={modelProgress}
+                  hidden={!modelDownloading && modelProgress === 0}
+                  aria-label="模型下载进度"
+                />
+                <div class="bs-input-row" style={{ flexWrap: "wrap" }}>
+                  <fieldset
+                    id="asr-resource-controls"
+                    disabled={asrPaused}
+                    style={{
+                      border: 0,
+                      padding: 0,
+                      margin: 0,
+                      display: "inline-flex",
+                      gap: "6px",
+                    }}
+                  >
+                    <button
+                      id="download-model"
+                      type="button"
+                      class="bs-btn bs-btn-sm"
+                      disabled={modelDownloading || asrPaused}
+                      onClick={handleDownloadModel}
+                    >
+                      {modelDownloading ? "下载中…" : modelCached ? "校验已缓存模型" : "下载模型"}
+                    </button>
+                    <button
+                      id="cancel-model-download"
+                      type="button"
+                      class="bs-btn bs-btn-sm"
+                      hidden={!modelDownloading}
+                      onClick={(e) => {
+                        if (e.isTrusted) {
+                          downloadAbortRef.current?.abort();
+                        }
+                      }}
+                    >
+                      取消下载
+                    </button>
+                  </fieldset>
+                  <button
+                    id="check-model-cache"
+                    type="button"
+                    class="bs-btn bs-btn-sm"
+                    onClick={(e) => {
+                      if (e.isTrusted) {
+                        void checkModelCache();
+                      }
+                    }}
+                  >
+                    检查缓存
+                  </button>
+                  {isDrawer && (
+                    <button
+                      id="check-asr-resources"
+                      type="button"
+                      class="bs-btn bs-btn-sm"
+                      disabled={asrAvailState.status === "checking"}
+                      onClick={(e) => {
+                        if (e.isTrusted) {
+                          checkAsrResources();
+                        }
+                      }}
+                    >
+                      {asrAvailState.status === "unavailable" ? "重新检查资源" : "检查转写资源"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div id="asr-api-fields" class="bs-field-stack" hidden={!asrApiSelected}>
+                <div class="bs-field">
+                  <label>常用转写服务商快捷预设</label>
+                  <div class="bs-preset-grid" role="group" aria-label="常用转写服务商预设">
+                    {ASR_API_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        id={`asr-preset-${preset.id}`}
+                        type="button"
+                        class="bs-preset-chip"
+                        aria-pressed={activeAsrPresetId === preset.id ? "true" : "false"}
+                        onClick={handleAsrPresetSelect(preset)}
+                      >
+                        <ProviderIcon id={preset.id} />
+                        <span>{preset.label}</span>
+                      </button>
+                    ))}
+                    <button
+                      id="asr-preset-custom"
+                      type="button"
+                      class="bs-preset-chip"
+                      aria-pressed={activeAsrPresetId === "" ? "true" : "false"}
+                      onClick={handleAsrPresetSelect(null)}
+                    >
+                      <ProviderIcon id="custom" />
+                      <span>自定义</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="bs-row" style={{ padding: "4px 0 8px" }}>
+                  <div class="bs-row-text">
+                    <div class="bs-row-title">接口协议</div>
+                    <div class="bs-row-desc">
+                      OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions
+                    </div>
+                  </div>
+                  <div class="bs-seg" role="group" aria-label="转写接口协议">
+                    <button
+                      id="asr-protocol-openai-audio"
+                      type="button"
+                      class="bs-seg-btn"
+                      aria-pressed={asrApiProtocolDraft === "openai_audio" ? "true" : "false"}
+                      onClick={handleAsrProtocolSelect("openai_audio")}
+                    >
+                      OpenAI Audio
+                    </button>
+                    <button
+                      id="asr-protocol-chat-audio"
+                      type="button"
+                      class="bs-seg-btn"
+                      aria-pressed={asrApiProtocolDraft === "chat_audio" ? "true" : "false"}
+                      onClick={handleAsrProtocolSelect("chat_audio")}
+                    >
+                      Chat Audio
+                    </button>
+                  </div>
+                </div>
+                <div class="bs-field">
+                  <label for="asr-api-url">接口地址（Base URL，以 /v1 结尾）</label>
+                  <input
+                    id="asr-api-url"
+                    ref={asrApiUrlRef}
+                    type="text"
+                    class="bs-input"
+                    placeholder="http://127.0.0.1:8000/v1 或 https://api.openai.com/v1"
+                    value={asrApiUrlInput}
+                    onInput={(e) => {
+                      setAsrCustomActive(false);
+                      setAsrApiUrlInput(e.currentTarget.value);
+                    }}
+                    onChange={(e) => {
+                      if (!e.isTrusted || !readyRef.current) {
+                        return;
+                      }
+                      const raw = e.currentTarget.value;
+                      setAsrApiUrlInput(raw);
+                      if (!raw.trim()) {
+                        setAsrCustomActive(true);
+                        setAsrSelectedPresetId("");
+                        setAsrApiModels([]);
+                        setAsrApiChoice("");
+                        setAsrApiModelInput("");
+                        setNoticeState({ text: "", error: false });
+                        void savePatch("asrApi", async () => ({
+                          settings: {
+                            asrProvider: "api",
+                            asrApiUrl: "",
+                            asrApiModel: "",
+                          },
+                        }));
+                        return;
+                      }
+                      try {
+                        const base = gatewayBase(raw);
+                        setNoticeState({ text: "", error: false });
+                        void savePatch("asrApi", async () => ({
+                          settings: {
+                            asrProvider: "api",
+                            asrApiUrl: base,
+                            asrApiModel: asrApiModelInput.trim(),
+                            asrApiProtocol: asrApiProtocolDraft,
+                            asrApiNoKey: asrApiNoKeyDraft,
+                          },
+                        }));
+                      } catch {
+                        // Incomplete URL; keep draft until valid.
+                      }
+                    }}
+                  />
+                  <div
+                    id="asr-http-hint"
+                    class="bs-row-desc"
+                    style={{ marginTop: "6px" }}
+                    hidden={!asrApiIsHttp}
+                  >
+                    {asrApiNoKeyDraft
+                      ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务"
+                      : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"}
+                  </div>
+                </div>
+                <div class="bs-field">
+                  <div class="bs-field-head">
+                    <label for="asr-api-key" style={{ marginBottom: 0 }}>
+                      API Key
+                    </label>
+                    <label class="bs-inline-switch" for="asr-api-no-key">
+                      <span>无需 API Key</span>
+                      <input
+                        id="asr-api-no-key"
+                        type="checkbox"
+                        role="switch"
+                        class="bs-switch"
+                        checked={asrApiNoKeyDraft}
+                        onChange={handleAsrApiNoKeyToggle}
+                      />
+                    </label>
+                  </div>
+                  <div class="bs-input-row" hidden={asrApiNoKeyDraft}>
+                    <input
+                      id="asr-api-key"
+                      type="password"
+                      class="bs-input"
+                      autocomplete="off"
+                      placeholder={
+                        settings.hasAsrApiKey ? "已保存，留空保留" : "填完后移开焦点自动保存"
+                      }
+                      value={asrApiKeyInput}
+                      onInput={(e) => setAsrApiKeyInput(e.currentTarget.value)}
+                      onChange={handleAsrApiKeyCommit}
+                    />
+                    <button
+                      id="clear-asr-api-key"
+                      type="button"
+                      class="bs-btn"
+                      disabled={!asrUrlMatchesSaved || asrKeyBusy}
+                      onClick={handleClearAsrApiKey}
+                    >
+                      清除 Key
+                    </button>
+                  </div>
+                  <div id="asr-api-no-key-hint" class="bs-row-desc" hidden={!asrApiNoKeyDraft}>
+                    当前接口免 Key 调用（适用于本地 vLLM 等服务），请求不附带认证头
+                  </div>
+                </div>
+                <div class="bs-field">
+                  <label for="asr-api-choices">选择模型</label>
+                  <div class="bs-input-row bs-model-row">
+                    <select
+                      id="asr-api-choices"
+                      class="bs-input"
+                      value={asrApiChoice}
+                      onChange={(e) => {
+                        if (!e.isTrusted) {
+                          return;
+                        }
+                        const val = e.currentTarget.value;
+                        setAsrApiChoice(val);
+                        setAsrTestResult(IDLE_TEST_RESULT);
+                        if (val === MANUAL_MODEL_VALUE) {
+                          setAsrApiModelInput("");
+                        } else if (val) {
+                          setAsrApiModelInput(val);
+                          void commitAsrModel(val).catch((err) =>
+                            setNoticeState({ text: err.message, error: true }),
+                          );
+                        }
+                      }}
+                    >
+                      <option value="">请选择模型</option>
+                      {asrApiModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                      <option value={MANUAL_MODEL_VALUE}>手动填写模型名</option>
+                    </select>
+                    <div class="bs-model-actions">
+                      <button
+                        id="list-asr-models"
+                        type="button"
+                        class="bs-btn"
+                        disabled={asrListing}
+                        onClick={handleListAsrModels}
+                      >
+                        {asrListing ? "获取中…" : "获取模型列表"}
+                      </button>
+                      <button
+                        id="test-asr-api"
+                        type="button"
+                        class="bs-btn"
+                        disabled={asrTesting}
+                        onClick={handleTestAsrApi}
+                      >
+                        {asrTesting ? "测试中…" : "测试转写"}
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="asr-api-model"
+                    type="text"
+                    class="bs-input"
+                    style={{ marginTop: "6px" }}
+                    aria-label="手动填写转写模型名"
+                    placeholder="例如 Qwen/Qwen3-ASR-0.6B 或 whisper-large-v3-turbo"
+                    hidden={asrApiChoice !== MANUAL_MODEL_VALUE}
+                    value={asrApiModelInput}
+                    onInput={(e) => {
+                      setAsrApiModelInput(e.currentTarget.value);
+                      setAsrTestResult(IDLE_TEST_RESULT);
+                    }}
+                    onChange={(e) => {
+                      if (!e.isTrusted) {
+                        return;
+                      }
+                      void commitAsrModel(e.currentTarget.value).catch((err) =>
+                        setNoticeState({ text: err.message, error: true }),
+                      );
+                    }}
+                  />
+                  <div
+                    id="asr-test-result"
+                    role="status"
+                    aria-live="polite"
+                    class="bs-test-result"
+                    data-state={asrTestResult.status}
+                    hidden={!asrTestResult.text}
+                  >
+                    {asrTestResult.text}
+                  </div>
+                </div>
+                <div id="asr-api-status" class="bs-row-desc">
+                  {asrApiStatusText}
+                </div>
               </div>
 
               <div style={{ paddingTop: "10px" }}>

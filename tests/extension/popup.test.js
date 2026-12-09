@@ -303,3 +303,93 @@ test("popup offers cancel action while analyzing so slow gateway calls never tra
   assert.equal(f.requests.at(-1).action, "cancel");
   f.close();
 });
+
+test("popup authorizes asrApiUrl inline on GATEWAY_PERMISSION when model gatewayUrl is empty or both are set", async () => {
+  // 1. Only ASR API URL configured (gatewayUrl empty)
+  const asrOnlyRequests = [];
+  const asrOnlyState = sample();
+  asrOnlyState.record = null;
+  asrOnlyState.recordToken = "";
+  asrOnlyState.stage = "error";
+  asrOnlyState.errorCode = "GATEWAY_PERMISSION";
+  asrOnlyState.message = "需要授权浏览器访问语音转写接口地址";
+  asrOnlyState.settings.gatewayUrl = "";
+  asrOnlyState.settings.asrEnabled = true;
+  asrOnlyState.settings.asrProvider = "api";
+  asrOnlyState.settings.asrApiUrl = "http://127.0.0.1:8001/v1";
+  const actions1 = [];
+  const f1 = uiFixture("popup", {
+    permissions: {
+      request: async (req) => {
+        asrOnlyRequests.push(req);
+        return true;
+      },
+    },
+    runtime: {
+      sendMessage: async () => ({
+        ok: true,
+        data: { video: ref, tabId: 7, settings: asrOnlyState.settings },
+      }),
+      openOptionsPage: async () => {},
+    },
+    tabs: {
+      sendMessage: async (_tabId, message) => {
+        actions1.push(message);
+        return { ok: true, data: asrOnlyState };
+      },
+    },
+  });
+  await flush();
+  const btn1 = f1.get("error-actions").children[0];
+  assert.equal(btn1.textContent, "一键授权转写接口");
+  await btn1.emit("click");
+  await flush();
+  assert.deepEqual(structuredClone(asrOnlyRequests), [{ origins: ["http://127.0.0.1/*"] }]);
+  assert.equal(actions1.at(-1).action, "analyze");
+  f1.close();
+
+  // 2. Both gatewayUrl and asrApiUrl configured on distinct hosts -> single combined origins request
+  const bothRequests = [];
+  const bothState = sample();
+  bothState.record = null;
+  bothState.recordToken = "";
+  bothState.stage = "error";
+  bothState.errorCode = "GATEWAY_PERMISSION";
+  bothState.message = "需要授权浏览器访问语音转写接口地址";
+  bothState.settings.modelProvider = "compatible";
+  bothState.settings.gatewayUrl = "http://127.0.0.1:4141/v1";
+  bothState.settings.asrEnabled = true;
+  bothState.settings.asrProvider = "api";
+  bothState.settings.asrApiUrl = "http://192.168.1.50:8001/v1";
+  const actions2 = [];
+  const f2 = uiFixture("popup", {
+    permissions: {
+      request: async (req) => {
+        bothRequests.push(req);
+        return true;
+      },
+    },
+    runtime: {
+      sendMessage: async () => ({
+        ok: true,
+        data: { video: ref, tabId: 7, settings: bothState.settings },
+      }),
+      openOptionsPage: async () => {},
+    },
+    tabs: {
+      sendMessage: async (_tabId, message) => {
+        actions2.push(message);
+        return { ok: true, data: bothState };
+      },
+    },
+  });
+  await flush();
+  const btn2 = f2.get("error-actions").children[0];
+  await btn2.emit("click");
+  await flush();
+  assert.deepEqual(structuredClone(bothRequests), [
+    { origins: ["http://192.168.1.50/*", "http://127.0.0.1/*"] },
+  ]);
+  assert.equal(actions2.at(-1).action, "analyze");
+  f2.close();
+});

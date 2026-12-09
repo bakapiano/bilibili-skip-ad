@@ -1,5 +1,6 @@
 import { MODEL, PROMPT_VERSION } from "./constants.js";
 import { ASR_VERSION, exemptVideo } from "./asr-config.js";
+import { asrApiConfig } from "./asr-api.js";
 import { gatewayConfig, gatewayNamespace } from "./gateway.js";
 import { audioTrack } from "./audio.js";
 import { validateConfirmedLabels, TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
@@ -131,12 +132,22 @@ export class AnalysisService {
     allowAsr = false,
     automatic = false,
     cacheOnly = false,
-    { checkNoSubtitleShared = false, preferShared = false } = {},
+    { checkNoSubtitleShared = false, preferShared = false, signal = null } = {},
   ) {
     const route = this.route(input);
     const settings = await this.settings();
+    const isApiAsr = settings.asrProvider === "api";
+    const asrApi = isApiAsr ? asrApiConfig(settings) : null;
+    const asrTag =
+      isApiAsr && asrApi?.model ? `api-asr:${asrApi.protocol}:${asrApi.model}` : ASR_VERSION;
+    const asrSourceTag = isApiAsr ? asrTag : `local-asr:${ASR_VERSION}`;
     const policy = JSON.stringify([
       settings.asrEnabled,
+      settings.asrProvider || "local",
+      settings.asrApiUrl || "",
+      settings.asrApiProtocol || "openai_audio",
+      settings.asrApiModel || "",
+      Boolean(settings.asrApiNoKey),
       settings.shortVideoExempt,
       settings.shortVideoMinutes,
     ]);
@@ -173,19 +184,15 @@ export class AnalysisService {
         if (error.code !== "NO_SUBTITLE" || !metadata) {
           throw error;
         }
-        if (settings.asrEnabled && this.asr) {
-          const key = await hash({ video: metadata.video, asr: ASR_VERSION });
+        if (settings.asrEnabled && this.asr && (!isApiAsr || Boolean(asrApi?.model))) {
+          const key = await hash({ video: metadata.video, asr: asrTag });
           const saved = await this.db.get("transcripts", key);
           if (saved) {
-            const context = await normalize(
-              metadata.video,
-              saved.context.cues,
-              `local-asr:${ASR_VERSION}`,
-            );
+            const context = await normalize(metadata.video, saved.context.cues, asrSourceTag);
             assert(
               context.transcript_sha256 === saved.context.transcript_sha256,
               "ASR_CACHE",
-              "本地转写缓存校验失败，请重试",
+              "语音转写缓存校验失败，请重试",
             );
             return context;
           }
@@ -204,10 +211,32 @@ export class AnalysisService {
         if (!settings.asrEnabled || !this.asr) {
           throw error;
         }
-        // Optional platform dependencies gate fresh ASR only; saved transcripts remain reusable.
-        await this.asr.ensureAvailable?.();
+        if (!isApiAsr) {
+          // Optional platform dependencies gate fresh local ASR only; saved transcripts remain reusable.
+          await this.asr.ensureAvailable?.();
+        }
         if (!allowAsr) {
           const readyForModel = this.hasModelAccess(settings) && settings.consent;
+          if (isApiAsr) {
+            const asrApiReady = Boolean(
+              asrApi && asrApi.model && (asrApi.noKey || settings.asrApiKey),
+            );
+            return {
+              video: metadata.video,
+              cues: [],
+              asrRequired: true,
+              source: "",
+              notice: !asrApiReady
+                ? "当前视频无字幕，请在设置中完成 API 语音转写接口与模型配置"
+                : this.localOnly && !readyForModel
+                  ? "当前视频无字幕，配置模型 API Key 后可通过 API 语音转写识别"
+                  : !readyForModel
+                    ? settings.sharedRead
+                      ? "当前视频无字幕，可通过 API 语音转写后查询共享缓存"
+                      : "当前视频无字幕，开启共享缓存或配置模型 API Key 后可通过 API 语音转写识别"
+                    : "当前视频无字幕，可通过 API 语音转写识别",
+            };
+          }
           return {
             video: metadata.video,
             cues: [],
@@ -233,10 +262,37 @@ export class AnalysisService {
           );
         }
         assert(!automatic || settings.autoAnalyze, "CONSENT", "已关闭自动识别，可手动点击重新识别");
-        // Reserve only the CPU path; subtitle/cache reads and model requests can proceed separately.
+        if (isApiAsr) {
+          assert(
+            asrApi && asrApi.model,
+            "SETTINGS",
+            "请先在设置中配置 API 语音转写接口地址和模型。",
+          );
+          assert(
+            asrApi.noKey || settings.asrApiKey,
+            "KEY",
+            "请先在设置中填写语音转写 API Key，或开启免 Key 模式。",
+          );
+          assert(
+            await this.gatewayPermission(asrApi),
+            "GATEWAY_PERMISSION",
+            "需要授权浏览器访问语音转写接口地址",
+          );
+        }
+        // Reserve only the ASR path; subtitle/cache reads and model requests can proceed separately.
         const result = await this.withResource("asr", async () => {
           progress("audio", "正在获取音轨…");
           const track = await audioTrack(metadata.video, this.bili.fetcher);
+          if (isApiAsr) {
+            return this.asr.transcribe(
+              metadata.video,
+              track,
+              settings.asrConcurrency,
+              (text) => progress("asr", text),
+              settings.asrModelSource,
+              { config: asrApi, apiKey: settings.asrApiKey || "", signal },
+            );
+          }
           return this.asr.transcribe(
             metadata.video,
             track,
@@ -245,27 +301,29 @@ export class AnalysisService {
             settings.asrModelSource,
           );
         });
-        const key = await hash({ video: metadata.video, asr: ASR_VERSION });
-        const context = await normalize(metadata.video, result.cues, `local-asr:${ASR_VERSION}`);
+        const key = await hash({ video: metadata.video, asr: asrTag });
+        const context = await normalize(metadata.video, result.cues, asrSourceTag);
         await this.db.put("transcripts", {
           key,
           context,
           createdAt: Date.now(),
-          asrVersion: ASR_VERSION,
+          asrVersion: asrTag,
           metrics: result.metrics,
         });
-        try {
-          const receipt = await this.uploadTranscript(context);
-          if (receipt) {
-            progress("asr-upload", "转写字幕已上传，用于后续准确度评估。");
+        if (!isApiAsr) {
+          try {
+            const receipt = await this.uploadTranscript(context);
+            if (receipt) {
+              progress("asr-upload", "转写字幕已上传，用于后续准确度评估。");
+            }
+          } catch (uploadError) {
+            context.asrUploadWarning = `转写字幕已保存在本机，上传暂未完成：${safeError(uploadError).message}`;
+            await this.db.log({
+              type: "transcript-upload-error",
+              route: context.video_key,
+              code: safeError(uploadError).code,
+            });
           }
-        } catch (uploadError) {
-          context.asrUploadWarning = `转写字幕已保存在本机，上传暂未完成：${safeError(uploadError).message}`;
-          await this.db.log({
-            type: "transcript-upload-error",
-            route: context.video_key,
-            code: safeError(uploadError).code,
-          });
         }
         return context;
       }
@@ -532,6 +590,7 @@ export class AnalysisService {
     try {
       let context = await this.load(input, true, true, automatic, false, {
         checkNoSubtitleShared: !force,
+        signal: abortController.signal,
       });
       const afterLoad = await this.settings();
       if (context.exempt || exemptVideo(context.video, afterLoad)) {

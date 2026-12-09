@@ -661,3 +661,125 @@ test("userscript supports arbitrary HTTPS Anthropic gateway and keyless Ollama g
   assert.equal(ollamaRes.record.model, "qwen2.5:14b");
   assert.equal(ollamaRes.record.segments.length, 1);
 });
+
+test("userscript saves isolated ASR API secret and lists prioritized models on HTTP LAN", async () => {
+  const f = setup({
+    handler: (details) => {
+      if (details.url === "http://127.0.0.1:8000/v1/models") {
+        assert.equal(details.headers.authorization, "Bearer asr-gm-secret");
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              data: [{ id: "qwen-chat" }, { id: "Qwen/Qwen3-ASR-0.6B" }],
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const saved = await f.runtime.saveSettings(
+    {
+      asrEnabled: true,
+      asrProvider: "api",
+      asrApiUrl: "127.0.0.1:8000/v1",
+      asrApiProtocol: "openai_audio",
+      asrApiModel: "Qwen/Qwen3-ASR-0.6B",
+      asrApiNoKey: false,
+    },
+    undefined,
+    undefined,
+    { asrApiKey: "asr-gm-secret" },
+  );
+  assert.equal(saved.asrApiUrl, "http://127.0.0.1:8000/v1");
+  assert.equal(saved.hasAsrApiKey, true);
+  assert.equal(saved.asrReady, true);
+  assert.equal(JSON.stringify(saved).includes("asr-gm-secret"), false);
+
+  const listed = await f.runtime.listAsrModels({
+    base: "http://127.0.0.1:8000/v1",
+    noKey: false,
+    key: "",
+  });
+  assert.deepEqual(listed, { models: ["Qwen/Qwen3-ASR-0.6B", "qwen-chat"] });
+
+  const cleared = await f.runtime.saveSettings({}, undefined, undefined, {
+    clearAsrApiBase: "http://127.0.0.1:8000/v1",
+  });
+  assert.equal(cleared.hasAsrApiKey, false);
+  assert.equal(cleared.asrReady, false);
+});
+
+test("userscript runtime testGateway and testAsrApi run isolated probes with real ad and speech payloads", async () => {
+  const validAdJson = JSON.stringify({
+    topic: "显示器色域科普",
+    blocks: [{ start: 2, end: 3, type: "ad", subject: "星云快充", reason: "口播赞助" }],
+  });
+  const f = setup({
+    handler: async (details) => {
+      if (details.url === "https://api.deepseek.com/chat/completions") {
+        assert.equal(details.headers.authorization, "Bearer sk-saved-deepseek-key");
+        return {
+          status: 200,
+          responseHeaders: "content-type: application/json\r\n",
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              choices: [{ finish_reason: "stop", message: { content: validAdJson } }],
+            }),
+          ).buffer,
+        };
+      }
+      if (details.url === "http://127.0.0.1:11434/v1/chat/completions") {
+        assert.equal(details.headers.authorization, undefined);
+        return {
+          status: 200,
+          responseHeaders: "content-type: application/json\r\n",
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              choices: [{ finish_reason: "stop", message: { content: validAdJson } }],
+            }),
+          ).buffer,
+        };
+      }
+      if (details.url === "http://127.0.0.1:8001/v1/audio/transcriptions") {
+        assert.ok(details.data instanceof Blob);
+        return {
+          status: 200,
+          responseHeaders: "content-type: application/json\r\n",
+          response: new TextEncoder().encode(JSON.stringify({ text: "搓了一个小插件。" })).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+
+  await f.runtime.saveKey("sk-saved-deepseek-key");
+  const dsRes = await f.runtime.testGateway({ provider: "deepseek", key: "" });
+  assert.equal(dsRes.ok, true);
+  assert.equal(dsRes.segmentCount, 1);
+  assert.equal(dsRes.brand, "星云快充");
+
+  const compatRes = await f.runtime.testGateway({
+    provider: "compatible",
+    base: "http://127.0.0.1:11434/v1",
+    protocol: "openai",
+    model: "qwen2.5:14b",
+    noKey: true,
+    key: "",
+  });
+  assert.equal(compatRes.ok, true);
+  assert.equal(compatRes.endpoint, "chat");
+  assert.equal(compatRes.segmentCount, 1);
+
+  const asrRes = await f.runtime.testAsrApi({
+    base: "http://127.0.0.1:8001/v1",
+    protocol: "openai_audio",
+    model: "Qwen/Qwen3-ASR-0.6B-gm-probe",
+    noKey: true,
+    key: "",
+  });
+  assert.equal(asrRes.ok, true);
+  assert.equal(asrRes.text, "搓了一个小插件。");
+  assert.equal(asrRes.detail, "转写结果：搓了一个小插件。");
+});

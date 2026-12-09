@@ -6,16 +6,48 @@ import { ASR_MAX_AUDIO_BYTES } from "../extension/lib/asr-config.js";
 
 const V2_SKIP_PATH = /^\/v2\/skip\/[a-f0-9]{4}$/;
 const GATEWAY_PATHS = ["/models", "/chat/completions", "/responses", "/messages"];
+const ASR_API_PATHS = ["/models", "/audio/transcriptions", "/chat/completions"];
 
-export function allowedTarget(input, gateway = null) {
+function unpackGatewayTargets(targetConfig) {
+  if (!targetConfig) {
+    return { gateway: null, asrApi: null };
+  }
+  if (Object.hasOwn(targetConfig, "gateway") || Object.hasOwn(targetConfig, "asrApi")) {
+    return { gateway: targetConfig.gateway || null, asrApi: targetConfig.asrApi || null };
+  }
+  return { gateway: targetConfig, asrApi: null };
+}
+
+export function allowedTarget(input, targetConfig = null) {
   const url = new URL(input);
-  if (
-    gateway &&
-    (gateway.directoryOnly ? ["/models"] : GATEWAY_PATHS).some(
-      (suffix) => url.href === gatewayBase(gateway.base) + suffix,
-    )
-  ) {
-    return { url, bili: false, shared: false, cdn: false, model: true, audio: false };
+  const { gateway, asrApi } = unpackGatewayTargets(targetConfig);
+  if (gateway?.base) {
+    const allowed = gateway.directoryOnly
+      ? ["/models"]
+      : Array.isArray(gateway.paths)
+        ? gateway.paths.filter((suffix) => GATEWAY_PATHS.includes(suffix))
+        : GATEWAY_PATHS;
+    if (allowed.some((suffix) => url.href === gatewayBase(gateway.base) + suffix)) {
+      return { url, bili: false, shared: false, cdn: false, model: true, audio: false };
+    }
+  }
+  if (asrApi?.base) {
+    const allowed = asrApi.directoryOnly
+      ? ["/models"]
+      : Array.isArray(asrApi.paths)
+        ? asrApi.paths.filter((suffix) => ASR_API_PATHS.includes(suffix))
+        : ASR_API_PATHS;
+    if (allowed.some((suffix) => url.href === gatewayBase(asrApi.base) + suffix)) {
+      return {
+        url,
+        bili: false,
+        shared: false,
+        cdn: false,
+        model: true,
+        asrApi: true,
+        audio: false,
+      };
+    }
   }
   assert(
     url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash,
@@ -126,12 +158,18 @@ export function createGMFetch(gm, getGateway = async () => null) {
       }
       active.add(cancel);
       options.signal?.addEventListener("abort", abort, { once: true });
+      const requestData =
+        options.body instanceof ArrayBuffer || ArrayBuffer.isView(options.body)
+          ? new Blob([options.body], {
+              type: headers["content-type"] || "application/octet-stream",
+            })
+          : options.body;
       try {
         request = gm.xmlHttpRequest({
           url: url.href,
           method,
           headers,
-          data: options.body,
+          data: requestData,
           responseType: "arraybuffer",
           redirect: "error",
           anonymous: !(bili && options.credentials === "include"),
@@ -152,7 +190,22 @@ export function createGMFetch(gm, getGateway = async () => null) {
                 "NETWORK",
                 "网络响应状态异常。",
               );
-              const bytes = new Uint8Array(response.response);
+              const rawBody = response.response;
+              let bytes;
+              if (rawBody && typeof rawBody.byteLength === "number" && rawBody.byteLength > 0) {
+                bytes = ArrayBuffer.isView(rawBody)
+                  ? new Uint8Array(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength)
+                  : new Uint8Array(rawBody);
+              } else if (typeof rawBody === "string" && rawBody.length > 0) {
+                bytes = new TextEncoder().encode(rawBody);
+              } else if (
+                typeof response.responseText === "string" &&
+                response.responseText.length > 0
+              ) {
+                bytes = new TextEncoder().encode(response.responseText);
+              } else {
+                bytes = new Uint8Array(0);
+              }
               assert(
                 bytes.byteLength <= (audio ? ASR_MAX_AUDIO_BYTES : MAX_BYTES),
                 "TOO_LARGE",
@@ -187,7 +240,7 @@ export function createGMFetch(gm, getGateway = async () => null) {
     const target = new URL(input);
     if (
       target.origin !== "https://api.deepseek.com" &&
-      /\/(chat\/completions|responses|messages|models)$/.test(target.pathname)
+      /\/(chat\/completions|responses|messages|models|audio\/transcriptions)$/.test(target.pathname)
     ) {
       return Promise.resolve(getGateway()).then((config) => dispatch(input, options, config));
     }

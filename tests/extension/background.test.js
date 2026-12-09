@@ -196,6 +196,58 @@ test("background startup, sender checks and network-error response preserve secr
     );
     assert.equal(customCleared.ok, true);
     assert.equal(customCleared.data.gatewayUrl, "");
+
+    // ASR API secret isolation + LIST_ASR_MODELS sender check
+    const asrSaved = await request(
+      {
+        type: "SAVE_SETTINGS",
+        settings: {
+          asrEnabled: true,
+          asrProvider: "api",
+          asrApiUrl: "http://127.0.0.1:8000/v1",
+          asrApiProtocol: "openai_audio",
+          asrApiModel: "Qwen/Qwen3-ASR-0.6B",
+          asrApiNoKey: false,
+        },
+        asrApiKey: "private-asr-secret",
+      },
+      ui,
+    );
+    assert.equal(asrSaved.ok, true);
+    assert.equal(asrSaved.data.hasAsrApiKey, true);
+    assert.equal(asrSaved.data.asrReady, true);
+    assert.equal(JSON.stringify(asrSaved).includes("private-asr-secret"), false);
+    assert.equal(data.asrApiSecret.key, "private-asr-secret");
+    assert.equal(
+      (await request({ type: "LIST_ASR_MODELS", draft: { base: "http://127.0.0.1:8000/v1" } }))
+        .error.code,
+      "SENDER",
+    );
+    assert.equal(
+      (await request({ type: "TEST_GATEWAY", draft: { provider: "deepseek" } })).error.code,
+      "SENDER",
+    );
+    assert.equal(
+      (
+        await request({
+          type: "TEST_ASR_API",
+          draft: { base: "http://127.0.0.1:8000/v1", model: "Qwen/Qwen3-ASR-0.6B" },
+        })
+      ).error.code,
+      "SENDER",
+    );
+    const asrCleared = await request(
+      {
+        type: "SAVE_SETTINGS",
+        settings: {},
+        clearAsrApiKey: true,
+        asrApiBase: "http://127.0.0.1:8000/v1",
+      },
+      ui,
+    );
+    assert.equal(asrCleared.ok, true);
+    assert.equal(asrCleared.data.hasAsrApiKey, false);
+    assert.equal(asrCleared.data.asrReady, false);
   } finally {
     Object.assign(globalThis, original);
   }

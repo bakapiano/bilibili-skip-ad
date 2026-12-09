@@ -24,7 +24,8 @@ import {
   gatewayNamespace,
   gatewayHostPattern,
 } from "./lib/gateway.js";
-import { listGatewayModels } from "./lib/gateway-probe.js";
+import { listGatewayModels, testGatewayConnection } from "./lib/gateway-probe.js";
+import { asrApiConfig, listAsrApiModels, testAsrApiConnection } from "./lib/asr-api.js";
 
 const db = new LocalDB();
 let asr;
@@ -61,6 +62,7 @@ async function fullSettings() {
     "settings",
     "deepseekKey",
     "gatewaySecret",
+    "asrApiSecret",
     "sharedToken",
     "sharedTokenOrigin",
   ]);
@@ -68,6 +70,9 @@ async function fullSettings() {
   const gateway = gatewayConfig(settings);
   const savedGatewayKey = gateway ? gatewayKeyFor(data.gatewaySecret, { base: gateway.base }) : "";
   const gatewayReady = Boolean(gateway && gateway.model && (gateway.noKey || savedGatewayKey));
+  const asrApi = asrApiConfig(settings);
+  const savedAsrApiKey = asrApi ? gatewayKeyFor(data.asrApiSecret, { base: asrApi.base }) : "";
+  const asrApiKey = asrApi && !asrApi.noKey ? savedAsrApiKey : "";
   const modelReady =
     settings.modelProvider === "compatible" ? gatewayReady : Boolean(data.deepseekKey);
   const apiKey =
@@ -82,6 +87,8 @@ async function fullSettings() {
     apiKey,
     modelReady,
     hasGatewayKey: Boolean(savedGatewayKey),
+    asrApiKey,
+    hasAsrApiKey: Boolean(savedAsrApiKey),
     consent: modelReady,
     autoAnalyze: Boolean(modelReady && settings.autoAnalyze),
     sharedToken: data.sharedTokenOrigin === settings.sharedBaseUrl ? data.sharedToken || "" : "",
@@ -142,8 +149,31 @@ async function handle(message, sender) {
   const ui = trustedUI(sender, chrome.runtime);
   if (message.type === "LIST_GATEWAY_MODELS") {
     assert(ui, "SENDER", "只允许扩展设置页测试网关。");
-    const { gatewaySecret: previous } = await chrome.storage.local.get("gatewaySecret");
+    const { gatewaySecret: previous } = await chrome.storage.local.get(["gatewaySecret"]);
     return listGatewayModels(message.draft, previous, fetch, service.gatewayPermission);
+  }
+  if (message.type === "LIST_ASR_MODELS") {
+    assert(ui, "SENDER", "只允许扩展设置页测试语音转写接口。");
+    const { asrApiSecret: previous } = await chrome.storage.local.get(["asrApiSecret"]);
+    return listAsrApiModels(message.draft, previous, fetch, service.gatewayPermission);
+  }
+  if (message.type === "TEST_GATEWAY") {
+    assert(ui, "SENDER", "只允许扩展设置页测试模型连接。");
+    const { deepseekKey, gatewaySecret: previous } = await chrome.storage.local.get([
+      "deepseekKey",
+      "gatewaySecret",
+    ]);
+    return testGatewayConnection(
+      message.draft,
+      { deepseekKey, gatewaySecret: previous },
+      fetch,
+      service.gatewayPermission,
+    );
+  }
+  if (message.type === "TEST_ASR_API") {
+    assert(ui, "SENDER", "只允许扩展设置页测试语音转写接口。");
+    const { asrApiSecret: previous } = await chrome.storage.local.get(["asrApiSecret"]);
+    return testAsrApiConnection(message.draft, previous, fetch, service.gatewayPermission);
   }
   if (message.type === "GET_SETTINGS") {
     assert(ui, "SENDER", "设置仅供扩展页面读取。");
@@ -200,6 +230,26 @@ async function handle(message, sender) {
       );
       changes.gatewaySecret = null;
       settings.autoAnalyze = false;
+    }
+    const asrApi = asrApiConfig(settings);
+    if (message.asrApiKey !== undefined) {
+      assert(asrApi, "SETTINGS", "请先填写语音转写接口地址。");
+      const previous = await chrome.storage.local.get(["asrApiSecret"]);
+      try {
+        changes.asrApiSecret = gatewaySecret(asrApi.base, message.asrApiKey, previous.asrApiSecret);
+      } catch (error) {
+        throw error instanceof AppError
+          ? error
+          : new AppError("SETTINGS", error?.message || "语音转写 API Key 格式异常。");
+      }
+    }
+    if (message.clearAsrApiKey === true) {
+      assert(
+        asrApi && message.asrApiBase === asrApi.base && asrApiConfig(current)?.base === asrApi.base,
+        "SETTINGS",
+        "语音转写接口地址已变化，请刷新后重试。",
+      );
+      changes.asrApiSecret = null;
     }
     for (const [field, incoming] of [
       ["deepseekKey", message.apiKey],

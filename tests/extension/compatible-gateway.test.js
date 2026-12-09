@@ -9,7 +9,7 @@ import {
   gatewayRequest,
   isHttpGateway,
 } from "../../extension/lib/gateway.js";
-import { listGatewayModels } from "../../extension/lib/gateway-probe.js";
+import { listGatewayModels, testGatewayConnection } from "../../extension/lib/gateway-probe.js";
 import { gatewayHostPattern } from "../../extension/lib/gateway.js";
 import { DeepSeekClient, SharedClient } from "../../extension/lib/providers.js";
 import { TwoTierClient } from "../../extension/lib/two-tier-client.js";
@@ -670,4 +670,142 @@ test("gateway validation and model probe wrap failures as AppError so safeError 
     ),
     (err) => err instanceof AppError && err.code === "GATEWAY_MODELS",
   );
+});
+
+test("testGatewayConnection runs real ad-detection prompt across DeepSeek, OpenAI Responses fallback, Anthropic and keyless modes", async () => {
+  const { AppError } = await import("../../extension/lib/core.js");
+  const validAdJson = JSON.stringify({
+    topic: "显示器色域科普",
+    blocks: [{ start: 2, end: 3, type: "ad", subject: "星云快充", reason: "口播赞助商及领券" }],
+  });
+
+  // 1. DeepSeek official with saved key
+  const dsCalls = [];
+  const dsRes = await testGatewayConnection(
+    { provider: "deepseek", key: "" },
+    { deepseekKey: "sk-deepseek-saved-secret" },
+    async (url, init) => {
+      dsCalls.push({ url, init });
+      const body = JSON.parse(init.body);
+      assert.equal(url, "https://api.deepseek.com/chat/completions");
+      assert.equal(init.headers.Authorization, "Bearer sk-deepseek-saved-secret");
+      assert.equal(body.model, "deepseek-chat");
+      assert.equal(body.response_format?.type, "json_object");
+      assert.match(body.messages[1].content, /星云快充/);
+      return json({
+        choices: [{ finish_reason: "stop", message: { content: validAdJson } }],
+      });
+    },
+    async () => true,
+  );
+  assert.equal(dsCalls.length, 1);
+  assert.equal(dsRes.ok, true);
+  assert.equal(dsRes.model, "deepseek-chat");
+  assert.equal(dsRes.endpoint, "chat");
+  assert.equal(dsRes.segmentCount, 1);
+  assert.equal(dsRes.brand, "星云快充");
+  assert.equal(dsRes.detail, "识别出 1 段示例广告（星云快充）");
+
+  // 2. DeepSeek 401 never leaks key
+  await assert.rejects(
+    testGatewayConnection(
+      { provider: "deepseek", key: "sk-leaked-check-value" },
+      {},
+      async () => new Response('{"error":"Unauthorized"}', { status: 401 }),
+      async () => true,
+    ),
+    (err) =>
+      err instanceof AppError &&
+      err.code === "KEY" &&
+      !err.message.includes("sk-leaked-check-value"),
+  );
+
+  // 3. Invalid non-JSON model output triggers OUTPUT error so incompatible models fail clearly
+  await assert.rejects(
+    testGatewayConnection(
+      { provider: "deepseek", key: "sk-deepseek-saved-secret" },
+      {},
+      async () => json({ choices: [{ finish_reason: "stop", message: { content: "OK" } }] }),
+      async () => true,
+    ),
+    (err) => err instanceof AppError && err.code === "OUTPUT",
+  );
+
+  // 4. Compatible OpenAI /chat/completions 404 -> automatic /responses fallback
+  const fallbackUrls = [];
+  const respRes = await testGatewayConnection(
+    {
+      provider: "compatible",
+      base: "https://api.openai.com/v1",
+      protocol: "openai",
+      model: "gpt-5-codex",
+      key: "sk-compat-key",
+      noKey: false,
+      endpoint: "",
+    },
+    {},
+    async (url) => {
+      fallbackUrls.push(url);
+      if (url.endsWith("/chat/completions")) {
+        return json(
+          { error: { code: "unsupported_api_for_model", message: "Use /v1/responses instead" } },
+          { status: 404 },
+        );
+      }
+      return json({ status: "completed", output_text: validAdJson });
+    },
+    async () => true,
+  );
+  assert.deepEqual(fallbackUrls, [
+    "https://api.openai.com/v1/chat/completions",
+    "https://api.openai.com/v1/responses",
+  ]);
+  assert.equal(respRes.ok, true);
+  assert.equal(respRes.endpoint, "responses");
+  assert.equal(respRes.segmentCount, 1);
+  assert.equal(respRes.brand, "星云快充");
+
+  // 5. Anthropic Messages protocol
+  const antRes = await testGatewayConnection(
+    {
+      provider: "compatible",
+      base: "https://api.anthropic.com/v1",
+      protocol: "anthropic",
+      model: "claude-sonnet-4-20250514",
+      key: "ant-test-key",
+      noKey: false,
+    },
+    {},
+    async (url, init) => {
+      assert.equal(url, "https://api.anthropic.com/v1/messages");
+      assert.equal(init.headers["x-api-key"], "ant-test-key");
+      assert.equal(init.headers["anthropic-version"], "2023-06-01");
+      return json({ stop_reason: "end_turn", content: [{ type: "text", text: validAdJson }] });
+    },
+    async () => true,
+  );
+  assert.equal(antRes.ok, true);
+  assert.equal(antRes.endpoint, "messages");
+
+  // 6. Keyless local Ollama (no Authorization header)
+  const ollamaRes = await testGatewayConnection(
+    {
+      provider: "compatible",
+      base: "http://127.0.0.1:11434/v1",
+      protocol: "openai",
+      model: "qwen2.5:14b",
+      key: "",
+      noKey: true,
+    },
+    {},
+    async (url, init) => {
+      assert.equal(url, "http://127.0.0.1:11434/v1/chat/completions");
+      assert.equal(init.headers.Authorization, undefined);
+      return json({ choices: [{ finish_reason: "stop", message: { content: validAdJson } }] });
+    },
+    async () => true,
+  );
+  assert.equal(ollamaRes.ok, true);
+  assert.equal(ollamaRes.endpoint, "chat");
+  assert.equal(ollamaRes.segmentCount, 1);
 });

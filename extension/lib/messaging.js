@@ -4,11 +4,20 @@ import { TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
 
 export function publicSettings(settings) {
   const modelReady = Boolean(settings.modelReady ?? settings.apiKey);
+  const hasAsrApiKey = Boolean(settings.hasAsrApiKey);
+  const asrReady =
+    settings.asrProvider === "api"
+      ? Boolean(
+          settings.asrApiUrl && settings.asrApiModel && (settings.asrApiNoKey || hasAsrApiKey),
+        )
+      : true;
   return {
     ...Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((key) => [key, settings[key]])),
     hasKey: modelReady,
     modelReady,
     hasGatewayKey: Boolean(settings.hasGatewayKey),
+    hasAsrApiKey,
+    asrReady,
     hasSharedToken: Boolean(settings.sharedToken),
     model: settings.modelProvider === "compatible" ? settings.gatewayModel : MODEL,
     promptVersion:

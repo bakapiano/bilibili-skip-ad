@@ -9,6 +9,7 @@ import {
 import { Resvg } from "@resvg/resvg-js";
 import { JSDOM } from "jsdom";
 import vm from "node:vm";
+import { ASR_API_PRESETS } from "../extension/lib/asr-api.js";
 import { BUILD_VERSION } from "../extension/lib/constants.js";
 import { validateSettings } from "../extension/lib/core.js";
 import { GATEWAY_PRESETS } from "../extension/lib/gateway.js";
@@ -162,7 +163,9 @@ test("gateway provider preset chips render local decorative inline SVG logos wit
       loadSettings: async () => publicSettings(validateSettings({ modelProvider: "compatible" })),
       saveSettings: async () => publicSettings(validateSettings({ modelProvider: "compatible" })),
     });
-    const chips = [...dom.window.document.querySelectorAll(".bs-preset-grid .bs-preset-chip")];
+    const chips = [
+      ...dom.window.document.querySelectorAll("#gateway-fields .bs-preset-grid .bs-preset-chip"),
+    ];
     const expectedIds = [...GATEWAY_PRESETS.map((preset) => preset.id), "custom"];
     assert.deepEqual(
       chips.map((chip) => chip.id),
@@ -183,6 +186,34 @@ test("gateway provider preset chips render local decorative inline SVG logos wit
       seenPaths.add(svg.innerHTML);
     }
     assert.equal(seenPaths.size, expectedIds.length, "Every preset chip renders a distinct logo");
+
+    const asrChips = [
+      ...dom.window.document.querySelectorAll("#asr-api-fields .bs-preset-grid .bs-preset-chip"),
+    ];
+    const expectedAsrIds = [...ASR_API_PRESETS.map((preset) => preset.id), "custom"];
+    assert.deepEqual(
+      asrChips.map((chip) => chip.id),
+      expectedAsrIds.map((id) => `asr-preset-${id}`),
+    );
+    const seenAsrPaths = new Set();
+    for (const chip of asrChips) {
+      const svg = chip.querySelector("svg.bs-preset-icon");
+      assert.ok(svg, `${chip.id} should contain an inline SVG logo`);
+      assert.equal(svg.getAttribute("aria-hidden"), "true");
+      assert.equal(svg.getAttribute("focusable"), "false");
+      assert.equal(svg.getAttribute("viewBox"), "0 0 24 24");
+      assert.equal(svg.querySelectorAll("script,image,use,foreignObject").length, 0);
+      assert.equal(chip.querySelectorAll("img").length, 0);
+      const label = chip.querySelector("span");
+      assert.ok(label && label.textContent.trim().length > 0, `${chip.id} keeps text label`);
+      assert.doesNotMatch(chip.textContent, /·/);
+      seenAsrPaths.add(svg.innerHTML);
+    }
+    assert.equal(
+      seenAsrPaths.size,
+      expectedAsrIds.length,
+      "Every ASR preset chip renders a distinct logo",
+    );
     app.destroy();
   } finally {
     globalThis.document = prevDoc;

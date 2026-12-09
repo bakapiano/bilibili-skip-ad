@@ -457,17 +457,42 @@ globalThis.BiliSkipPopup = function mountPopup({
     }
     const items = [];
     if (code === "GATEWAY_PERMISSION") {
-      if (authorizeGateway && settings.gatewayUrl) {
+      const hasAsrApi = Boolean(
+        settings.asrEnabled && settings.asrProvider === "api" && settings.asrApiUrl,
+      );
+      const hasModelGateway = Boolean(settings.gatewayUrl);
+      const isAsrError = /转写|语音/.test(current?.message || "");
+      const targets = [];
+      if (isAsrError && hasAsrApi) {
+        targets.push(settings.asrApiUrl);
+        if (hasModelGateway) {
+          targets.push(settings.gatewayUrl);
+        }
+      } else {
+        if (hasModelGateway) {
+          targets.push(settings.gatewayUrl);
+        }
+        if (hasAsrApi) {
+          targets.push(settings.asrApiUrl);
+        }
+      }
+      const uniqueTargets = [...new Set(targets.filter(Boolean))];
+      const asrOnly =
+        uniqueTargets.length === 1 && hasAsrApi && uniqueTargets[0] === settings.asrApiUrl;
+      if (authorizeGateway && uniqueTargets.length) {
         items.push({
-          label: "一键授权本机网关",
+          label: asrOnly ? "一键授权转写接口" : "一键授权本机网关",
           cls: "primary",
           onClick: async () => {
             try {
-              const granted = await authorizeGateway(settings.gatewayUrl);
+              const targetArg = uniqueTargets.length === 1 ? uniqueTargets[0] : uniqueTargets;
+              const granted = await authorizeGateway(targetArg);
               if (granted) {
                 await run("analyze");
               } else {
-                problem = "未授予网关访问权限，请重新允许或前往设置页授权。";
+                problem = asrOnly
+                  ? "未授予转写接口访问权限，请重新允许或前往设置页授权。"
+                  : "未授予网关访问权限，请重新允许或前往设置页授权。";
                 render();
               }
             } catch {
@@ -477,7 +502,7 @@ globalThis.BiliSkipPopup = function mountPopup({
         });
       } else {
         items.push({
-          label: "打开设置授权网关",
+          label: isAsrError && hasAsrApi ? "打开设置授权转写接口" : "打开设置授权网关",
           cls: "primary",
           onClick: () => openOptions(),
         });

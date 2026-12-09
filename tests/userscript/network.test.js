@@ -169,3 +169,96 @@ test("GM adapter allows LAN and explicit HTTP custom gateways while rejecting no
     code: "HOST",
   });
 });
+
+test("GM adapter allows ASR API HTTP targets and forwards binary multipart Uint8Array as Blob", async () => {
+  const asrApi = { base: "http://192.168.1.30:8000/v1", model: "Qwen/Qwen3-ASR-0.6B" };
+  for (const suffix of ["/models", "/audio/transcriptions", "/chat/completions"]) {
+    assert.equal(allowedTarget(asrApi.base + suffix, { asrApi }).asrApi, true);
+  }
+  assert.throws(() => allowedTarget(asrApi.base + "/messages", { asrApi }), { code: "HOST" });
+  assert.throws(
+    () =>
+      allowedTarget(asrApi.base + "/audio/transcriptions", {
+        asrApi: { base: asrApi.base, directoryOnly: true },
+      }),
+    { code: "HOST" },
+  );
+  assert.equal(
+    allowedTarget(asrApi.base + "/audio/transcriptions", {
+      asrApi: { base: asrApi.base, paths: ["/audio/transcriptions"] },
+    }).asrApi,
+    true,
+  );
+  assert.throws(
+    () =>
+      allowedTarget(asrApi.base + "/models", {
+        asrApi: { base: asrApi.base, paths: ["/audio/transcriptions"] },
+      }),
+    { code: "HOST" },
+  );
+  assert.equal(
+    allowedTarget("https://api.anthropic.com/v1/messages", {
+      gateway: { base: "https://api.anthropic.com/v1", paths: ["/messages"] },
+    }).model,
+    true,
+  );
+  assert.throws(
+    () =>
+      allowedTarget("https://api.anthropic.com/v1/chat/completions", {
+        gateway: { base: "https://api.anthropic.com/v1", paths: ["/messages"] },
+      }),
+    { code: "HOST" },
+  );
+  assert.throws(() => allowedTarget("http://api.bilibili.com/x/web-interface/view", { asrApi }), {
+    code: "HOST",
+  });
+
+  const payloadBytes = new Uint8Array([82, 73, 70, 70, 0, 1, 2, 3]);
+  const f = gmFixture({
+    handler: async (details) => {
+      if (details.url === asrApi.base + "/audio/transcriptions") {
+        assert.ok(details.data instanceof Blob);
+        assert.equal(details.headers["content-type"], "multipart/form-data; boundary=test-b");
+        const received = new Uint8Array(await details.data.arrayBuffer());
+        assert.deepEqual(received, payloadBytes);
+        return {
+          status: 200,
+          responseHeaders: "content-type: application/json\r\n",
+          response: new TextEncoder().encode(JSON.stringify({ text: "测试转写" })).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  const fetcher = createGMFetch(f.gm, async () => ({ asrApi }));
+  const res = await fetcher(asrApi.base + "/audio/transcriptions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "multipart/form-data; boundary=test-b",
+      Accept: "application/json",
+    },
+    body: payloadBytes,
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { text: "测试转写" });
+});
+
+test("GM adapter preserves HTTP 4xx error body from responseText when response ArrayBuffer is empty", async () => {
+  const gateway = { base: "http://127.0.0.1:18080/v1", paths: ["/chat/completions", "/responses"] };
+  const f = gmFixture({
+    handler: async () => ({
+      status: 400,
+      responseHeaders: "content-type: application/json\r\n",
+      response: null,
+      responseText: '{"error":{"code":"unsupported_api_for_model","message":"Use /responses"}}',
+    }),
+  });
+  const fetcher = createGMFetch(f.gm, async () => ({ gateway }));
+  const res = await fetcher(`${gateway.base}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "mock-responses-only", messages: [] }),
+  });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /unsupported_api_for_model/);
+});

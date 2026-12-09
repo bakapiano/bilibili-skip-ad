@@ -1,4 +1,5 @@
 import { ASR_MAX_SECONDS } from "../lib/asr-config.js";
+import { transcribePcmWithAsrApi } from "../lib/asr-api.js";
 import { AppError, assert } from "../lib/core.js";
 import { AsrModelCache } from "../lib/asr-model.js";
 import { audioBytes } from "../lib/audio.js";
@@ -26,14 +27,31 @@ export class AsrEngine {
   async model(progress, signal, source) {
     return this.models.load((state) => progress(state.message), signal, source);
   }
-  async transcribe(video, track, concurrency, progress = () => {}, source = "biliskip") {
-    assert(!this.busy, "BUSY", "另一个视频正在本地转写。");
-    assert(video.duration <= ASR_MAX_SECONDS, "ASR_DURATION", "本地转写首版支持60分钟以内视频。");
+  async transcribe(
+    video,
+    track,
+    concurrency,
+    progress = () => {},
+    source = "biliskip",
+    apiOptions = null,
+  ) {
+    const isApi = Boolean(apiOptions?.config);
+    assert(!this.busy, "BUSY", isApi ? "另一个视频正在语音转写。" : "另一个视频正在本地转写。");
+    assert(video.duration <= ASR_MAX_SECONDS, "ASR_DURATION", "语音转写支持60分钟以内视频。");
     assert([1, 2, 4, 6, 8].includes(concurrency), "SETTINGS", "语音并发设置异常。");
     this.busy = true;
     const controller = new AbortController();
     this.controller = controller;
     const { signal } = controller;
+    const externalSignal = apiOptions?.signal || null;
+    const forwardAbort = () => controller.abort(externalSignal?.reason);
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        forwardAbort();
+      } else {
+        externalSignal.addEventListener("abort", forwardAbort, { once: true });
+      }
+    }
     const started = performance.now();
     try {
       progress("正在下载当前视频音轨…");
@@ -51,10 +69,24 @@ export class AsrEngine {
       );
       const pcm = new Float32Array(decoded.length);
       for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
-        const source = decoded.getChannelData(channel);
+        const channelData = decoded.getChannelData(channel);
         for (let i = 0; i < pcm.length; i++) {
-          pcm[i] += source[i] / decoded.numberOfChannels;
+          pcm[i] += channelData[i] / decoded.numberOfChannels;
         }
+      }
+      if (isApi) {
+        // API ASR mode completely skips the 239 MB local ONNX model download and WASM worker pool.
+        return await transcribePcmWithAsrApi({
+          pcm,
+          sampleRate: decoded.sampleRate || 16000,
+          duration: video.duration,
+          config: apiOptions.config,
+          apiKey: apiOptions.apiKey || "",
+          concurrency,
+          fetcher: this.fetcher,
+          signal,
+          progress,
+        });
       }
       const weights = await this.model(progress, signal, source);
       const { binary, support } = await this.resources();
@@ -78,17 +110,25 @@ export class AsrEngine {
       };
     } catch (error) {
       if (signal.aborted) {
-        throw new AppError("ASR_CANCELLED", "本地语音转写已停止。");
+        throw new AppError(
+          "ASR_CANCELLED",
+          isApi ? "API 语音转写已停止。" : "本地语音转写已停止。",
+        );
       }
       if (error instanceof AppError) {
         throw error;
       }
       throw new AppError(
         "ASR",
-        `本地语音转写未完成（${error?.name || "RuntimeError"}），请检查网络、可用内存或降低并发后重试。`,
+        isApi
+          ? `API 语音转写未完成（${error?.name || "RuntimeError"}），请检查接口地址、网络或重试。`
+          : `本地语音转写未完成（${error?.name || "RuntimeError"}），请检查网络、可用内存或降低并发后重试。`,
       );
     } finally {
-      this.pool.close();
+      externalSignal?.removeEventListener("abort", forwardAbort);
+      if (!isApi) {
+        this.pool.close();
+      }
       this.busy = false;
       this.controller = null;
     }

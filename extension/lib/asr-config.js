@@ -1,4 +1,6 @@
 export const ASR_VERSION = "sensevoice-int8-1.12.20-vad-04-12-cues-v2";
+export const ASR_PROVIDERS = Object.freeze(["local", "api"]);
+export const ASR_API_PROTOCOLS = Object.freeze(["openai_audio", "chat_audio"]);
 const ASR_MODEL_PATH =
   "/models/sensevoice-small-int8/c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51.onnx";
 export const ASR_MODEL = Object.freeze({

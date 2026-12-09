@@ -84,6 +84,7 @@ export async function bundleUserscript({ petPreviewSource } = {}) {
       "hf.co",
       "api.deepseek.com",
       "api.openai.com",
+      "api.groq.com",
       "api.anthropic.com",
       "generativelanguage.googleapis.com",
       "openrouter.ai",

@@ -7,7 +7,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { BUILD_VERSION, SETTINGS_VERSION } from "../extension/lib/constants.js";
+import { BUILD_VERSION, DEFAULT_SETTINGS, SETTINGS_VERSION } from "../extension/lib/constants.js";
 import { PET_DIALOGUE_VERSION } from "../extension/lib/pet-config.js";
 import {
   playerAssetsSource,
@@ -22,6 +22,8 @@ import {
   readActivePauseLocks,
   readReloadTrigger,
 } from "./dev-control.mjs";
+import { startMockGatewayServer } from "./e2e/mock-gateway-server.mjs";
+import { PLAYER_SKIP_SCENARIO, selectScenarios } from "./e2e/scenarios/index.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -61,6 +63,8 @@ function profilesDirFor(options) {
 export function parseArgs(argv) {
   const options = {
     target: "both",
+    suite: "all",
+    only: [],
     dev: false,
     headless: false,
     keepOpen: false,
@@ -108,6 +112,22 @@ export function parseArgs(argv) {
         throw new Error(`Unsupported --target=${value}. Use chrome, userscript, or both.`);
       }
       options.target = value;
+    } else if (arg.startsWith("--suite=")) {
+      const value = arg.slice("--suite=".length);
+      if (!["all", "local", "player"].includes(value)) {
+        throw new Error(`Unsupported --suite=${value}. Use all, local, or player.`);
+      }
+      options.suite = value;
+    } else if (arg.startsWith("--only=")) {
+      const ids = arg
+        .slice("--only=".length)
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (ids.length === 0) {
+        throw new Error("--only requires one or more comma-separated scenario IDs.");
+      }
+      options.only = [...new Set([...options.only, ...ids])];
     } else if (arg.startsWith("--video=")) {
       const bvid = arg.slice("--video=".length).trim();
       if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
@@ -122,6 +142,8 @@ export function parseArgs(argv) {
           "Usage: node scripts/e2e-browser.mjs [options]",
           "  --dev                             Pure dev preview mode (separate profile, no E2E assertions)",
           "  --target=chrome|userscript|both   Platform to launch (default: both)",
+          "  --suite=all|local|player          Scenario suite to run (default: all)",
+          "  --only=id1,id2                    Run only specific scenario IDs",
           "  --headless                        Run headless without visible windows",
           "  --headed                          Run with visible windows (default)",
           "  --keep-open                       Keep browser window(s) open after startup for inspection",
@@ -156,9 +178,13 @@ export function normalizeSharedConfig(raw) {
     raw.gatewaySecret && typeof raw.gatewaySecret === "object" && !Array.isArray(raw.gatewaySecret)
       ? structuredClone(raw.gatewaySecret)
       : null;
+  const asrApiSecret =
+    raw.asrApiSecret && typeof raw.asrApiSecret === "object" && !Array.isArray(raw.asrApiSecret)
+      ? structuredClone(raw.asrApiSecret)
+      : null;
   const sharedToken = typeof raw.sharedToken === "string" ? raw.sharedToken : "";
   const sharedTokenOrigin = typeof raw.sharedTokenOrigin === "string" ? raw.sharedTokenOrigin : "";
-  if (!settings && !deepseekKey && !gatewaySecret && !sharedToken) {
+  if (!settings && !deepseekKey && !gatewaySecret && !asrApiSecret && !sharedToken) {
     return null;
   }
   return {
@@ -166,6 +192,7 @@ export function normalizeSharedConfig(raw) {
     settings,
     deepseekKey,
     gatewaySecret,
+    asrApiSecret,
     sharedToken,
     sharedTokenOrigin,
   };
@@ -193,6 +220,7 @@ function configFingerprint(config) {
       settings: config.settings || null,
       deepseekKey: config.deepseekKey || "",
       gatewaySecret: config.gatewaySecret || null,
+      asrApiSecret: config.asrApiSecret || null,
     }),
   );
 }
@@ -937,6 +965,9 @@ export async function applyConfigToChrome(context, extId, config) {
         if (cfg.gatewaySecret) {
           patch.gatewaySecret = cfg.gatewaySecret;
         }
+        if (cfg.asrApiSecret) {
+          patch.asrApiSecret = cfg.asrApiSecret;
+        }
         if (cfg.sharedToken) {
           patch.sharedToken = cfg.sharedToken;
           patch.sharedTokenOrigin = cfg.sharedTokenOrigin || cfg.settings?.sharedBaseUrl || "";
@@ -961,6 +992,7 @@ export async function readConfigFromChrome(context, extId) {
           "settings",
           "deepseekKey",
           "gatewaySecret",
+          "asrApiSecret",
           "sharedToken",
           "sharedTokenOrigin",
         ]),
@@ -1020,6 +1052,9 @@ export async function applyConfigToTampermonkey(context, extId, config) {
   if (normalized.gatewaySecret) {
     entries.push(["biliskip:v1:gatewaySecret", encodeTampermonkeyValue(normalized.gatewaySecret)]);
   }
+  if (normalized.asrApiSecret) {
+    entries.push(["biliskip:v1:asrApiSecret", encodeTampermonkeyValue(normalized.asrApiSecret)]);
+  }
   if (entries.length === 0) {
     return false;
   }
@@ -1074,6 +1109,7 @@ export async function readConfigFromTampermonkey(context, extId) {
           settings: data["biliskip:v1:settings"] ?? null,
           deepseekKey: data["biliskip:v1:deepseekKey"] ?? "",
           gatewaySecret: data["biliskip:v1:gatewaySecret"] ?? null,
+          asrApiSecret: data["biliskip:v1:asrApiSecret"] ?? null,
         };
       }),
     );
@@ -1081,6 +1117,7 @@ export async function readConfigFromTampermonkey(context, extId) {
       settings: decodeTampermonkeyValue(raw?.settings),
       deepseekKey: decodeTampermonkeyValue(raw?.deepseekKey),
       gatewaySecret: decodeTampermonkeyValue(raw?.gatewaySecret),
+      asrApiSecret: decodeTampermonkeyValue(raw?.asrApiSecret),
     });
   } catch {
     return null;
@@ -1307,6 +1344,334 @@ async function verifySkipBehavior(page, rootId, segment) {
   );
 }
 
+function cleanE2eSettings() {
+  return {
+    ...DEFAULT_SETTINGS,
+    autoSkip: true,
+    sharedRead: true,
+    sharedUpload: true,
+    autoUpload: true,
+    petDialogueVersion: PET_DIALOGUE_VERSION,
+  };
+}
+
+async function resetChromeE2eSettings(context, extId) {
+  await withChromeStoragePage(context, extId, (target) =>
+    target.evaluate(
+      async ({ settings, settingsVersion }) => {
+        await chrome.storage.local.set({
+          settings,
+          settingsVersion,
+          deepseekKey: "",
+          gatewaySecret: null,
+          asrApiSecret: null,
+        });
+      },
+      { settings: cleanE2eSettings(), settingsVersion: SETTINGS_VERSION },
+    ),
+  );
+}
+
+async function resetTampermonkeyE2eSettings(context, extId) {
+  const entries = [
+    ["biliskip:v1:settings", encodeTampermonkeyValue(cleanE2eSettings())],
+    ["biliskip:v1:deepseekKey", encodeTampermonkeyValue("")],
+    ["biliskip:v1:gatewaySecret", encodeTampermonkeyValue(null)],
+    ["biliskip:v1:asrApiSecret", encodeTampermonkeyValue(null)],
+  ];
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extId}/options.html#nav=dashboard`, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    await page.evaluate(async (encodedEntries) => {
+      const all = await chrome.storage.local.get(null);
+      const stKey = Object.keys(all).find((key) => key.startsWith("!extdb.@st#"));
+      if (!stKey) {
+        return;
+      }
+      const uuid = stKey.slice("!extdb.@st#".length);
+      for (const [key, value] of encodedEntries) {
+        await new Promise((resolve) => {
+          chrome.runtime.sendMessage(
+            {
+              method: "saveStorageKey",
+              uuid,
+              key,
+              value,
+              removed: false,
+              ts: Date.now(),
+              id: "options",
+            },
+            () => resolve(true),
+          );
+        });
+      }
+    }, entries);
+    await page.waitForTimeout(250);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+async function ensureChromeLocalMockPermission(context, extId) {
+  const extPage = await context.newPage();
+  try {
+    await extPage.goto(`chrome://extensions/?id=${extId}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    await extPage.evaluate(async (id) => {
+      if (chrome?.developerPrivate?.addHostPermission) {
+        await chrome.developerPrivate.addHostPermission(id, "http://127.0.0.1/*").catch(() => {});
+      }
+    }, extId);
+  } finally {
+    await extPage.close().catch(() => {});
+  }
+}
+
+async function attachClosedShadowTracker(page) {
+  // Test-only observer to locate coordinates inside closed ShadowRoot drawers; interactions still use real mouse/keyboard.
+  await page.addInitScript(() => {
+    if (window.__BILISKIP_E2E_SHADOWS) {
+      return;
+    }
+    const orig = Element.prototype.attachShadow;
+    const roots = new WeakMap();
+    window.__BILISKIP_E2E_SHADOWS = roots;
+    Element.prototype.attachShadow = function (init) {
+      const sr = orig.call(this, init);
+      roots.set(this, sr);
+      return sr;
+    };
+  });
+}
+
+async function openUserscriptSettingsDrawer(page, panelId) {
+  const alreadyOpen = await page.evaluate((id) => Boolean(document.getElementById(id)), panelId);
+  if (!alreadyOpen) {
+    await page.locator(".biliskip-player-button").waitFor({ state: "visible", timeout: 20000 });
+    await page.locator(".biliskip-player-button").click();
+    await page.waitForFunction((id) => Boolean(document.getElementById(id)), panelId, {
+      timeout: 10000,
+    });
+    await page.waitForTimeout(250);
+  }
+  const settingsVisible = await page.evaluate((id) => {
+    const sr = window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id));
+    const mount = sr?.querySelector("#settings-mount");
+    return Boolean(mount && !mount.hidden);
+  }, panelId);
+  if (!settingsVisible) {
+    const pt = await page.evaluate((id) => {
+      const sr = window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id));
+      const el = sr?.querySelector("#options");
+      if (!el) {
+        return null;
+      }
+      el.scrollIntoView({ block: "center" });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, panelId);
+    assert.ok(pt, "Missing #options button in userscript panel drawer.");
+    await page.mouse.click(pt.x, pt.y);
+  }
+  await page.waitForFunction(
+    (id) => {
+      const sr = window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id));
+      return (sr?.querySelector("#key-state")?.textContent || "").trim().length > 0;
+    },
+    panelId,
+    { timeout: 10000 },
+  );
+}
+
+function createSettingsDriver({ target, page, panelId, rootId }) {
+  const isDrawer = target === "userscript";
+
+  const clickPointOf = async (selector) => {
+    const pt = await page.evaluate(
+      ({ drawer, id, sel }) => {
+        const root = drawer
+          ? window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id))
+          : document;
+        const el = root?.querySelector(sel);
+        if (!el) {
+          return null;
+        }
+        el.scrollIntoView({ block: "center" });
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      },
+      { drawer: isDrawer, id: panelId, sel: selector },
+    );
+    assert.ok(pt, `Element not found in ${target} settings UI: ${selector}`);
+    return pt;
+  };
+
+  const driver = {
+    async openTab(tabId) {
+      await driver.click(isDrawer ? `#jump-${tabId}` : `#nav-${tabId}`);
+      await page.waitForTimeout(120);
+    },
+    async clickProvider(provider) {
+      const label = provider === "deepseek" ? "DeepSeek 官方" : "兼容接口";
+      const pt = await page.evaluate(
+        ({ drawer, id, targetLabel }) => {
+          const root = drawer
+            ? window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id))
+            : document;
+          const buttons = [...(root?.querySelectorAll("#model-section .bs-seg-btn") || [])];
+          const btn = buttons.find((el) => (el.textContent || "").trim() === targetLabel);
+          if (!btn) {
+            return null;
+          }
+          btn.scrollIntoView({ block: "center" });
+          const r = btn.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        },
+        { drawer: isDrawer, id: panelId, targetLabel: label },
+      );
+      assert.ok(pt, `Provider button not found: ${label}`);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(120);
+    },
+    async click(selector) {
+      const pt = await clickPointOf(selector);
+      await page.mouse.click(pt.x, pt.y);
+    },
+    async fillInput(selector, value, { blur = true } = {}) {
+      const pt = await clickPointOf(selector);
+      await page.mouse.click(pt.x, pt.y);
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Backspace");
+      if (value) {
+        await page.keyboard.type(value);
+      }
+      if (blur) {
+        await page.keyboard.press("Tab");
+      }
+      await page.waitForTimeout(150);
+    },
+    async setToggle(selector, checked) {
+      const state = await driver.query(selector);
+      assert.equal(state.exists, true, `Toggle not found: ${selector}`);
+      if (state.checked !== checked) {
+        await driver.click(selector);
+        await driver.waitFor(async () => (await driver.query(selector)).checked === checked);
+      }
+    },
+    async selectOption(selector, value) {
+      // Playwright locator.selectOption dispatches an untrusted Event("change") which settings-app ignores.
+      // Focusing the <select> and stepping with real Arrow keys fires genuine isTrusted=true change events.
+      const info = await page.evaluate(
+        ({ drawer, id, sel, want }) => {
+          const root = drawer
+            ? window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id))
+            : document;
+          const select = root?.querySelector(sel);
+          if (!select) {
+            return null;
+          }
+          select.scrollIntoView({ block: "center" });
+          select.focus();
+          const options = [...select.options];
+          const targetIndex = options.findIndex((o) => o.value === want);
+          return { currentIndex: select.selectedIndex, targetIndex };
+        },
+        { drawer: isDrawer, id: panelId, sel: selector, want: value },
+      );
+      assert.ok(info && info.targetIndex >= 0, `Option "${value}" not found in ${selector}`);
+      const delta = info.targetIndex - info.currentIndex;
+      const key = delta > 0 ? "ArrowDown" : "ArrowUp";
+      for (let i = 0; i < Math.abs(delta); i++) {
+        await page.keyboard.press(key);
+      }
+      await driver.waitFor(async () => (await driver.query(selector)).value === value);
+      await page.waitForTimeout(120);
+    },
+    async query(selector) {
+      return page.evaluate(
+        ({ drawer, id, sel }) => {
+          const root = drawer
+            ? window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id))
+            : document;
+          const el = root?.querySelector(sel);
+          if (!el) {
+            return {
+              exists: false,
+              hidden: true,
+              disabled: true,
+              checked: false,
+              value: "",
+              text: "",
+              ariaPressed: "",
+              dataState: "",
+              optionValues: [],
+              hasSvg: false,
+            };
+          }
+          return {
+            exists: true,
+            hidden: Boolean(el.hidden),
+            disabled: Boolean(el.disabled),
+            checked: Boolean(el.checked),
+            value: typeof el.value === "string" ? el.value : "",
+            text: (el.textContent || "").trim(),
+            ariaPressed: el.getAttribute("aria-pressed") || "",
+            dataState: el.dataset?.state || "",
+            optionValues:
+              el.tagName === "SELECT" ? [...el.options].map((option) => option.value) : [],
+            hasSvg: Boolean(el.querySelector("svg")),
+          };
+        },
+        { drawer: isDrawer, id: panelId, sel: selector },
+      );
+    },
+    async waitFor(predicate, { timeout = 10000, label = "condition" } = {}) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        if (await predicate()) {
+          return;
+        }
+        await page.waitForTimeout(50);
+      }
+      throw new Error(`Timed out waiting for ${label} in ${target} settings UI.`);
+    },
+    async waitForSaved() {
+      const statusId = isDrawer ? "#settings-status" : "#save-status";
+      await driver.waitFor(
+        async () => {
+          const state = (await driver.query(statusId)).dataState;
+          return state === "saved" || state === "";
+        },
+        { label: `${statusId} saved` },
+      );
+      await page.waitForTimeout(150);
+    },
+    async reloadSettings() {
+      if (!isDrawer) {
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 });
+        await page.waitForFunction(
+          () => (document.querySelector("#key-status")?.textContent || "").trim().length > 0,
+          null,
+          { timeout: 10000 },
+        );
+        return;
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForFunction((id) => !document.getElementById(id), panelId, { timeout: 5000 });
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+      await waitForBiliSkipReady(page, rootId);
+      await openUserscriptSettingsDrawer(page, panelId);
+    },
+  };
+
+  return driver;
+}
+
 async function runTargetVerification(
   chromium,
   target,
@@ -1314,12 +1679,17 @@ async function runTargetVerification(
   outDir,
   windowPosition,
   sharedConfig,
+  mockServer = null,
 ) {
   const isChrome = target === "chrome";
   const rootId = isChrome ? "biliskip-extension-root" : "biliskip-userscript-root";
   const panelId = isChrome ? "biliskip-extension-panel" : "biliskip-userscript-panel";
   const targetOut = path.join(outDir, target);
   await mkdir(targetOut, { recursive: true });
+
+  const selected = selectScenarios({ suite: options.suite, only: options.only, target });
+  const localScenarios = selected.filter((item) => item.suite === "local");
+  const runPlayerSkip = selected.some((item) => item.id === PLAYER_SKIP_SCENARIO.id);
 
   let extensionPath = path.join(ROOT, "extension");
   let userscriptCode = "";
@@ -1347,6 +1717,7 @@ async function runTargetVerification(
     modelRequests: 0,
     biliskipErrors: [],
     checks: {},
+    scenarios: [],
   };
 
   context.on("request", (request) => {
@@ -1362,20 +1733,19 @@ async function runTargetVerification(
   let localOnly = false;
   try {
     if (isChrome) {
-      if (sharedConfig) {
-        await applyConfigToChrome(context, extId, sharedConfig);
-      }
-      const extInfo = await enableChromeAutoSkip(context, extId);
-      assert.equal(extInfo.version, BUILD_VERSION, "Loaded extension version mismatch.");
-      report.version = extInfo.version;
-      localOnly = extInfo.localOnly;
+      // Chrome caches unpacked MV3 service workers in persistent profiles across restarts;
+      // reload the unpacked extension on launch so background.js always matches disk.
+      await reloadUnpackedChromeExtension(context, extId);
+      const manifest = await withChromeStoragePage(context, extId, (p) =>
+        p.evaluate(() => chrome.runtime.getManifest()),
+      );
+      assert.equal(manifest.version, BUILD_VERSION, "Loaded extension version mismatch.");
+      report.version = manifest.version;
+      localOnly = /local trial/i.test(manifest.version_name || "");
       report.mode = localOnly ? "local-only" : "shared-cache";
     } else {
       report.userScriptsPermission = await enableUserScriptsPermission(context, extId);
       await installUserscriptIntoTampermonkey(context, extId, userscriptCode);
-      if (sharedConfig) {
-        await applyConfigToTampermonkey(context, extId, sharedConfig);
-      }
       report.version = `${BUILD_VERSION}.1`;
       report.mode = "shared-cache";
     }
@@ -1387,100 +1757,222 @@ async function runTargetVerification(
       }
     });
 
-    let matched = null;
-    for (const bvid of options.videos) {
-      console.log(`[${target}] Opening https://www.bilibili.com/video/${bvid}/ ...`);
-      await page.goto(`https://www.bilibili.com/video/${bvid}/`, {
-        waitUntil: "domcontentloaded",
-        timeout: 45000,
-      });
-      const diag = await waitForBiliSkipReady(page, rootId);
-      const readyWithAds = diag.dataset?.state === "ready" && diag.markerCount > 0;
-      const readyLocalOnly =
-        localOnly && diag.dataset?.state === "idle" && Boolean(diag.dataset?.subtitleSource);
-      if (readyWithAds || readyLocalOnly) {
-        matched = { bvid, ...diag };
-        break;
+    // 1. Run local settings/LLM/ASR scenarios inside this single browser session.
+    if (localScenarios.length > 0) {
+      assert.ok(mockServer, "Local E2E scenarios require the local mock gateway server.");
+      let settingsPage = page;
+      if (isChrome) {
+        await ensureChromeLocalMockPermission(context, extId);
+        await resetChromeE2eSettings(context, extId);
+        settingsPage = await context.newPage();
+        settingsPage.on("pageerror", (error) => {
+          report.biliskipErrors.push(error.message);
+        });
+        await settingsPage.goto(`chrome-extension://${extId}/options.html`, {
+          waitUntil: "domcontentloaded",
+          timeout: 15000,
+        });
+        await settingsPage.waitForFunction(
+          () => (document.querySelector("#key-status")?.textContent || "").trim().length > 0,
+          null,
+          { timeout: 10000 },
+        );
+      } else {
+        await resetTampermonkeyE2eSettings(context, extId);
+        await attachClosedShadowTracker(page);
+        const initialVideo = options.videos[0] || DEFAULT_VIDEOS[0];
+        console.log(
+          `[${target}] Opening https://www.bilibili.com/video/${initialVideo}/ for local scenarios ...`,
+        );
+        await page.goto(`https://www.bilibili.com/video/${initialVideo}/`, {
+          waitUntil: "domcontentloaded",
+          timeout: 45000,
+        });
+        await waitForBiliSkipReady(page, rootId);
+        await openUserscriptSettingsDrawer(page, panelId);
       }
-      console.log(
-        `[${target}] ${bvid} state=${diag.dataset?.state} markers=${diag.markerCount} subtitle=${diag.dataset?.subtitleSource || "-"}, trying next...`,
-      );
+
+      const ui = createSettingsDriver({ target, page: settingsPage, panelId, rootId });
+      for (const scenario of localScenarios) {
+        const started = Date.now();
+        console.log(`[${target}] Running scenario "${scenario.id}" ...`);
+        try {
+          const outcome = await scenario.run({
+            target,
+            context,
+            page: settingsPage,
+            extId,
+            mockServer,
+            ui,
+          });
+          const elapsedMs = Date.now() - started;
+          report.scenarios.push({
+            id: scenario.id,
+            title: scenario.title,
+            suite: scenario.suite,
+            status: "passed",
+            elapsedMs,
+            assertions: outcome?.assertions || [],
+          });
+          console.log(`[${target}] Scenario "${scenario.id}" PASS (${elapsedMs}ms)`);
+        } catch (error) {
+          report.scenarios.push({
+            id: scenario.id,
+            title: scenario.title,
+            suite: scenario.suite,
+            status: "failed",
+            elapsedMs: Date.now() - started,
+            error: error.message,
+          });
+          throw error;
+        }
+      }
+
+      if (isChrome) {
+        await settingsPage.close().catch(() => {});
+        await resetChromeE2eSettings(context, extId);
+      } else {
+        await page.keyboard.press("Escape").catch(() => {});
+        await page
+          .waitForFunction((id) => !document.getElementById(id), panelId, { timeout: 5000 })
+          .catch(() => {});
+        await resetTampermonkeyE2eSettings(context, extId);
+      }
     }
 
-    assert.ok(
-      matched,
-      `[${target}] No benchmark video reached expected ${localOnly ? "idle+subtitle (local-only)" : "ready+markers"} state.`,
-    );
-    assert.equal(matched.hasPlayerButton, true, `[${target}] Missing native player button.`);
+    // 2. Run real Bilibili player/panel/skip/local-cache scenario if selected.
+    if (runPlayerSkip) {
+      const playerStarted = Date.now();
+      const playerAssertions = [];
+      if (isChrome) {
+        if (sharedConfig && localScenarios.length === 0) {
+          await applyConfigToChrome(context, extId, sharedConfig);
+        }
+        await enableChromeAutoSkip(context, extId);
+      } else if (sharedConfig && localScenarios.length === 0) {
+        await applyConfigToTampermonkey(context, extId, sharedConfig);
+      }
+
+      let matched = null;
+      for (const bvid of options.videos) {
+        console.log(`[${target}] Opening https://www.bilibili.com/video/${bvid}/ ...`);
+        await page.goto(`https://www.bilibili.com/video/${bvid}/`, {
+          waitUntil: "domcontentloaded",
+          timeout: 45000,
+        });
+        const diag = await waitForBiliSkipReady(page, rootId);
+        const readyWithAds = diag.dataset?.state === "ready" && diag.markerCount > 0;
+        const readyLocalOnly =
+          localOnly && diag.dataset?.state === "idle" && Boolean(diag.dataset?.subtitleSource);
+        if (readyWithAds || readyLocalOnly) {
+          matched = { bvid, ...diag };
+          break;
+        }
+        console.log(
+          `[${target}] ${bvid} state=${diag.dataset?.state} markers=${diag.markerCount} subtitle=${diag.dataset?.subtitleSource || "-"}, trying next...`,
+        );
+      }
+
+      assert.ok(
+        matched,
+        `[${target}] No benchmark video reached expected ${localOnly ? "idle+subtitle (local-only)" : "ready+markers"} state.`,
+      );
+      assert.equal(matched.hasPlayerButton, true, `[${target}] Missing native player button.`);
+      playerAssertions.push("player-button-and-markers");
+      if (!options.allowModel) {
+        assert.equal(report.modelRequests, 0, `[${target}] Unexpected paid DeepSeek API request.`);
+      }
+      assert.equal(report.biliskipErrors.length, 0, `[${target}] BiliSkip pageerror detected.`);
+
+      report.video = {
+        bvid: matched.bvid,
+        title: matched.title,
+        state: matched.dataset.state,
+        cacheSource: matched.dataset.cacheSource,
+        subtitleSource: matched.dataset.subtitleSource,
+        markerCount: matched.markerCount,
+        firstMarker: matched.firstMarker,
+      };
+
+      await page.screenshot({ path: path.join(targetOut, "player-ready.png") });
+
+      // Open drawer with a real trusted user click.
+      await page.locator(".biliskip-player-button").click();
+      await page.waitForFunction((id) => Boolean(document.getElementById(id)), panelId, {
+        timeout: 10000,
+      });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(targetOut, "panel-open.png") });
+      report.checks.panelOpened = true;
+      await page.keyboard.press("Escape");
+      await page.waitForFunction((id) => !document.getElementById(id), panelId, { timeout: 5000 });
+      report.checks.panelClosed = true;
+      playerAssertions.push("panel-open-and-close");
+
+      // Test real skip behavior when Chrome autoSkip is enabled and ad markers are present.
+      if (isChrome && matched.firstMarker) {
+        const skipResult = await verifySkipBehavior(page, rootId, matched.firstMarker);
+        report.checks.autoSkip = skipResult;
+        if (skipResult.attempted) {
+          assert.equal(
+            skipResult.jumpedToEnd,
+            true,
+            `[${target}] Expected seek into ad to skip near ${skipResult.expectedEnd}, got ${skipResult.currentTime}`,
+          );
+          playerAssertions.push("auto-skip");
+        }
+      }
+
+      // Reload and confirm persistence / clean re-mount with zero API calls.
+      await page.waitForTimeout(1500);
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
+      const reloaded = await waitForBiliSkipReady(page, rootId);
+      if (matched.dataset.state === "ready") {
+        assert.equal(
+          reloaded.dataset?.state,
+          "ready",
+          `[${target}] Reload did not reach ready (${JSON.stringify(reloaded.dataset)}).`,
+        );
+        assert.equal(
+          reloaded.dataset?.cacheSource,
+          "local-cache",
+          `[${target}] Expected reload to hit local-cache, got ${reloaded.dataset?.cacheSource}`,
+        );
+        report.checks.reloadLocalCache = true;
+        playerAssertions.push("reload-local-cache");
+      } else {
+        assert.equal(
+          reloaded.hasPlayerButton,
+          true,
+          `[${target}] Reload lost native player button.`,
+        );
+        assert.ok(
+          reloaded.dataset?.state === "idle" || reloaded.dataset?.errorCode === "NO_SUBTITLE",
+          `[${target}] Unexpected reload state in local-only mode: ${JSON.stringify(reloaded.dataset)}`,
+        );
+        report.checks.reloadState = reloaded.dataset?.state;
+      }
+      if (!options.allowModel) {
+        assert.equal(
+          report.modelRequests,
+          0,
+          `[${target}] Reload triggered unexpected model call.`,
+        );
+      }
+      report.scenarios.push({
+        id: PLAYER_SKIP_SCENARIO.id,
+        title: PLAYER_SKIP_SCENARIO.title,
+        suite: PLAYER_SKIP_SCENARIO.suite,
+        status: "passed",
+        elapsedMs: Date.now() - playerStarted,
+        assertions: playerAssertions,
+      });
+    }
+
     if (!options.allowModel) {
       assert.equal(report.modelRequests, 0, `[${target}] Unexpected paid DeepSeek API request.`);
     }
     assert.equal(report.biliskipErrors.length, 0, `[${target}] BiliSkip pageerror detected.`);
-
-    report.video = {
-      bvid: matched.bvid,
-      title: matched.title,
-      state: matched.dataset.state,
-      cacheSource: matched.dataset.cacheSource,
-      subtitleSource: matched.dataset.subtitleSource,
-      markerCount: matched.markerCount,
-      firstMarker: matched.firstMarker,
-    };
-
-    await page.screenshot({ path: path.join(targetOut, "player-ready.png") });
-
-    // Open drawer with a real trusted user click.
-    await page.locator(".biliskip-player-button").click();
-    await page.waitForFunction((id) => Boolean(document.getElementById(id)), panelId, {
-      timeout: 10000,
-    });
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(targetOut, "panel-open.png") });
-    report.checks.panelOpened = true;
-    await page.keyboard.press("Escape");
-    await page.waitForFunction((id) => !document.getElementById(id), panelId, { timeout: 5000 });
-    report.checks.panelClosed = true;
-
-    // Test real skip behavior when Chrome autoSkip is enabled and ad markers are present.
-    if (isChrome && matched.firstMarker) {
-      const skipResult = await verifySkipBehavior(page, rootId, matched.firstMarker);
-      report.checks.autoSkip = skipResult;
-      if (skipResult.attempted) {
-        assert.equal(
-          skipResult.jumpedToEnd,
-          true,
-          `[${target}] Expected seek into ad to skip near ${skipResult.expectedEnd}, got ${skipResult.currentTime}`,
-        );
-      }
-    }
-
-    // Reload and confirm persistence / clean re-mount with zero API calls.
-    await page.waitForTimeout(1500);
-    await page.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
-    const reloaded = await waitForBiliSkipReady(page, rootId);
-    if (matched.dataset.state === "ready") {
-      assert.equal(
-        reloaded.dataset?.state,
-        "ready",
-        `[${target}] Reload did not reach ready (${JSON.stringify(reloaded.dataset)}).`,
-      );
-      assert.equal(
-        reloaded.dataset?.cacheSource,
-        "local-cache",
-        `[${target}] Expected reload to hit local-cache, got ${reloaded.dataset?.cacheSource}`,
-      );
-      report.checks.reloadLocalCache = true;
-    } else {
-      assert.equal(reloaded.hasPlayerButton, true, `[${target}] Reload lost native player button.`);
-      assert.ok(
-        reloaded.dataset?.state === "idle" || reloaded.dataset?.errorCode === "NO_SUBTITLE",
-        `[${target}] Unexpected reload state in local-only mode: ${JSON.stringify(reloaded.dataset)}`,
-      );
-      report.checks.reloadState = reloaded.dataset?.state;
-    }
-    if (!options.allowModel) {
-      assert.equal(report.modelRequests, 0, `[${target}] Reload triggered unexpected model call.`);
-    }
     report.ok = true;
 
     return { target, context, page, extId, rootId, panelId, report };
@@ -1518,6 +2010,11 @@ async function launchDevTarget(chromium, target, options, windowPosition, shared
 
   try {
     if (isChrome) {
+      // Refresh unpacked MV3 service worker ScriptCache so persistent dev profiles never boot stale background.js.
+      const reloadInfo = await reloadUnpackedChromeExtension(context, extId);
+      console.log(
+        `[dev][chrome] Refreshed unpacked extension on launch (${reloadInfo.reloadedVia}).`,
+      );
       if (sharedConfig) {
         await applyConfigToChrome(context, extId, sharedConfig);
       }
@@ -1824,13 +2321,11 @@ async function restorePageState(page, rootId, panelId, state) {
   }
 }
 
-export async function reloadChromeSession(session) {
-  const activePage = resolveActivePage(session);
-  const savedState = activePage ? await capturePageState(activePage, session.panelId) : null;
-  const extPage = await session.context.newPage();
+export async function reloadUnpackedChromeExtension(context, extId) {
+  const extPage = await context.newPage();
   let reloadedVia = "developerPrivate.reload";
   try {
-    await extPage.goto(`chrome://extensions/?id=${session.extId}`, {
+    await extPage.goto(`chrome://extensions/?id=${extId}`, {
       waitUntil: "domcontentloaded",
       timeout: 15000,
     });
@@ -1858,11 +2353,11 @@ export async function reloadChromeSession(session) {
         }
       }
       return { supported: true, error: "" };
-    }, session.extId);
+    }, extId);
 
     if (!result.supported) {
       reloadedVia = "runtime.reload";
-      const worker = session.context.serviceWorkers()[0] || null;
+      const worker = context.serviceWorkers()[0] || null;
       if (worker) {
         await worker
           .evaluate(() => {
@@ -1878,6 +2373,23 @@ export async function reloadChromeSession(session) {
   }
 
   await new Promise((resolve) => setTimeout(resolve, 400));
+  if (context.serviceWorkers().length === 0) {
+    await context.waitForEvent("serviceworker", { timeout: 10000 }).catch(() => {});
+  }
+  return { reloadedVia };
+}
+
+export async function reloadChromeSession(session) {
+  const activePage = resolveActivePage(session);
+  const savedState = activePage ? await capturePageState(activePage, session.panelId) : null;
+  const { reloadedVia } = await reloadUnpackedChromeExtension(session.context, session.extId);
+
+  const extPrefix = `chrome-extension://${session.extId}/`;
+  for (const page of session.context.pages()) {
+    if (!page.isClosed() && String(page.url() || "").startsWith(extPrefix)) {
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+    }
+  }
   const targetPage = resolveActivePage(session);
   if (targetPage) {
     await targetPage.reload({ waitUntil: "domcontentloaded", timeout: 45000 });
@@ -2271,6 +2783,7 @@ async function main() {
   const sessions = [];
 
   if (options.dev) {
+    await syncPlayerAssetsIfChanged();
     try {
       for (const [index, target] of targets.entries()) {
         const pos = { x: index * 760, y: 40, width: 740, height: 860 };
@@ -2310,6 +2823,16 @@ async function main() {
   const outDir = path.join(OUTPUT_ROOT, stamp);
   await mkdir(outDir, { recursive: true });
 
+  const needsMockServer = targets.some((target) =>
+    selectScenarios({ suite: options.suite, only: options.only, target }).some(
+      (scenario) => scenario.suite === "local",
+    ),
+  );
+  const mockServer = needsMockServer ? await startMockGatewayServer() : null;
+  if (mockServer) {
+    console.log(`[e2e] Started local mock LLM/ASR gateway at ${mockServer.baseUrl}`);
+  }
+
   const reports = [];
   try {
     for (const [index, target] of targets.entries()) {
@@ -2321,6 +2844,7 @@ async function main() {
         outDir,
         pos,
         sharedConfig,
+        mockServer,
       );
       reports.push(session.report);
       if (options.keepOpen) {
@@ -2333,12 +2857,21 @@ async function main() {
     await writeFile(summaryPath, `${JSON.stringify({ reports }, null, 2)}\n`, "utf8");
     console.log("\n=== E2E Summary ===");
     for (const item of reports) {
-      const sourceText = item.video.cacheSource
-        ? `${item.video.cacheSource}->local-cache`
-        : `${item.mode}(${item.video.subtitleSource || "no-sub"})`;
-      console.log(
-        `  [${item.target}] PASS | mode=${item.mode} | video=${item.video.bvid} | source=${sourceText} | markers=${item.video.markerCount} | brand=${item.video.firstMarker?.brand || "-"} | apiCalls=${item.modelRequests}`,
-      );
+      const passedCount = (item.scenarios || []).filter((s) => s.status === "passed").length;
+      const totalCount = (item.scenarios || []).length;
+      const scenarioIds = (item.scenarios || []).map((s) => `${s.id}(${s.elapsedMs}ms)`).join(", ");
+      if (item.video) {
+        const sourceText = item.video.cacheSource
+          ? `${item.video.cacheSource}->local-cache`
+          : `${item.mode}(${item.video.subtitleSource || "no-sub"})`;
+        console.log(
+          `  [${item.target}] PASS | scenarios=${passedCount}/${totalCount} [${scenarioIds}] | video=${item.video.bvid} | source=${sourceText} | markers=${item.video.markerCount} | apiCalls=${item.modelRequests}`,
+        );
+      } else {
+        console.log(
+          `  [${item.target}] PASS | scenarios=${passedCount}/${totalCount} [${scenarioIds}] | apiCalls=${item.modelRequests}`,
+        );
+      }
     }
     console.log(`Report & screenshots: ${summaryPath}`);
 
@@ -2354,6 +2887,9 @@ async function main() {
   } finally {
     for (const session of sessions) {
       await session.context.close().catch(() => {});
+    }
+    if (mockServer) {
+      await mockServer.close().catch(() => {});
     }
   }
 }

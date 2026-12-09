@@ -739,7 +739,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
 // extension/lib/constants.js
-var BUILD_VERSION = "1.0.1";
+var BUILD_VERSION = "1.1.0";
 var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
 var MAX_BYTES = 4 * 1024 * 1024;
 var DEFAULT_SETTINGS = Object.freeze({
@@ -755,6 +755,11 @@ var DEFAULT_SETTINGS = Object.freeze({
   autoAnalyze: false,
   autoSkip: false,
   asrEnabled: false,
+  asrProvider: "local",
+  asrApiUrl: "",
+  asrApiProtocol: "openai_audio",
+  asrApiModel: "",
+  asrApiNoKey: false,
   asrUpload: true,
   asrModelSource: "biliskip",
   asrConcurrency: 2,
@@ -774,6 +779,8 @@ var PRICING = Object.freeze({
 });
 
 // extension/lib/asr-config.js
+var ASR_PROVIDERS = Object.freeze(["local", "api"]);
+var ASR_API_PROTOCOLS = Object.freeze(["openai_audio", "chat_audio"]);
 var ASR_MODEL_PATH = "/models/sensevoice-small-int8/c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51.onnx";
 var ASR_MODEL = Object.freeze({
   url: `https://biliskipad.bakapiano.com${ASR_MODEL_PATH}`,
@@ -995,6 +1002,267 @@ function sharedOrigin(value) {
     "请填写 HTTPS 公开域名根地址，例如 https://cache.example.com。"
   );
   return url.origin;
+}
+
+// extension/lib/asr-test-sample.js
+var ASR_TEST_MULAW_8K_BASE64 = [
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////////",
+  "////////////////////////////////////////////////////////////////////////////////////fn7/",
+  "/////////////////////////////////////////////////////////////35+fv////9+fv9+fn59fn7//n5+",
+  "/////v7+//7+/v3+/v7+/v7+/v7+/v7+/v/+/v/+/35+//////9+fv9+fn5+/35+fv//fn5+fn5+fX59fn19/n19",
+  "fX19fX18fX1+fX18fHx8fHx7e3x8fHx6ent6enp6e3t7e3t7e3t7e3p7fHx9fXx9fn1+fn7///7+//79/v79/fz9",
+  "/f38/fz9/P38/Pz7+/z8/Pv7/Pv6+vr6+vr6+vr6+vr6+vr5+vv6+/v7/Pz8/f79/f79/n5+/35+fn19fn19fn18",
+  "fX19fX18fH19fXx8fn59fn19fX19fX59ff9+fHx+fn18fX1+fX57fH59fn19/359fX7/fX18fX19/v99/37+/v7/",
+  "fn5+ffz/fvv+fX7//v3++/79fn79+/38/H3+/P59fvz+/fv8/v3+/fz+/v38/v38/f1+fv7+/n58e33+fv3+//76",
+  "e3Z7+v7//Hx5fv/9/H5+/P17evz+fPr7fHt7e3x7/P59fH79/Hx+fv39fnx9e377/nh8/X1+fHh5enp9fvx6//p4",
+  "e/d+/v3+/nl5e3f+/nr/d3v6/vz7ffX+/fp3ffl+8X798/7793f3+Hx8e/V8ePH38v1983F4env9c3ru//Xu8/X8",
+  "/fZsfXn482337vzu/Ozxc3n8d/j1fO/0fnhu7/pqcfV1ZXT57fz/73Xz93nx8O50cv35b2jzfWxrbO/3evDv/vRs",
+  "cuRz+vlu52x+6P7sfnV6cf/98uvt9vD37O3v6Wz3fmV0bO1wYXxpfmdt4nt5+m7r+Gnk92vwYPzvaep8dvtxcH7q",
+  "ePDucvN29uZqeuVpafP97m754mJs/np98en29+Pe6PXr/XNdXmphdnl4fGt17fLye2RlY11z/nPv/tz/YeHnbG7m",
+  "V2vac9PS3N3+3NN7VtX7TFPr3F112eFaUuX5Y11+4lhdZuNleVx25Fd45OH7bOFn+9v03Ofqel9qz+hx+Nj1RW3X",
+  "52xV7dJsXc/ZW2phXPdgR+rVamn+1dbfcHphZ2lX5svqTtbM8FpK2s5je2fe0m1I2M9bb/TX2ETfz9tWUs9X4dTd",
+  "TM7jXPXe2V5l3k1HuthGzcVXSHDRVVrfa0fdzu5N2clcbfD3TGVVTWXi4Fbw18/bedl3YWTyemdP5MxmbWL61XRg",
+  "525mftXkUF7V2VpIWs7PUE7gyOpb6s7J60lM285ZRkzPy9nozs/RZ1Fg6ntOXnn/Z2Ply+ju2+pjcVBPWm5dT97L",
+  "5tnrWHzV3UtTWl/dz9dz6urZ4HBbUl78+VhW7cbLWFZ23n5fTEzv03fi9Whe683P61hh6tpbUU9Ra+lkTl3dydlU",
+  "TdXE2l/yysnXbVfv0NVWRk5hblFDRVjick5Yz7y81O7MvLvYR0Xbwug9NkBQTDkyOUv+W1B4v66qrri2rKu17kpQ",
+  "bE8wJiElKSkpLTlnu66lnpydoqy4vcC+0UwxJyMjIR4ZGB40vqmhn5uZmqKwwr20s8RJLyclJCAcFxQaKsOlnZyb",
+  "mpqfrcfiwrW42jkrJiYgGxURGCXCpJqZmJmborPWW8m2r8JILSclIh0UDxQks52XmJmanKTAST7Ksaq9SCsoKSQc",
+  "EA4ULaiamJuampuo1TtBvKus3DYrLi0jGA4NFzegmZWZmZqfs0AzP7mtrddENzcuHxYNDhpbnpiWmZecos84L2a0",
+  "qrV+Rz9ALBwRCw8fupqVlJeWnKlFLy3ctKy7cVZGPyUZDgsQJaqYkpOVl5+3NCovxrGru8fZUTEdFQ0KEimilY+S",
+  "k5eiziknM722sL+5vlYpGBMNCxIsm5CNkpWap/YkJzazrqzBuLpRJBQQCwwYTZmRjpOTnq81JSpFs6+or6vqLxoU",
+  "EAoMGq2RjY+TlJ3IIR0pzrCsraupzyoYFA4IDSSej46SlJSkQR0hOLu1rqqjrEghFxQMCBJLlY+QlZOYtikdLVfE",
+  "wq6korwuHRoWCgoar5GSlJSRnFcfIT/dz7+pnqRcJBoYEAgNKJ6Qk5SRkacyHixJTnq1oaCzOSYdGA0HEjublZSP",
+  "j5bALCc3OT7CqKGszTspGxQLChhKnJeSj5Caxz4zPi82wqmls/E5JxoRCQ0hwJ2akI6Pn9pHPTMnN76qrsDcRSsZ",
+  "EAsRJMyimpCPkp+z2U4yKz7NusrgTz8qHBUPGirKrZ+WlZejqbfHQDtQ+mJFSkQ7KR8aFiEt3rupnZuboqGrtFVI",
+  "WFBGOj49PismHh4nLFR1r6mmoKSfp669x8NbRzk5NDAsKiYfKS1MZs+urKGlpKassMLB6FE/NzQuLywpJiYzOlVk",
+  "vK6rp6ilqbO7x8V9Sj04My8xKycjLjU/SOawq6appairtL3B4ltCQTU0NS0tJikyL0NJvrGspqmkqq+1vMLlTD88",
+  "Mi8wLComLTI0TFu3sKmlqKassLK8wF5SQTYvLi8oJiQvMj9Pz7GtpaWlp62utb7ZU1Q4LyksKyckJTEvPFW6rqek",
+  "oKOmqbK0x9lcTjgsJSosJyIgMiw7R8GmpaCfn6Sqr6/E5FhNNSciISwkHR4zN1m4pZ6nn5+rv7e1aWfdxkFAQyoi",
+  "ICAYGi88w6qam52cn7HbveNY68ffVk8wKCgjGxYdLDK+opydmZ6ntcPN577cyMZcPjgqJCMYEyUpNq6fnpyYo6eu",
+  "xNrL10jP3Ec7OTAqJh0UICoqvKainZigo6W2wsDcRtz+SVBBMzAoHxgZKCA9ramgmZujn623t9pKYd1CXlU4PTMn",
+  "HhceIyHuuKqem5+doK6tv9xMck1KYTxFPjIqHxggICB9y7KfnqKboaupu9TjUEFXSDxOQjwvJBoeJB1GW8GloKGb",
+  "n6SftrTQTEQ+Ozk/P0Y4LiAcJh4iRTq9pqeemqCboK+rflNRNjQ7N0BHOzMlHiceITcrz7eun52emp6lpsfMUzY4",
+  "NDdBO0kyLSUdKBwnLjHSvKminJubnKCpsNJLPi85OTlKPDwtJCAmHCMoJl9PtKihm5qbmp+nr9dWPjE7Njw+OzQt",
+  "IiEoGiohKEc+tqmjmpial56hqcLXQDo6MDc5MDEpHyIjGyQfJTk7uqylmZqYlZ2cpri7P0QzMTkvNzAqJx4mHh0n",
+  "HS83SbKtoZmclJecmqurwk1VMjk0MTUsKCMeIhwdIR0rMEC3s6Kbm5WYmZmlprbn9jk5Ny81LCkoHSMfHCMdJy46",
+  "y7eonZ2XlpmYn6WuzO1ANzwwMzMqKCAfIRwfHh4qK0zBtqCdmpWYlpqfo7K95kRCNzM1LSomHx4fGh4dHikqR8q2",
+  "op6alpiXmp2irbbSYEE8NjAuKSYhHiAcHR8cJCkwbsasoZ6YmJeXm5ylq7XQ7Uc7OC8tKCQiHR8dHB8dISgsT9ew",
+  "paCamZiXm5ugqK3By1tBQDMvLSYlIB8hHB8eHigoOmrHqqWempqYmpydpqu1zvBMPDoxLSwlJiAgIR0gHiEoLEbx",
+  "tqejm5uZmJycoqmtw85fREA2Mi8qKCQfJB4fIB0mKDFW2K6moZqcmZqdnairts3dTkM/ODUxKyokIyYeIx8gKSg8",
+  "Ysiqp5+bnJmdnqCrr77icUY+PzU0MSosJCYmHiYfJCorSGq6qqWenJuanp6krLHL5Vk9QDkzNC4qKiEoJB8oHigr",
+  "LlPWt6ijnpucnJ6hp667z2dEQjo5NTEvKysjLCIkKB8uKjb81LGmpp2dnpujoqm6uHRPTzc+OS86LC4sJDMiKykk",
+  "NC1F98avqKafoKCgpqexusltUEc9Pzk3OjA0Ky0vJTEmLDAwU1u8s6unpKKipKessb/Q7UdPPD48NTwvNy0wMSo0",
+  "KjIzOE3nxLisraWoqKaurLe+x2tgTD9DPjpAMj8wMjwrOzEyPTlLYdDGtbatq7GqsbC0vr/S3ltgSE9EQUQ3PDc2",
+  "Njg4OD85U01vyc+7u7q1uLa3u7y8w8TK2NtsaFNITjxCPTdAOT8/P01HVl9p4eDPzsnExsDCw8DFx8vQ1O34ZFZV",
+  "TktMSUlNSk5TT1dbYGjx/end3tTa1dLV19bX4Nzr8PRxbGlmXl9hXV5eX2Nka2twb/z4/e/t7e3k6uvr7Onu7+v9",
+  "9fNy/nVpbWlsZm5ubnhye/l8+Xj993P4fHL9/nv6+3v2++/vfOP77uH86f387v508G1nc3l4fXFs7mr+ff1wa/tu",
+  "cvLr+Xzo93vq+fR66nP47XP5+W9b535deulrXt74+eTobm7ddunl9W7y/ezr8PhoePxw7H5kdmvr7nb+6+Zfa+Zl",
+  "zNZ5aejuadz+X2B1X3p3ZGLgYnHiX23m6Vvke2R29npy+2fq4/lo6/Zm6fdRbv5n3tJnae1WVeVQYPNp69/R9t7P",
+  "XlRpdlNO3Fxa09Xg2cngedt5TPnoSFhWeU5002ft699y53P5bVtvZOnl8tTP3dfa63zhbVdgT2FZUvRoaWhrY3z5",
+  "6eLk1fTLyMvAw8PO0tZre1RFPjo+Mi40NC88SE3btrSqo6aip6etsLrfXjsuKSggHhwXHyYqZLutppuam5ibo6Ws",
+  "zc9QPjI0KikmHhkVHh0mUdOuoJublpmenqq96Vk3MjkxMSwqIBgSGx0fVMKtnpiZlpadoKa8W047Ljo4MzAuJBwW",
+  "Fh4eMciyo5qYl5eaoKav2Eo8NS8+Ni80Jx4YFh0dLmqzqJyYmZWbnais50pBNjU4PzQ2LiIcFRwfH0/Fr6GYnJeY",
+  "n6CqwFpZNTg5Njo4MSwkGBofHS3lyK2cnZ2XnaSfr9/OSDQ+ODA9NjErIxodJB43Wcaunp6dmJ+gprXK6Eg6PjQx",
+  "ODc2LyYeJSAlNj7TsKemnp6goaWuuMZrRzozOzUxNzMoJSYlIzZBSM6vq6eeoqClprS6yP5FNTouM0ExLzErLDEu",
+  "OUpP7MO7s62tq6ystqy858tUQ0tUMDlEOTE6NzU8REFJ2+rcxr++tbK6t7HGvLxsytA+R087P0FHQElQT1pHYVhW",
+  "a+Jb3sjcyr29w73E2cxv7mVjQk1XRG7mXl3hTVN8/kri7Nbu2Obp2XnIaW7+b2DcX2xo6dxe7Frt+PPcX9Xte1Ne",
+  "+unuUd1edF1qWOJ4SG1U39zd+2JhYdXh8HzhTtbsUN1Xcl7scFR9YWhofO5jaOttWejxYmPaW+Xhcm131Gjs5vV5",
+  "6Gb0cWr69l5ybWVlb3dXe3Fq7f3u3/Ds3ev25+fu/OhpePR2X/z2d3D783j7enVk/3N5+uF+6v1p6+zm6Ol2dfVf",
+  "+fX73nT++OBt9u9tduxu9+Vv8/Hu/uTzdPL4cfnx+u35enH27nXz9XR37m/udG7rfXNu/GfpefJpbmrq9f/tZ3Bt",
+  "9XjsfHR8e/73+Gv8/X55fmBv7Wv0+W31fHZ89m5n7Hvw83hs6u1y+3h0bftw+Ghz+nll/Pt7eXxy+nx87XRwbnH5",
+  "/m998u1zfG3/avT4evv89vnpdnbveXF0dvZy9+7oevfmdvLzd/58eHVzaXP0aPL48ez8+XV57vvy7up4+/P56e/v",
+  "7Hnw6Gl0/HtnaP1v3t3wdPNr4+h37nJhaeZs7nl+aex5deN5cXd0b+/8bPL8dPx8XOXiZ997a3Djbl7nW+/ma2fh",
+  "c3zlYl/rZl3oa13e5mpk5mvl3FhpdGdrZV30fODn8N9r7fba8P51V1pW83xxXOjyetl7ZH1fWHRoeGLeVftvbH3r",
+  "32Ph++z67ffgZuN54d7z0W9aX19Jc93k1tRv+OlSeOVPTupNRcjXZNjMWd/Bz8i/vdDL2FlRV05JU0E1Li4qLzg1",
+  "ZM3TvqmsqaSnrK+xvLu/yuBqVDozNjQhHh4XFB02MrmepaOcoLekq76tpbG1pbbPwb1jWV8xJyQdGRobFRIkQ8ar",
+  "mqCvqq3V2qitr6qlr6+lsMvSvV9JSEAzJiEcIR0WFBEcOqiZl56q1TlYzqaem6Crr8XFxq+usrXLSC82OTQpHyAe",
+  "GRcSEiDVoZmYm7NLT+WzqJuaoK3DwWPYta2ur7VrNjlGPTgrJx8eHxsbFhIguZ6VlZu4LTjQrJ6ZmKbZUFNcxK6n",
+  "r9PfQj1N0MJJLyceHR0mKiIaERo/pJiZma1EMkyupZyan7g9RlzeuKyquO5HXNPRvc9BKB8iKTg4LSYaFxATPp6Q",
+  "l6KybkdLtqCgpay1ykztwLbC2bu7293Hvr97TDcpJCUuRE06KhsWFBEespKOnK7YQTM1rZuZoLO8Tz084K6vut3M",
+  "vl56y7e6TjYwMC4tMj47LCoiHRcTHs+bk5ietE4tMPCun56hrMhGPkrgw7u2ucbQ4MnF0OxeXkI2MjM6OTIvLisg",
+  "GhQQGFGaj5Kbr1ArJjLBoZycoKzCQDxM0L3BubjC7E3TvL3VSkpGPz44REo+NiopJiEcFRATL6GSkJefuTonKkq5",
+  "qaCcnq3NWUc/QG23rrG5wtB6WF518HJr6k47ODk5NC4rJyIcFhEVNqKUkZWbsTwpK0Dct6qhoKmyv/RHPUfeycS9",
+  "ubTB7FtOW09NTEpQQT0+Ni8pJSMdGRYcVqicmJiareJHPEE9ebevq6inrL/T7E9DQWbIycXBu7rNcFZLQTk6OzYy",
+  "Li4tJyQfHR0mY7innpyeqLG73E1CSGf8xLKxr66uss3dXUlPQW/S1cK3ucbI1Vg/My4sKiopJiAeHyI84r6ooqGk",
+  "qquuy+DrVFJU3szDubOyuL7BxNjs0uFb6d7d6m98VUg+NTExLi8yLCwuLzlISu7Lxbu/vLS6v7y+xMzc0tLhzMjL",
+  "x8vU3Ofz/fN7a1Z5/FZ272BaY1pfYFVeWU9PUlVYX19m6+Hr5Nne7+nh7Pt7/ff6+/j58H5vdnh2b3R9e3D8/Hjw",
+  "fv10733v1Vtu/GnueW59a2rvbXX8bXz2aWXyY/58auZkfe1r7Wjr71fd/V3m313cdGftaNdiW9Rb+XtdbfD5Y+FX",
+  "+eDtUP3PS/TwV9pP1l9N19ROyu5ny0TSbOnuXMtMXsxjyebeW2nUZG/VdF7YT81WWb00vtU7tDjE5jq6SHJ94VPK",
+  "+E/PTetP4GNydlvSX2T7wC+vSD+vNuLFQM9LwFROtTKxPO2/Q9xOujnOYvnkVM1fR9HMPLn4RrM6z9721D+3PWu8",
+  "OLfNVtPMa1Bty/xJxl0961zdUl3dWmxk4tzsY+dDT9hEZWh6x0DQwzzFXkvBOV/ANsrZRcTpS73NRc5XQNtmbW3J",
+  "Pr/IQcDPdkK9RFTxSrdL1r/cdVrQadJIyW5cvkvj581n3OZI23xJfcBS0sxYdHBlQ7Y/5LU299tlTsP1e85Iylxj",
+  "4XDPRfN7Tcfy2exP2k3r0k7GXNnQQNjpb+jzZEroXWzUTt1QV0rmxEm580zbTPZX0FhkwzjayUm6zFFQRWhW23tj",
+  "v0vc9ja82129zz5I3E1PwclQyzlNWkWxakLBSjXu5DfKrUtAYdhLZ8M/WL1eNMi0NsawLFXETtroSV632HvMVTNP",
+  "z1q2zNHJNEFN0szt4EHcYFnearK5M1FyNOq+zNTD3jU8uEFJs+tAWtk/3mB7u+NPStC5Skm3NcqpKkKoOU+tPjXc",
+  "bC+x1TynbzhpNivCos0/wkUw4M3E5u+9OSzbpmN2rzIqzb5CsVhEvCo6rOFLr9QzMVa6Ytq0O/CzOeTeS8FHVe1I",
+  "ublcPUFEW69hSTtCrb3Avi8sV9DD2bK/Lma5O862Kjiy0rRSPLEzLb6/P1fX69W6bzRv7/S+e31Q6cU33KznOLpI",
+  "O8TUsUwszrM9M8FZRbmwOCHcwEq1t1VrxUtNqrQv7LYx27LbQi7EOS+28Gc0PbbMNTnrTsPKz83EcUpPXqS2NszH",
+  "U62vUjUoOrjwOMtGKetLXsI5RTkpw6mzrFk467CkvVy/zOO/s+soO0/g1yg3YCwnM0c1d74w6rXPsr+xnavPUteo",
+  "qrjDYDlD11Q0OzkoKS42KB4sPNG0sqzc+KynqbG4x7qmrsO8x9VPMzk3NzYqKSAjIxoqraO1yNVQ15+bs8y5t7iq",
+  "pq290z06SOBaJR8kLR0bIyHHo62u8Urbtp+mq7bHtq6hqLTUO0xFSk8xKh4cIB4WKJ2jy7bcLzufmLavsGa/pp6p",
+  "ts45OmtfTCkeHh4fFRq3n6u6xz4tuZ+fpbbQy6+koae4RDlH3N04KB0aGxsUKJ+hscFOMz2rnKGqs9DdrZ+mq71D",
+  "Nk3kPSwfGxgXEiWhnqmxSik8rKGipK2+2r2lo6Ws+TUwST8uIRwaDxBCop2lrTsfSbGno56p2L+1raSjr3U/Oi85",
+  "IyIdFhQWraCtnLQnJ9motp2cvsDDxrSloLhSQykuLSMlGhcTK6msmp4/LC7asKOYpri6V86ro6rCWC8nJiUmIBcQ",
+  "LrW1nJ/XNDJJyqObpKiwXM2vqq265TUqJSMmIBoTKsa3oKa7TzdNxqufoqWtyL2xr7e83TEpIx8hHhccSnWunKzU",
+  "zlc8xaSkqqWox72ywL67WDIjHh8dGxovX16fnry5zz9Ltqmuo6O3sLLDxcbbNyooHh8bFyg7ZKujrLG8W1O+trCn",
+  "pq6vtL3Iy+BbOikjHxoZHSxOuaqoq7S6y869tbKrq6ywtb7WZ1I7LCcgHRkfLDTNsbSurLS8u7e5srCvr7C2vc5o",
+  "VUI1LSokHiMsLDzw5NG7trmyrrGzsLS4vMPK22tgWUlDPzg1Njg4PEFITFhr6c/NwMLCwcLEx8XKzs7O0NLY5HpZ",
+  "UU1KS01QUE5RTk9UVFht8Ovf1tjaz83NyczS1N3rdWtuZGZhW1hVU1JQUFRbXmRxfu3n5tzc3tzk6Pdzc21raGZp",
+  "bmdrd3hvee/6enBvbXL8fXl+8/nw6+rn6vN8cGxsa2pveXR3+Pf67vB3efx9/vr6+fXy8Ory9PL8em9wcnJ2fXp8",
+  "/H5+/fp7+fj++n78/fv5/fz3/378ffz8ff9+e3x+fn59fXl3fHr4+n79/f/+/Pr8fH19ff5+enh7enh6/f90/Xx4",
+  "/Xp7e3d4ev//+/l8/vp69fn8/f53b3R5fHj+bnl4cP93eX5tfPt+93l8/nz89vXyfXp6dP789312dXD+dPt0/fd9",
+  "e+9ufPp48vf3fvP/9H3x+Xb1b/p7b3t4eH5ydvx+ffL9efNyd/h5/fT6en5+fvj6enx9fn73fPt+ePdy7/vv9X57",
+  "eHd+enn8cvBz+31v8nZ1/fd08Gtt62/u9Hj2dnZ5/PZ68Xz6ZnB76d/7+Pz9+nJ1aHprcHtzc2v3ePBx+37o731v",
+  "bf5n9Wftc/r6b/L/fvDyce1s9n50eGtu/e763Gbmavz87u1872Tucu529nbq7nTfZ+1x+G7m9G/sbu9u5HP07Hl+",
+  "ePpo7nr54+py+P1pe2j7/eFucPBwePrpZtxgfOBo33JmffJd5vz25mf4eGt34mzs+H3u4G/m33HkemH27mzrev1m",
+  "4nVw3230327v4P/322L5alV0XGzmZf30/G7u9+3u+/pwd3P43Vnq41fbbW9232XoaFp8XmHod3fPSs9s7Pte6GXh",
+  "W9dT3Wp36G/qbdpZ01T0beJ67n314194dOda11TeX1nfX+zh83d04GD76VXjW25d31HNeGLUblDQWV3YV/dt+nbe",
+  "ddtea+BPfOhb2vxt1Ppdzlz8217jeflnbFVu/VvjXuNecvPraef1cHHdX9lh39/l13ra6l9cfE9QSVdAUE1RVd35",
+  "78DQwbzBvMG8zMTk511FSjU5Mi8yNTM4QUvbwrqtq6ekpqiqsbnOTDwtKCMhHh4iJCk9Q8Wuq5+cnJqcn6Kvvec6",
+  "LykhIx4dHSQiLDk9yr6sp5+em56epa623E46NCsrJiQiHSYmIkku3by6paGfm52gnrGv1EpGMCwyJyknHiMlIjMy",
+  "PbvOp6Oimp2ena6vvT/5MC87Ki4rJiEgKCEwNUe/taign5ycoaGxu+BKPT01NDsvLSgeHyUcNSxJubOjnZ6anKSi",
+  "wsNeOUM4O0ZDPTorHx4hGycsOL6vpJycmpuipbzZUjg9O0Zg7nRWNikbGx0XKCtJr6eemZqbnaqveEY6NT1T2sq4",
+  "v+dKKRoVGhMeLjqqo5uWmZudtLVHMDkuP1y9r66qst1BIxYPFBIaOGqjmJWWlJ6kv1k1KDQ2T72vp6Wprco2IxgO",
+  "DRMSJeetmZSTlZmotEc2Kiw1Z7uuoKKhqbQ+Jx8PDgwRGiuzoJeQlJedvLwwKiwqQtKupZ6dn6i5SykcFhANDRsd",
+  "Q6SglpSananh1jQ4PT/HuKajoaGlsMhEKB4aExEOFCYoq5+flpipobtMxEBPysq/pqmqo627vU00LB8cFhMPECUm",
+  "552empWjp65qzsvmwK+wqKGrq6zKzEo5KyQgGhUVDxAsJ7ybn5qYq6ywUr+7ua2oqqWmsbW5T2RSNTQuJR8bFxMP",
+  "GCgwqZ6em52otbvHvbarrKWlqKqwtsbbVjc7OC8vJh8bGRAPGyY+oZ2flqOwr3XYtLeso6Wlqa67zt5OVE5GTE42",
+  "LCkfGhoUDhktOqqanZ2dr8XDycCspauipLCuu0jvTTlt+k/TaDw/Lh4iHhcfHRMr3Vqfl6SgpV7Lxb6qoqSpq7DL",
+  "yMZQ4nNCY2Vab1ZOQjMrJCIdISIbHidDvaaenqivy8vKvKeqqqazvbbJ2Mu82tfLSEVeOj7oQzxHLyIpHxwhHBw6",
+  "3bWdoKWtukXZxr+po6isq7u91tlU2tDWxsPK1VhDOi44ODAqLyUfJR4ZKE5fp6KlqqrH17rGs6ipraevvcXMYOjd",
+  "ZczeVmRLPEY+Pj87Mjw6LjAtKCchHTz9wp+fq6euS+fA3ruprq+st82/7E7fzU/ayl5abE87TUE4QD45Qzo1MC0o",
+  "JyMkYc+1oaWwrcBN28bZua2wsK21zMB+S3NwYfLW5G37UkNEOzk8PT5ES0VHPTg1LissQF3Kr62wsLbI09LMyb24",
+  "ubq6wczN2WZcXFZXXVdTUUhEQkNASEtNTVxZXlxbblp30czSxcfY0Nb4fd7e7OjuXlNdTUpVYV/+/GRzX2d1enTt",
+  "4OHp4ul2eXx++O7t8X5vfXr88vh9+fB38+b08e19bW5ra3L9+u/reHt+bmn/b2vy+f7u7fny6/Pu6vDz7fX/7u32",
+  "7e318vL6c/97dnz9e3z7fXz8+fn29fv8fXV4eHl9/3z49vfy8fP08vf18/T39/v8+/z8/f38/v79fXx8eHV4eHp+",
+  "//5+fHz//vjy8fHw9/r7fHt9fH759vXy8/j8fXp3dnR3eXp9fn57e3l4enp6enl4d3d2eXl8fv/8/f7+/359fXt8",
+  "fXx9fn58e3l3eHh5fH59fv9+fX19fH19fH1+fn19fXx9fX18e3p7fH7+/Pr6+fn7/P98eXh6e3z+/Pz8/H59e3h5",
+  "ent+/Pr49/b4+fn7/P3+//3+/vz7+/r5+vv8/X58fHx7fH19fv/+fv////79/fz6+vr7/P5+fnx9fn7+/n59fHp4",
+  "d3V1dnd5ent8fHx8e3t6eXp7ent8fX3//v/+/v99fX19//79/Pz+/v5+fn5+//7+/v5+fv9+//3+/v39/f39/fz9",
+  "/f3+/f38/fz8/Pz8/Pz8/P39/Pz8/Pz7+vn6+vr6+/v7+/v7+/z8/P39/f39/Pz8/P3+/f39/f38/Pv7+/v8/v7/",
+  "fX5+fn5+fn59fn5+fn59fn1+fn5+fv//fn19fXx7e3t7enl4eXl6e3x9fn18e3p6ent6e3t8fH19fX18fHx8fX5+",
+  "//7+//7+fn1+fv////7+/359fn1+fv/+/f1+/////v39/Pz8/fv7+/v8/f38/f79+/z8/Pz8/P3+//78/P38+/r7",
+  "+/r8/Pv8/Pz8/v79/v78/v79/v/9/v//fX1+fnx+/319fXx7fX17ent7fH1+fX59e3t9fXt9fX19e3p7fH19fH59",
+  "enp8e3t9fHp6fXt6fXx8/359fn59ff79/P39fnx7e3z/+vz+/P19//z8/f3//vv6+/z9/f38+v38+//8+P1++/z/",
+  "/f1+/Pn+//v9/Pp9ff1+eXv9/377/Pz7/35+enz8/X78fvv39/r8+/7+fv/9/fv6/Pz+/319/n17e3p6/X15fn10",
+  "dHx6fH57enx7/vb7+/x9d318//v8e37/fHp8fXt+d3d7/35+/Px5fH54fvj+fvz/fPr1/P/7enh9//z++/v+d3h+",
+  "ff77e3r1+H748/399vt3fH13fvP2/Pv2+Xf9+XN58Xt39PX9+vD+e/37//vz/Hd+/H568fJ+/fX6ffb093v9fv75",
+  "8vX89vh4fv57eHt7enj+/np8+3h1eXv+d3N3/vXy/Pz8e3Z6/3n9/HJ5eXr++nj++3P++X1+/3J5/fr4/Hx2fnp3",
+  "/vp3d/97fe38fPlxevp1+vB8efH1+fz6eHn4/f549+/0eX59env2+3b28X196v127/hte35ofOtt++10b/x9cHZv",
+  "+HV673p7+fh3eH18e3Z++/7+/fxveXBy+ft1dfjx/W//92197nt47nFq7Pp46nlndHFscPh7d27z93R49/xs7vBt",
+  "deX+cPD8bvrtb3v5eHN9/HhufPVud+r/bevta/Xvb/Pz+PDpc/r5bfb583n+/fBu/Ox7d/p7effv8Hb16Xb+5235",
+  "6W9x7nX583X+fXP7+u77cPp0b/t0eP7temjo8Hfx9m71/G7w8Ozu8Hf4bXJpa3lsefP7dXv6/nvuc/ptdnH67HT6",
+  "/XVt8HZp+vJ7e/N2bntz/PNu7XD6dnvmbHf+bHL4cXrmcf3qb/fu/PtucHrravLlY3Xsa2vkbnDe/mP99v/+7H5p",
+  "cePwZvfkcHzxam9+7ft45/108ON79P5ucO5vb//6+ev9bfZj+/pl7n1r5vhp3/hp7Plq9fX4be37YPX2fmznamTs",
+  "aGf482T462j6+m1r4npr7+/+efZt7XP6bW378PNq6f1eeu5k6uZ6e+1qfu1se3r86fnuemtv8W/y1vpt+fB6+3fx",
+  "+HLu7Xfr3nRp72t49W3qffvq8nDj6W7pbXTsffttfe7y73Z2X2rvYfbsYvf7ZO/sZPvqY/Xt7PJw7W3/+PN2+v9o",
+  "bnh5Z3z+aXDk33bvaW3/Zvb6dvh2avf29Gn/6mD/7mr26F967Xh98v5s5etr6eN6aeNnZuBta936W9n2YPNw+Pt7",
+  "afB2++5u7+/7a+xm+thmbelnaOd7aPnsbvLhZ/jkXfPlXHzdZX3hbWXs/W51/vJu/Of/afzwX212ee3t9vn98elo",
+  "aup2a+vlbHvnX2zibHfvbmL4fWX+6Wpl63Jw7nh2cu349XN192Tr6mzz9Wlx+2176m107n3ybODu7vv+Z3Lj/+r4",
+  "fvJtdfNscPhk9PBo8PBu5Ohq9PR88Of7/fB7bf7we333+GRo6nb35mxr7XZe6ePy8fjzb+T4a3vrbHbddvXn/G7l",
+  "dGt1c/dmevpxceZ4cOx3ZHH0b/r5bHr1cejkeut2a3f+/PPzdHJ9fXJ48Wb+8GLx+XLsdHbvbPDzY+56avP0cvvz",
+  "8nl9+GX3fnz7e/P3eGZ4/Pb9/nZ+53Rw6exud+z+ffPzaPPmbu34/+14+u5odu5r8+97fe/2eut87vX+73R8e/F5",
+  "9udz//XsaOrua+5+bXrv+vDwevlxc+xycPNvdftzd37/+vd9ffb9enV0fvv39/T9//V7//p8enl6e/p8/P33fm/+",
+  "/Xv1933w/Pny+ffu9P3zbXd4cPR3/e5zfPV7ePRscvl0/fX2+ez38+317vd+/fp8/PRx831s9/579/Z+9XpuenJ3",
+  "9vz//nx6+Pv4+nN3bWpyb3J+d3n8df3wcPP7b/R5bfz8dPl4dXd0dHx9dn5xcHttdHtxeH54ef/9ef55evp39nvy",
+  "fXr6cPH/e/z+efR9/vJ4+3xx/n16+3x+9P/49vr1+Pb+/Px++/l+9/56/Hd8/Hp9/Hf8/3n0+Pz0ffb3fPZ5+vt7",
+  "8/v79fn3+Pr3+v78fHz+eX5+e/59e/7//fr9/v56e/58fn55fHl6enZ4dHR2d3d7eXh+eXx9en59e356e358+/z7",
+  "+v3+fH1+fv9+fXp8fHx+fX5+fX19/37//n1+fHx7e3x8fn7+/v7+/v/+fv/+/v39/P39/f39/fz7+/v6+/z8/fv9",
+  "+/v7+vr5+fn4+Pj4+vn5+fj6+fn7+v38/Pz8/Pz8/f76/fv7/fv8/fv9/v3+/Pz8/f38/f7+/n57e3p6e3t8e316",
+  "e3l4d3l6d3R3dXV1cnZ3ent7fv/+//98fnt9e317fH14fnl5d3JycnN3dnt8e314fHh3fHV3ent9e3l9eHd6c3x+",
+  "fPz7/Pv8fXl2enN6d3d6eP14/3v//v7++vv5/fn2evd9/Xj+fn19fH39/n3+evtwenh8eXx5dn59+nv5ff59eP59",
+  "+/r88/j683vvffx3c3V+dXV8a/Ft9nHw/HnwcvV88PnxfvF8+nf+bntzdHpq8mzwevc="
+].join("");
+
+// extension/lib/asr-api.js
+var ASR_API_PRESETS = Object.freeze([
+  {
+    id: "dashscope",
+    label: "阿里百炼",
+    url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    protocol: "chat_audio",
+    defaultModel: "qwen3-asr-flash",
+    noKey: false
+  },
+  {
+    id: "vllm",
+    label: "本地 vLLM",
+    url: "http://127.0.0.1:8000/v1",
+    protocol: "openai_audio",
+    defaultModel: "Qwen/Qwen3-ASR-0.6B",
+    noKey: true
+  },
+  {
+    id: "siliconflow",
+    label: "硅基流动",
+    url: "https://api.siliconflow.cn/v1",
+    protocol: "openai_audio",
+    defaultModel: "FunAudioLLM/SenseVoiceSmall",
+    noKey: false
+  },
+  {
+    id: "zhipu",
+    label: "智谱 GLM",
+    url: "https://open.bigmodel.cn/api/paas/v4",
+    protocol: "openai_audio",
+    defaultModel: "glm-asr-2512",
+    noKey: false
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    url: "https://api.groq.com/openai/v1",
+    protocol: "openai_audio",
+    defaultModel: "whisper-large-v3-turbo",
+    noKey: false
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    url: "https://api.openai.com/v1",
+    protocol: "openai_audio",
+    defaultModel: "gpt-4o-mini-transcribe",
+    noKey: false
+  },
+  {
+    id: "speaches",
+    label: "Speaches",
+    url: "http://127.0.0.1:8000/v1",
+    protocol: "openai_audio",
+    defaultModel: "Systran/faster-whisper-large-v3",
+    noKey: true
+  },
+  {
+    id: "whispercpp",
+    label: "whisper.cpp",
+    url: "http://127.0.0.1:8080/v1",
+    protocol: "openai_audio",
+    defaultModel: "whisper-1",
+    noKey: true
+  }
+]);
+function asrApiConfig(settings) {
+  if (settings?.asrProvider !== "api" || !settings.asrApiUrl) {
+    return null;
+  }
+  const base = gatewayBase(settings.asrApiUrl);
+  const model = settings.asrApiModel || "";
+  if (model !== "" && !validGatewayModel(model)) {
+    throw new Error("请填写有效的语音转写模型 ID。");
+  }
+  const protocol = settings.asrApiProtocol === "chat_audio" ? "chat_audio" : "openai_audio";
+  const noKey = Boolean(settings.asrApiNoKey);
+  return { base, model, protocol, noKey };
 }
 
 // extension/lib/auto-save.js
@@ -1558,6 +1826,10 @@ var PROVIDER_ICON_IDS = Object.freeze([
   "volcengine",
   "openrouter",
   "ollama",
+  "groq",
+  "vllm",
+  "speaches",
+  "whispercpp",
   "custom"
 ]);
 var BASE_PROPS = {
@@ -1685,6 +1957,41 @@ function ProviderIcon({ id }) {
       return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "currentColor", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M18.654 3.87a5.087 5.087 0 110 10.174L23.7 19.09c.64.641.187 1.737-.72 1.737H8.48a8.479 8.479 0 010-16.958h10.175zM8.479 7.26a5.087 5.087 0 100 10.176 5.087 5.087 0 000-10.175z" }) });
     case "ollama":
       return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "currentColor", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M7.905 1.09c.216.085.411.225.588.41.295.306.544.744.734 1.263.191.522.315 1.1.362 1.68a5.054 5.054 0 012.049-.636l.051-.004c.87-.07 1.73.087 2.48.474.101.053.2.11.297.17.05-.569.172-1.134.36-1.644.19-.52.439-.957.733-1.264a1.67 1.67 0 01.589-.41c.257-.1.53-.118.796-.042.401.114.745.368 1.016.737.248.337.434.769.561 1.287.23.934.27 2.163.115 3.645l.053.04.026.019c.757.576 1.284 1.397 1.563 2.35.435 1.487.216 3.155-.534 4.088l-.018.021.002.003c.417.762.67 1.567.724 2.4l.002.03c.064 1.065-.2 2.137-.814 3.19l-.007.01.01.024c.472 1.157.62 2.322.438 3.486l-.006.039a.651.651 0 01-.747.536.648.648 0 01-.54-.742c.167-1.033.01-2.069-.48-3.123a.643.643 0 01.04-.617l.004-.006c.604-.924.854-1.83.8-2.72-.046-.779-.325-1.544-.8-2.273a.644.644 0 01.18-.886l.009-.006c.243-.159.467-.565.58-1.12a4.229 4.229 0 00-.095-1.974c-.205-.7-.58-1.284-1.105-1.683-.595-.454-1.383-.673-2.38-.61a.653.653 0 01-.632-.371c-.314-.665-.772-1.141-1.343-1.436a3.288 3.288 0 00-1.772-.332c-1.245.099-2.343.801-2.67 1.686a.652.652 0 01-.61.425c-1.067.002-1.893.252-2.497.703-.522.39-.878.935-1.066 1.588a4.07 4.07 0 00-.068 1.886c.112.558.331 1.02.582 1.269l.008.007c.212.207.257.53.109.785-.36.622-.629 1.549-.673 2.44-.05 1.018.186 1.902.719 2.536l.016.019a.643.643 0 01.095.69c-.576 1.236-.753 2.252-.562 3.052a.652.652 0 01-1.269.298c-.243-1.018-.078-2.184.473-3.498l.014-.035-.008-.012a4.339 4.339 0 01-.598-1.309l-.005-.019a5.764 5.764 0 01-.177-1.785c.044-.91.278-1.842.622-2.59l.012-.026-.002-.002c-.293-.418-.51-.953-.63-1.545l-.005-.024a5.352 5.352 0 01.093-2.49c.262-.915.777-1.701 1.536-2.269.06-.045.123-.09.186-.132-.159-1.493-.119-2.73.112-3.67.127-.518.314-.95.562-1.287.27-.368.614-.622 1.015-.737.266-.076.54-.059.797.042zm4.116 9.09c.936 0 1.8.313 2.446.855.63.527 1.005 1.235 1.005 1.94 0 .888-.406 1.58-1.133 2.022-.62.375-1.451.557-2.403.557-1.009 0-1.871-.259-2.493-.734-.617-.47-.963-1.13-.963-1.845 0-.707.398-1.417 1.056-1.946.668-.537 1.55-.849 2.485-.849zm0 .896a3.07 3.07 0 00-1.916.65c-.461.37-.722.835-.722 1.25 0 .428.21.829.61 1.134.455.347 1.124.548 1.943.548.799 0 1.473-.147 1.932-.426.463-.28.7-.686.7-1.257 0-.423-.246-.89-.683-1.256-.484-.405-1.14-.643-1.864-.643zm.662 1.21l.004.004c.12.151.095.37-.056.49l-.292.23v.446a.375.375 0 01-.376.373.375.375 0 01-.376-.373v-.46l-.271-.218a.347.347 0 01-.052-.49.353.353 0 01.494-.051l.215.172.22-.174a.353.353 0 01.49.051zm-5.04-1.919c.478 0 .867.39.867.871a.87.87 0 01-.868.871.87.87 0 01-.867-.87.87.87 0 01.867-.872zm8.706 0c.48 0 .868.39.868.871a.87.87 0 01-.868.871.87.87 0 01-.867-.87.87.87 0 01.867-.872zM7.44 2.3l-.003.002a.659.659 0 00-.285.238l-.005.006c-.138.189-.258.467-.348.832-.17.692-.216 1.631-.124 2.782.43-.128.899-.208 1.404-.237l.01-.001.019-.034c.046-.082.095-.161.148-.239.123-.771.022-1.692-.253-2.444-.134-.364-.297-.65-.453-.813a.628.628 0 00-.107-.09L7.44 2.3zm9.174.04l-.002.001a.628.628 0 00-.107.09c-.156.163-.32.45-.453.814-.29.794-.387 1.776-.23 2.572l.058.097.008.014h.03a5.184 5.184 0 011.466.212c.086-1.124.038-2.043-.128-2.722-.09-.365-.21-.643-.349-.832l-.004-.006a.659.659 0 00-.285-.239h-.004z" }) });
+    case "groq":
+      return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "var(--bs-logo-groq, #f55036)", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M12.036 2c-3.853-.035-7 3-7.036 6.781-.035 3.782 3.055 6.872 6.908 6.907h2.42v-2.566h-2.292c-2.407.028-4.38-1.866-4.408-4.23-.029-2.362 1.901-4.298 4.308-4.326h.1c2.407 0 4.358 1.915 4.365 4.278v6.305c0 2.342-1.944 4.25-4.323 4.279a4.375 4.375 0 01-3.033-1.252l-1.851 1.818A7 7 0 0012.029 22h.092c3.803-.056 6.858-3.083 6.879-6.816v-6.5C18.907 4.963 15.817 2 12.036 2z" }) });
+    case "vllm":
+      return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, children: [
+        /* @__PURE__ */ a3("path", { d: "M0 4.973h9.324V23L0 4.973z", fill: "#FDB515" }),
+        /* @__PURE__ */ a3("path", { d: "M13.986 4.351L22.378 0l-6.216 23H9.324l4.662-18.649z", fill: "#30A2FF" })
+      ] });
+    case "speaches":
+      return /* @__PURE__ */ a3(
+        "svg",
+        {
+          ...BASE_PROPS,
+          fill: "none",
+          stroke: "var(--bs-logo-speaches, #0d9488)",
+          "stroke-width": "2",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          children: [
+            /* @__PURE__ */ a3("path", { d: "M4.5 18.5L3 21.5l3.8-.9A9 9 0 1 0 3.4 14.8c.2 1.4.6 2.6 1.1 3.7z" }),
+            /* @__PURE__ */ a3("path", { d: "M8.5 11.5v2M12 9v6M15.5 11v3" })
+          ]
+        }
+      );
+    case "whispercpp":
+      return /* @__PURE__ */ a3(
+        "svg",
+        {
+          ...BASE_PROPS,
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "2.2",
+          "stroke-linecap": "round",
+          children: /* @__PURE__ */ a3("path", { d: "M3.5 10v4M7.75 7v10M12 4.5v15M16.25 7v10M20.5 10v4" })
+        }
+      );
     default:
       return /* @__PURE__ */ a3(
         "svg",
@@ -1742,6 +2049,35 @@ function watchSystemTheme(onChange, win = globalThis) {
 // ui/settings-app.jsx
 var CACHE_PAGE_SIZES = [10, 20, 50];
 var MANUAL_MODEL_VALUE = "__manual__";
+var IDLE_TEST_RESULT = Object.freeze({ status: "idle", text: "" });
+function formatTestElapsed(elapsedMs) {
+  const ms = Number(elapsedMs);
+  if (!Number.isFinite(ms) || ms < 0) {
+    return "";
+  }
+  if (ms >= 1e3) {
+    return `${(ms / 1e3).toFixed(1)}s`;
+  }
+  return `${Math.round(ms)}ms`;
+}
+function formatGatewayTestSuccess(result) {
+  const elapsed = formatTestElapsed(result?.elapsedMs);
+  const detail = String(result?.detail || "").trim();
+  if (detail) {
+    return elapsed ? `测试通过，耗时 ${elapsed}，${detail}` : `测试通过，${detail}`;
+  }
+  return elapsed ? `连接成功，耗时 ${elapsed}` : "连接成功";
+}
+function formatAsrTestSuccess(result) {
+  const elapsed = formatTestElapsed(result?.elapsedMs);
+  const detail = String(result?.detail || "").trim();
+  const text = String(result?.text || "").trim();
+  const suffix = detail || (text ? `转写结果：${text}` : "");
+  if (suffix) {
+    return elapsed ? `测试通过，耗时 ${elapsed}，${suffix}` : `测试通过，${suffix}`;
+  }
+  return elapsed ? `连接成功，耗时 ${elapsed}` : "连接成功";
+}
 var NAV_ITEMS = [
   {
     id: "general",
@@ -1807,6 +2143,7 @@ function SettingsApp({ adapter, controllerRef }) {
   const thresholdRef = _2(null);
   const modelSourceRef = _2(null);
   const gatewayUrlRef = _2(null);
+  const asrApiUrlRef = _2(null);
   const downloadAbortRef = _2(null);
   const revisionsRef = _2(/* @__PURE__ */ new Map());
   const failedSavesRef = _2(/* @__PURE__ */ new Map());
@@ -1851,6 +2188,29 @@ function SettingsApp({ adapter, controllerRef }) {
   const [modelCached, setModelCached] = s2(false);
   const [modelDownloading, setModelDownloading] = s2(false);
   const [modelProgress, setModelProgress] = s2(0);
+  const [asrProviderDraft, setAsrProviderDraft] = s2("local");
+  const [asrApiUrlInput, setAsrApiUrlInput] = s2("");
+  const [asrApiProtocolDraft, setAsrApiProtocolDraft] = s2("openai_audio");
+  const [asrApiNoKeyDraft, setAsrApiNoKeyDraft] = s2(false);
+  const [asrCustomActive, setAsrCustomActive] = s2(false);
+  const [asrSelectedPresetId, setAsrSelectedPresetId] = s2("");
+  const [asrApiKeyInput, setAsrApiKeyInput] = s2("");
+  const [asrApiModels, setAsrApiModels] = s2([]);
+  const [asrApiChoice, setAsrApiChoice] = s2("");
+  const [asrApiModelInput, setAsrApiModelInput] = s2("");
+  const [asrListing, setAsrListing] = s2(false);
+  const [asrKeyBusy, setAsrKeyBusy] = s2(false);
+  const [deepseekTesting, setDeepseekTesting] = s2(false);
+  const [deepseekTestResult, setDeepseekTestResult] = s2(IDLE_TEST_RESULT);
+  const [gatewayTesting, setGatewayTesting] = s2(false);
+  const [gatewayTestResult, setGatewayTestResult] = s2(IDLE_TEST_RESULT);
+  const [asrTesting, setAsrTesting] = s2(false);
+  const [asrTestResult, setAsrTestResult] = s2(IDLE_TEST_RESULT);
+  const gatewayListingRef = _2(false);
+  const asrListingRef = _2(false);
+  const deepseekTestingRef = _2(false);
+  const gatewayTestingRef = _2(false);
+  const asrTestingRef = _2(false);
   const [asrAvailState, setAsrAvailState] = s2(
     () => adapter.asrAvailability?.state ? { ...adapter.asrAvailability.state } : { status: "idle", message: "" }
   );
@@ -1916,6 +2276,25 @@ function SettingsApp({ adapter, controllerRef }) {
     setShortMinutesInput(String(next.shortVideoMinutes ?? 3));
     setThresholdInput(String(next.confidenceThreshold ?? 0.9));
     setSharedUrlInput(next.sharedBaseUrl || "");
+    setAsrProviderDraft(next.asrProvider === "api" ? "api" : "local");
+    setAsrCustomActive(false);
+    setAsrApiUrlInput(next.asrApiUrl || "");
+    setAsrApiProtocolDraft(next.asrApiProtocol === "chat_audio" ? "chat_audio" : "openai_audio");
+    setAsrApiNoKeyDraft(Boolean(next.asrApiNoKey));
+    const activeAsrModel = next.asrApiModel || "";
+    setAsrApiModelInput(activeAsrModel);
+    setAsrApiModels((prev) => {
+      if (activeAsrModel && prev.includes(activeAsrModel)) {
+        setAsrApiChoice(activeAsrModel);
+        return prev;
+      }
+      if (activeAsrModel) {
+        setAsrApiChoice(activeAsrModel);
+        return [activeAsrModel];
+      }
+      setAsrApiChoice("");
+      return prev;
+    });
     petBindingRef.current?.load(next);
     readyRef.current = true;
     setReady(true);
@@ -2014,7 +2393,7 @@ function SettingsApp({ adapter, controllerRef }) {
   if (controllerRef) {
     controllerRef.current = {
       reload: () => {
-        if (!pendingSavesRef.current && !failedSavesRef.current.size && !gatewayKeyBusy) {
+        if (!pendingSavesRef.current && !failedSavesRef.current.size && !gatewayKeyBusy && !asrKeyBusy && !gatewayListingRef.current && !asrListingRef.current && !deepseekTestingRef.current && !gatewayTestingRef.current && !asrTestingRef.current) {
           return reloadAll();
         }
         return Promise.resolve();
@@ -2156,6 +2535,7 @@ function SettingsApp({ adapter, controllerRef }) {
         hydrateSettings(result);
       }
       setApiKeyInput("");
+      setDeepseekTestResult(IDLE_TEST_RESULT);
       setNoticeState({ text: "DeepSeek Key 已清除，本地记录已保留", error: false });
     } catch (error) {
       setNoticeState({ text: error?.message || "清除失败", error: true });
@@ -2261,6 +2641,7 @@ function SettingsApp({ adapter, controllerRef }) {
       setGatewayChoice("");
       setGatewayModelInput("");
     }
+    setGatewayTestResult(IDLE_TEST_RESULT);
     setNoticeState({ text: "", error: false });
     void savePatch("gateway", async () => ({
       settings: {
@@ -2372,6 +2753,7 @@ function SettingsApp({ adapter, controllerRef }) {
       });
       hydrateSettings(res);
       setGatewayKeyInput("");
+      setGatewayTestResult(IDLE_TEST_RESULT);
       setNoticeState({ text: "已清除网关 Key", error: false });
     } catch (error) {
       setNoticeState({ text: error?.message || "清除网关 Key 失败", error: true });
@@ -2381,6 +2763,7 @@ function SettingsApp({ adapter, controllerRef }) {
     if (!event.isTrusted || gatewayListing) {
       return;
     }
+    gatewayListingRef.current = true;
     setGatewayListing(true);
     setNoticeState({ text: "", error: false });
     try {
@@ -2406,7 +2789,85 @@ function SettingsApp({ adapter, controllerRef }) {
     } catch (error) {
       setNoticeState({ text: error?.message || "获取模型列表失败", error: true });
     } finally {
+      gatewayListingRef.current = false;
       setGatewayListing(false);
+    }
+  };
+  const handleTestDeepSeek = async (event) => {
+    if (!event.isTrusted || deepseekTestingRef.current) {
+      return;
+    }
+    deepseekTestingRef.current = true;
+    setDeepseekTesting(true);
+    setDeepseekTestResult({ status: "testing", text: "正在用示例广告测试识别…" });
+    try {
+      if (!adapter.testGateway) {
+        throw new Error("当前环境暂不支持连接测试");
+      }
+      const draftKey = apiKeyInput.trim();
+      const data = await adapter.testGateway({
+        provider: "deepseek",
+        ...draftKey ? { key: draftKey } : {}
+      });
+      setDeepseekTestResult({
+        status: "ok",
+        text: formatGatewayTestSuccess(data)
+      });
+    } catch (error) {
+      setDeepseekTestResult({
+        status: "error",
+        text: error?.message || "DeepSeek 识别测试失败"
+      });
+    } finally {
+      deepseekTestingRef.current = false;
+      setDeepseekTesting(false);
+    }
+  };
+  const handleTestGateway = async (event) => {
+    if (!event.isTrusted || gatewayTestingRef.current) {
+      return;
+    }
+    gatewayTestingRef.current = true;
+    setGatewayTesting(true);
+    setGatewayTestResult({ status: "testing", text: "正在用示例广告测试识别…" });
+    try {
+      const base = gatewayBase(gatewayUrlRef.current?.value ?? gatewayUrlInput);
+      const selectedModel = (gatewayChoice === MANUAL_MODEL_VALUE ? gatewayModelInput : gatewayChoice || gatewayModelInput).trim();
+      if (!validGatewayModel(selectedModel)) {
+        throw new Error("请先选择或填写有效的模型 ID");
+      }
+      if (adapter.authorizeGateway && !await adapter.authorizeGateway(base)) {
+        throw new Error("未获得该接口地址的访问权限");
+      }
+      if (!adapter.testGateway) {
+        throw new Error("当前环境暂不支持连接测试");
+      }
+      const detectedEndpoint = gatewayProtocolDraft === "openai" && ["chat", "responses"].includes(gatewayEndpoints[selectedModel]) ? gatewayEndpoints[selectedModel] : "";
+      const draftKey = gatewayNoKeyDraft ? "" : gatewayKeyInput.trim();
+      const data = await adapter.testGateway({
+        provider: "compatible",
+        base,
+        protocol: gatewayProtocolDraft,
+        model: selectedModel,
+        noKey: gatewayNoKeyDraft,
+        endpoint: detectedEndpoint,
+        ...draftKey ? { key: draftKey } : {}
+      });
+      if (gatewayProtocolDraft === "openai" && ["chat", "responses"].includes(data?.endpoint)) {
+        setGatewayEndpoints((prev) => ({ ...prev, [selectedModel]: data.endpoint }));
+      }
+      setGatewayTestResult({
+        status: "ok",
+        text: formatGatewayTestSuccess(data)
+      });
+    } catch (error) {
+      setGatewayTestResult({
+        status: "error",
+        text: error?.message || "接口识别测试失败"
+      });
+    } finally {
+      gatewayTestingRef.current = false;
+      setGatewayTesting(false);
     }
   };
   const commitGatewayModel = F2(
@@ -2462,6 +2923,311 @@ function SettingsApp({ adapter, controllerRef }) {
       gatewayEndpoints,
       savePatch
     ]
+  );
+  const normalizeAsrApiDraft = () => {
+    const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+    return {
+      base,
+      key: asrApiNoKeyDraft ? "" : asrApiKeyInput.trim(),
+      noKey: asrApiNoKeyDraft
+    };
+  };
+  const handleAsrProviderSelect = (nextProvider) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    setAsrProviderDraft(nextProvider);
+    setNoticeState({ text: "", error: false });
+    void savePatch("asrProvider", async () => ({
+      settings: { asrProvider: nextProvider }
+    }));
+  };
+  const handleAsrPresetSelect = (preset) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let normalizedCurrent = rawUrl;
+    if (rawUrl) {
+      try {
+        normalizedCurrent = gatewayBase(rawUrl);
+      } catch {
+        normalizedCurrent = rawUrl;
+      }
+    }
+    if (!preset) {
+      const currentMatchesPreset = ASR_API_PRESETS.some((item) => item.url === normalizedCurrent);
+      setAsrCustomActive(true);
+      setAsrSelectedPresetId("");
+      setAsrProviderDraft("api");
+      setNoticeState({ text: "", error: false });
+      if (currentMatchesPreset) {
+        setAsrApiUrlInput("");
+        setAsrApiModels([]);
+        setAsrApiChoice("");
+        setAsrApiModelInput("");
+        void savePatch("asrApi", async () => ({
+          settings: {
+            asrProvider: "api",
+            asrApiUrl: "",
+            asrApiModel: ""
+          }
+        }));
+      }
+      asrApiUrlRef.current?.focus();
+      return;
+    }
+    const urlChanged = normalizedCurrent !== preset.url;
+    setAsrCustomActive(false);
+    setAsrSelectedPresetId(preset.id);
+    setAsrProviderDraft("api");
+    setAsrApiUrlInput(preset.url);
+    setAsrApiProtocolDraft(preset.protocol);
+    setAsrApiNoKeyDraft(preset.noKey);
+    setAsrApiModelInput(preset.defaultModel);
+    setAsrApiModels(
+      (prev) => !urlChanged && prev.includes(preset.defaultModel) ? prev : [preset.defaultModel]
+    );
+    setAsrApiChoice(preset.defaultModel);
+    setAsrTestResult(IDLE_TEST_RESULT);
+    setNoticeState({ text: "", error: false });
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiUrl: preset.url,
+        asrApiProtocol: preset.protocol,
+        asrApiModel: preset.defaultModel,
+        asrApiNoKey: preset.noKey
+      }
+    }));
+  };
+  const handleAsrProtocolSelect = (nextProtocol) => (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    setAsrApiProtocolDraft(nextProtocol);
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let base = "";
+    if (rawUrl) {
+      try {
+        base = gatewayBase(rawUrl);
+      } catch {
+        base = "";
+      }
+    }
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiProtocol: nextProtocol,
+        ...base ? { asrApiUrl: base } : {}
+      }
+    }));
+  };
+  const handleAsrApiNoKeyToggle = (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const checked = event.currentTarget.checked;
+    setAsrApiNoKeyDraft(checked);
+    const rawUrl = String(asrApiUrlRef.current?.value ?? asrApiUrlInput).trim();
+    let base = "";
+    if (rawUrl) {
+      try {
+        base = gatewayBase(rawUrl);
+      } catch {
+        base = "";
+      }
+    }
+    const selectedModel = asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput.trim() : asrApiChoice;
+    const modelOk = selectedModel && validGatewayModel(selectedModel);
+    void savePatch("asrApi", async () => ({
+      settings: {
+        asrProvider: "api",
+        asrApiNoKey: checked,
+        ...base ? { asrApiUrl: base } : {},
+        ...base && modelOk ? { asrApiModel: selectedModel } : {}
+      }
+    }));
+  };
+  const handleAsrApiKeyCommit = async (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const key = String(event.currentTarget?.value ?? asrApiKeyInput).trim();
+    if (!key) {
+      return;
+    }
+    setAsrKeyBusy(true);
+    try {
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const selectedModel = asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput.trim() : asrApiChoice;
+      const modelOk = selectedModel && validGatewayModel(selectedModel);
+      const patch = {
+        asrProvider: "api",
+        asrApiUrl: base,
+        asrApiProtocol: asrApiProtocolDraft,
+        asrApiNoKey: false,
+        ...modelOk ? { asrApiModel: selectedModel } : {}
+      };
+      await savePatch(
+        "asrApiKey",
+        async () => ({
+          settings: patch,
+          asrApiKey: key,
+          asrApiBase: base
+        }),
+        () => {
+          setAsrApiKeyInput("");
+          setNoticeState({ text: "转写接口 Key 已保存", error: false });
+        }
+      );
+    } catch (error) {
+      setNoticeState({ text: error?.message || "转写接口地址格式无效", error: true });
+    } finally {
+      setAsrKeyBusy(false);
+    }
+  };
+  const handleClearAsrApiKey = async (event) => {
+    if (!event.isTrusted) {
+      return;
+    }
+    try {
+      const base = gatewayBase(asrApiUrlInput || currentRef.current.asrApiUrl);
+      const res = await autoSaveRef.current({
+        settings: {},
+        clearAsrApiKey: true,
+        asrApiBase: base
+      });
+      hydrateSettings(res);
+      setAsrApiKeyInput("");
+      setAsrTestResult(IDLE_TEST_RESULT);
+      setNoticeState({ text: "已清除转写接口 Key", error: false });
+    } catch (error) {
+      setNoticeState({ text: error?.message || "清除转写接口 Key 失败", error: true });
+    }
+  };
+  const handleListAsrModels = async (event) => {
+    if (!event.isTrusted || asrListing) {
+      return;
+    }
+    asrListingRef.current = true;
+    setAsrListing(true);
+    setNoticeState({ text: "", error: false });
+    try {
+      const draft = normalizeAsrApiDraft();
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !await authorize(draft.base)) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      if (!adapter.listAsrModels) {
+        throw new Error("当前环境暂不支持拉取转写模型列表");
+      }
+      const data = await adapter.listAsrModels(draft);
+      const models = Array.isArray(data?.models) ? data.models : [];
+      setAsrApiModels(models);
+      if (models.includes(asrApiModelInput)) {
+        setAsrApiChoice(asrApiModelInput);
+      } else if (models.length === 0) {
+        setAsrApiChoice(MANUAL_MODEL_VALUE);
+      } else {
+        setAsrApiChoice("");
+        setAsrApiModelInput("");
+      }
+      setNoticeState({
+        text: models.length ? `已获取 ${models.length} 个可用模型（转写模型已置顶）` : "接口未返回模型列表，可手动填写模型名",
+        error: false
+      });
+    } catch (error) {
+      setNoticeState({ text: error?.message || "获取转写模型列表失败", error: true });
+    } finally {
+      asrListingRef.current = false;
+      setAsrListing(false);
+    }
+  };
+  const handleTestAsrApi = async (event) => {
+    if (!event.isTrusted || asrTestingRef.current) {
+      return;
+    }
+    asrTestingRef.current = true;
+    setAsrTesting(true);
+    setAsrTestResult({ status: "testing", text: "正在发送示例语音测试转写…" });
+    try {
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const selectedModel = (asrApiChoice === MANUAL_MODEL_VALUE ? asrApiModelInput : asrApiChoice || asrApiModelInput).trim();
+      if (!validGatewayModel(selectedModel)) {
+        throw new Error("请先选择或填写有效的转写模型名");
+      }
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !await authorize(base)) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      if (!adapter.testAsrApi) {
+        throw new Error("当前环境暂不支持转写测试");
+      }
+      const draftKey = asrApiNoKeyDraft ? "" : asrApiKeyInput.trim();
+      const data = await adapter.testAsrApi({
+        base,
+        protocol: asrApiProtocolDraft,
+        model: selectedModel,
+        noKey: asrApiNoKeyDraft,
+        ...draftKey ? { key: draftKey } : {}
+      });
+      setAsrTestResult({
+        status: "ok",
+        text: formatAsrTestSuccess(data)
+      });
+    } catch (error) {
+      setAsrTestResult({
+        status: "error",
+        text: error?.message || "转写接口测试失败"
+      });
+    } finally {
+      asrTestingRef.current = false;
+      setAsrTesting(false);
+    }
+  };
+  const commitAsrModel = F2(
+    async (modelId) => {
+      const cleanModel = String(modelId || "").trim();
+      if (!validGatewayModel(cleanModel)) {
+        throw new Error("请填写有效的转写模型名");
+      }
+      const base = gatewayBase(asrApiUrlRef.current?.value ?? asrApiUrlInput);
+      const authorize = adapter.authorizeAsrGateway || adapter.authorizeGateway;
+      if (authorize && !await authorize(base)) {
+        throw new Error("未获得该转写接口地址的访问权限");
+      }
+      const draftKey = asrApiNoKeyDraft ? "" : asrApiKeyInput.trim();
+      await savePatch(
+        "asrApiModel",
+        async () => {
+          asrApiConfig({
+            asrProvider: "api",
+            asrApiUrl: base,
+            asrApiProtocol: asrApiProtocolDraft,
+            asrApiModel: cleanModel,
+            asrApiNoKey: asrApiNoKeyDraft
+          });
+          return {
+            settings: {
+              asrProvider: "api",
+              asrApiUrl: base,
+              asrApiProtocol: asrApiProtocolDraft,
+              asrApiModel: cleanModel,
+              asrApiNoKey: asrApiNoKeyDraft
+            },
+            ...draftKey ? { asrApiKey: draftKey, asrApiBase: base } : {}
+          };
+        },
+        () => {
+          if (draftKey) {
+            setAsrApiKeyInput("");
+          }
+          setNoticeState({ text: "", error: false });
+        }
+      );
+    },
+    [adapter, asrApiUrlInput, asrApiKeyInput, asrApiProtocolDraft, asrApiNoKeyDraft, savePatch]
   );
   const handleDownloadModel = async (event) => {
     if (!event.isTrusted || modelDownloading || !adapter.modelCache) {
@@ -2602,6 +3368,65 @@ function SettingsApp({ adapter, controllerRef }) {
     }
   }, [settings.hasGatewayKey, settings.gatewayUrl, gatewayUrlInput]);
   const gatewayIsHttp = A2(() => isHttpGateway(gatewayUrlInput), [gatewayUrlInput]);
+  const asrApiSelected = asrProviderDraft === "api";
+  const asrApiIsHttp = A2(() => isHttpGateway(asrApiUrlInput), [asrApiUrlInput]);
+  const asrUrlMatchesSaved = A2(() => {
+    if (!settings.hasAsrApiKey || !settings.asrApiUrl) {
+      return false;
+    }
+    try {
+      return gatewayBase(asrApiUrlInput) === settings.asrApiUrl;
+    } catch {
+      return false;
+    }
+  }, [settings.hasAsrApiKey, settings.asrApiUrl, asrApiUrlInput]);
+  const activeAsrPresetId = A2(() => {
+    if (asrCustomActive) {
+      return "";
+    }
+    let normalized = "";
+    try {
+      normalized = gatewayBase(asrApiUrlInput);
+    } catch {
+      return "";
+    }
+    const matches = ASR_API_PRESETS.filter(
+      (preset) => preset.url === normalized && preset.protocol === asrApiProtocolDraft
+    );
+    if (matches.length === 0) {
+      return "";
+    }
+    if (matches.length === 1) {
+      return matches[0].id;
+    }
+    const cleanModel = asrApiModelInput.trim();
+    const byModel = matches.find((preset) => preset.defaultModel === cleanModel);
+    if (byModel) {
+      return byModel.id;
+    }
+    const bySelected = matches.find((preset) => preset.id === asrSelectedPresetId);
+    return bySelected ? bySelected.id : matches[0].id;
+  }, [asrCustomActive, asrApiUrlInput, asrApiProtocolDraft, asrApiModelInput, asrSelectedPresetId]);
+  const asrApiStatusText = A2(() => {
+    if (!ready) {
+      return "";
+    }
+    const hasModel = Boolean(asrApiModelInput.trim());
+    const hasUrl = Boolean(asrApiUrlInput.trim());
+    if (settings.asrProvider === "api" && settings.asrReady) {
+      return settings.asrApiNoKey ? "免 Key 转写接口与模型已就绪" : "转写接口 Key 与模型已就绪";
+    }
+    if (hasUrl && asrApiNoKeyDraft && !hasModel) {
+      return "免 Key 模式，请选择或填写转写模型";
+    }
+    if (hasUrl && settings.hasAsrApiKey && !hasModel) {
+      return "转写接口 Key 已保存，请选择或填写转写模型";
+    }
+    if (hasUrl && !asrApiNoKeyDraft && !settings.hasAsrApiKey) {
+      return "请填写转写接口 Key 或开启无需 API Key";
+    }
+    return "选择快捷预设或填写转写接口地址与模型名";
+  }, [ready, settings, asrApiUrlInput, asrApiModelInput, asrApiNoKeyDraft]);
   return /* @__PURE__ */ a3(
     "div",
     {
@@ -2942,7 +3767,7 @@ function SettingsApp({ adapter, controllerRef }) {
                     )
                   ] }),
                   /* @__PURE__ */ a3("div", { id: "deepseek-fields", class: "bs-field-stack", hidden: compatibleSelected, children: isDrawer ? /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                    /* @__PURE__ */ a3("div", { class: "bs-input-row", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-input-row bs-input-row-wrap", children: [
                       /* @__PURE__ */ a3(
                         "button",
                         {
@@ -2956,30 +3781,12 @@ function SettingsApp({ adapter, controllerRef }) {
                       /* @__PURE__ */ a3(
                         "button",
                         {
-                          id: "clear-key",
+                          id: "test-deepseek",
                           type: "button",
                           class: "bs-btn",
-                          onClick: handleClearDeepSeekKey,
-                          children: "清除 Key"
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "6px" }, children: "Key 保存在油猴专属存储，按 DeepSeek 官网用量计费" })
-                  ] }) : /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                    /* @__PURE__ */ a3("label", { for: "api-key", children: "DeepSeek API Key" }),
-                    /* @__PURE__ */ a3("div", { class: "bs-input-row", children: [
-                      /* @__PURE__ */ a3(
-                        "input",
-                        {
-                          id: "api-key",
-                          type: "password",
-                          class: "bs-input",
-                          autocomplete: "off",
-                          spellcheck: false,
-                          placeholder: "留空保留已保存的 Key",
-                          value: apiKeyInput,
-                          onInput: (e3) => setApiKeyInput(e3.currentTarget.value),
-                          onChange: handleApiKeyChange
+                          disabled: deepseekTesting,
+                          onClick: handleTestDeepSeek,
+                          children: deepseekTesting ? "测试中…" : "测试识别"
                         }
                       ),
                       /* @__PURE__ */ a3(
@@ -2993,6 +3800,73 @@ function SettingsApp({ adapter, controllerRef }) {
                         }
                       )
                     ] }),
+                    /* @__PURE__ */ a3(
+                      "div",
+                      {
+                        id: "deepseek-test-result",
+                        role: "status",
+                        "aria-live": "polite",
+                        class: "bs-test-result",
+                        "data-state": deepseekTestResult.status,
+                        hidden: !deepseekTestResult.text,
+                        children: deepseekTestResult.text
+                      }
+                    ),
+                    /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "6px" }, children: "Key 保存在油猴专属存储，按 DeepSeek 官网用量计费" })
+                  ] }) : /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                    /* @__PURE__ */ a3("label", { for: "api-key", children: "DeepSeek API Key" }),
+                    /* @__PURE__ */ a3("div", { class: "bs-input-row bs-input-row-wrap", children: [
+                      /* @__PURE__ */ a3(
+                        "input",
+                        {
+                          id: "api-key",
+                          type: "password",
+                          class: "bs-input",
+                          autocomplete: "off",
+                          spellcheck: false,
+                          placeholder: "留空保留已保存的 Key",
+                          value: apiKeyInput,
+                          onInput: (e3) => {
+                            setApiKeyInput(e3.currentTarget.value);
+                            setDeepseekTestResult(IDLE_TEST_RESULT);
+                          },
+                          onChange: handleApiKeyChange
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "test-deepseek",
+                          type: "button",
+                          class: "bs-btn",
+                          disabled: deepseekTesting,
+                          onClick: handleTestDeepSeek,
+                          children: deepseekTesting ? "测试中…" : "测试识别"
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "clear-key",
+                          type: "button",
+                          class: "bs-btn",
+                          onClick: handleClearDeepSeekKey,
+                          children: "清除 Key"
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ a3(
+                      "div",
+                      {
+                        id: "deepseek-test-result",
+                        role: "status",
+                        "aria-live": "polite",
+                        class: "bs-test-result",
+                        "data-state": deepseekTestResult.status,
+                        hidden: !deepseekTestResult.text,
+                        children: deepseekTestResult.text
+                      }
+                    ),
                     /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "6px" }, children: "按 DeepSeek 官网实际用量计费，建议创建专用限额 Key" })
                   ] }) }),
                   /* @__PURE__ */ a3("div", { id: "gateway-fields", class: "bs-field-stack", hidden: !compatibleSelected, children: [
@@ -3175,7 +4049,7 @@ function SettingsApp({ adapter, controllerRef }) {
                     ] }),
                     /* @__PURE__ */ a3("div", { class: "bs-field", children: [
                       /* @__PURE__ */ a3("label", { for: "gateway-choices", children: "选择模型" }),
-                      /* @__PURE__ */ a3("div", { class: "bs-input-row", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-input-row bs-model-row", children: [
                         /* @__PURE__ */ a3(
                           "select",
                           {
@@ -3188,6 +4062,7 @@ function SettingsApp({ adapter, controllerRef }) {
                               }
                               const val = e3.currentTarget.value;
                               setGatewayChoice(val);
+                              setGatewayTestResult(IDLE_TEST_RESULT);
                               if (val === MANUAL_MODEL_VALUE) {
                                 setGatewayModelInput("");
                               } else if (val) {
@@ -3204,17 +4079,30 @@ function SettingsApp({ adapter, controllerRef }) {
                             ]
                           }
                         ),
-                        /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "list-gateway",
-                            type: "button",
-                            class: "bs-btn",
-                            disabled: gatewayListing,
-                            onClick: handleListGatewayModels,
-                            children: gatewayListing ? "获取中…" : "获取模型列表"
-                          }
-                        )
+                        /* @__PURE__ */ a3("div", { class: "bs-model-actions", children: [
+                          /* @__PURE__ */ a3(
+                            "button",
+                            {
+                              id: "list-gateway",
+                              type: "button",
+                              class: "bs-btn",
+                              disabled: gatewayListing,
+                              onClick: handleListGatewayModels,
+                              children: gatewayListing ? "获取中…" : "获取模型列表"
+                            }
+                          ),
+                          /* @__PURE__ */ a3(
+                            "button",
+                            {
+                              id: "test-gateway",
+                              type: "button",
+                              class: "bs-btn",
+                              disabled: gatewayTesting,
+                              onClick: handleTestGateway,
+                              children: gatewayTesting ? "测试中…" : "测试识别"
+                            }
+                          )
+                        ] })
                       ] }),
                       /* @__PURE__ */ a3(
                         "input",
@@ -3227,7 +4115,10 @@ function SettingsApp({ adapter, controllerRef }) {
                           placeholder: "例如 gpt-4.1-mini 或 deepseek-chat",
                           hidden: gatewayChoice !== MANUAL_MODEL_VALUE,
                           value: gatewayModelInput,
-                          onInput: (e3) => setGatewayModelInput(e3.currentTarget.value),
+                          onInput: (e3) => {
+                            setGatewayModelInput(e3.currentTarget.value);
+                            setGatewayTestResult(IDLE_TEST_RESULT);
+                          },
                           onChange: (e3) => {
                             if (!e3.isTrusted) {
                               return;
@@ -3236,6 +4127,18 @@ function SettingsApp({ adapter, controllerRef }) {
                               (err) => setNoticeState({ text: err.message, error: true })
                             );
                           }
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "div",
+                        {
+                          id: "gateway-test-result",
+                          role: "status",
+                          "aria-live": "polite",
+                          class: "bs-test-result",
+                          "data-state": gatewayTestResult.status,
+                          hidden: !gatewayTestResult.text,
+                          children: gatewayTestResult.text
                         }
                       )
                     ] }),
@@ -3308,103 +4211,8 @@ function SettingsApp({ adapter, controllerRef }) {
                   ] }),
                   /* @__PURE__ */ a3("div", { class: "bs-row", children: [
                     /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "无字幕时本地语音转写" }),
-                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "视频没有自带字幕时在本机转写音频，首次需下载约 239 MB 模型" }),
-                      /* @__PURE__ */ a3("div", { id: "model-status", role: "status", class: "bs-row-desc", children: modelStatus }),
-                      isDrawer && /* @__PURE__ */ a3(
-                        "div",
-                        {
-                          id: "asr-resource-status",
-                          role: "status",
-                          "data-state": asrAvailState.status,
-                          class: "bs-row-desc",
-                          children: asrAvailState.message
-                        }
-                      ),
-                      /* @__PURE__ */ a3(
-                        "progress",
-                        {
-                          id: "model-download-progress",
-                          class: "bs-progress",
-                          max: "100",
-                          value: modelProgress,
-                          hidden: !modelDownloading && modelProgress === 0,
-                          "aria-label": "模型下载进度"
-                        }
-                      ),
-                      /* @__PURE__ */ a3("div", { class: "bs-input-row", style: { marginTop: "7px", flexWrap: "wrap" }, children: [
-                        /* @__PURE__ */ a3(
-                          "fieldset",
-                          {
-                            id: "asr-resource-controls",
-                            disabled: asrPaused,
-                            style: {
-                              border: 0,
-                              padding: 0,
-                              margin: 0,
-                              display: "inline-flex",
-                              gap: "6px"
-                            },
-                            children: [
-                              /* @__PURE__ */ a3(
-                                "button",
-                                {
-                                  id: "download-model",
-                                  type: "button",
-                                  class: "bs-btn bs-btn-sm",
-                                  disabled: modelDownloading || asrPaused,
-                                  onClick: handleDownloadModel,
-                                  children: modelDownloading ? "下载中…" : modelCached ? "校验已缓存模型" : "下载模型"
-                                }
-                              ),
-                              /* @__PURE__ */ a3(
-                                "button",
-                                {
-                                  id: "cancel-model-download",
-                                  type: "button",
-                                  class: "bs-btn bs-btn-sm",
-                                  hidden: !modelDownloading,
-                                  onClick: (e3) => {
-                                    if (e3.isTrusted) {
-                                      downloadAbortRef.current?.abort();
-                                    }
-                                  },
-                                  children: "取消下载"
-                                }
-                              )
-                            ]
-                          }
-                        ),
-                        /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "check-model-cache",
-                            type: "button",
-                            class: "bs-btn bs-btn-sm",
-                            onClick: (e3) => {
-                              if (e3.isTrusted) {
-                                void checkModelCache();
-                              }
-                            },
-                            children: "检查缓存"
-                          }
-                        ),
-                        isDrawer && /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "check-asr-resources",
-                            type: "button",
-                            class: "bs-btn bs-btn-sm",
-                            disabled: asrAvailState.status === "checking",
-                            onClick: (e3) => {
-                              if (e3.isTrusted) {
-                                checkAsrResources();
-                              }
-                            },
-                            children: asrAvailState.status === "unavailable" ? "重新检查资源" : "检查转写资源"
-                          }
-                        )
-                      ] })
+                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "无字幕时语音转写" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: asrApiSelected ? "视频没有自带字幕时调用转写 API 生成字幕，无需下载本地模型" : "视频没有自带字幕时在本机转写音频，首次需下载约 239 MB 模型" })
                     ] }),
                     /* @__PURE__ */ a3(
                       "input",
@@ -3413,11 +4221,411 @@ function SettingsApp({ adapter, controllerRef }) {
                         type: "checkbox",
                         role: "switch",
                         class: "bs-switch",
-                        disabled: asrPaused,
+                        disabled: !asrApiSelected && asrPaused,
                         checked: Boolean(settings.asrEnabled),
                         onChange: handleToggle("asrEnabled")
                       }
                     )
+                  ] }),
+                  /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "转写方式" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "本地离线使用 CPU 运行，API 接口可连接云端或本地服务" })
+                    ] }),
+                    /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "转写方式", children: [
+                      /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "asr-provider-local",
+                          type: "button",
+                          class: "bs-seg-btn",
+                          "aria-pressed": !asrApiSelected ? "true" : "false",
+                          onClick: handleAsrProviderSelect("local"),
+                          children: "本地离线（CPU）"
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "asr-provider-api",
+                          type: "button",
+                          class: "bs-seg-btn",
+                          "aria-pressed": asrApiSelected ? "true" : "false",
+                          onClick: handleAsrProviderSelect("api"),
+                          children: "API 接口"
+                        }
+                      )
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ a3("div", { id: "asr-local-fields", class: "bs-field-stack", hidden: asrApiSelected, children: [
+                    /* @__PURE__ */ a3("div", { id: "model-status", role: "status", class: "bs-row-desc", children: modelStatus }),
+                    isDrawer && /* @__PURE__ */ a3(
+                      "div",
+                      {
+                        id: "asr-resource-status",
+                        role: "status",
+                        "data-state": asrAvailState.status,
+                        class: "bs-row-desc",
+                        children: asrAvailState.message
+                      }
+                    ),
+                    /* @__PURE__ */ a3(
+                      "progress",
+                      {
+                        id: "model-download-progress",
+                        class: "bs-progress",
+                        max: "100",
+                        value: modelProgress,
+                        hidden: !modelDownloading && modelProgress === 0,
+                        "aria-label": "模型下载进度"
+                      }
+                    ),
+                    /* @__PURE__ */ a3("div", { class: "bs-input-row", style: { flexWrap: "wrap" }, children: [
+                      /* @__PURE__ */ a3(
+                        "fieldset",
+                        {
+                          id: "asr-resource-controls",
+                          disabled: asrPaused,
+                          style: {
+                            border: 0,
+                            padding: 0,
+                            margin: 0,
+                            display: "inline-flex",
+                            gap: "6px"
+                          },
+                          children: [
+                            /* @__PURE__ */ a3(
+                              "button",
+                              {
+                                id: "download-model",
+                                type: "button",
+                                class: "bs-btn bs-btn-sm",
+                                disabled: modelDownloading || asrPaused,
+                                onClick: handleDownloadModel,
+                                children: modelDownloading ? "下载中…" : modelCached ? "校验已缓存模型" : "下载模型"
+                              }
+                            ),
+                            /* @__PURE__ */ a3(
+                              "button",
+                              {
+                                id: "cancel-model-download",
+                                type: "button",
+                                class: "bs-btn bs-btn-sm",
+                                hidden: !modelDownloading,
+                                onClick: (e3) => {
+                                  if (e3.isTrusted) {
+                                    downloadAbortRef.current?.abort();
+                                  }
+                                },
+                                children: "取消下载"
+                              }
+                            )
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "check-model-cache",
+                          type: "button",
+                          class: "bs-btn bs-btn-sm",
+                          onClick: (e3) => {
+                            if (e3.isTrusted) {
+                              void checkModelCache();
+                            }
+                          },
+                          children: "检查缓存"
+                        }
+                      ),
+                      isDrawer && /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: "check-asr-resources",
+                          type: "button",
+                          class: "bs-btn bs-btn-sm",
+                          disabled: asrAvailState.status === "checking",
+                          onClick: (e3) => {
+                            if (e3.isTrusted) {
+                              checkAsrResources();
+                            }
+                          },
+                          children: asrAvailState.status === "unavailable" ? "重新检查资源" : "检查转写资源"
+                        }
+                      )
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ a3("div", { id: "asr-api-fields", class: "bs-field-stack", hidden: !asrApiSelected, children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("label", { children: "常用转写服务商快捷预设" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-preset-grid", role: "group", "aria-label": "常用转写服务商预设", children: [
+                        ASR_API_PRESETS.map((preset) => /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: `asr-preset-${preset.id}`,
+                            type: "button",
+                            class: "bs-preset-chip",
+                            "aria-pressed": activeAsrPresetId === preset.id ? "true" : "false",
+                            onClick: handleAsrPresetSelect(preset),
+                            children: [
+                              /* @__PURE__ */ a3(ProviderIcon, { id: preset.id }),
+                              /* @__PURE__ */ a3("span", { children: preset.label })
+                            ]
+                          },
+                          preset.id
+                        )),
+                        /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: "asr-preset-custom",
+                            type: "button",
+                            class: "bs-preset-chip",
+                            "aria-pressed": activeAsrPresetId === "" ? "true" : "false",
+                            onClick: handleAsrPresetSelect(null),
+                            children: [
+                              /* @__PURE__ */ a3(ProviderIcon, { id: "custom" }),
+                              /* @__PURE__ */ a3("span", { children: "自定义" })
+                            ]
+                          }
+                        )
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ a3("div", { class: "bs-row", style: { padding: "4px 0 8px" }, children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口协议" }),
+                        /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions" })
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "转写接口协议", children: [
+                        /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: "asr-protocol-openai-audio",
+                            type: "button",
+                            class: "bs-seg-btn",
+                            "aria-pressed": asrApiProtocolDraft === "openai_audio" ? "true" : "false",
+                            onClick: handleAsrProtocolSelect("openai_audio"),
+                            children: "OpenAI Audio"
+                          }
+                        ),
+                        /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: "asr-protocol-chat-audio",
+                            type: "button",
+                            class: "bs-seg-btn",
+                            "aria-pressed": asrApiProtocolDraft === "chat_audio" ? "true" : "false",
+                            onClick: handleAsrProtocolSelect("chat_audio"),
+                            children: "Chat Audio"
+                          }
+                        )
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("label", { for: "asr-api-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
+                      /* @__PURE__ */ a3(
+                        "input",
+                        {
+                          id: "asr-api-url",
+                          ref: asrApiUrlRef,
+                          type: "text",
+                          class: "bs-input",
+                          placeholder: "http://127.0.0.1:8000/v1 或 https://api.openai.com/v1",
+                          value: asrApiUrlInput,
+                          onInput: (e3) => {
+                            setAsrCustomActive(false);
+                            setAsrApiUrlInput(e3.currentTarget.value);
+                          },
+                          onChange: (e3) => {
+                            if (!e3.isTrusted || !readyRef.current) {
+                              return;
+                            }
+                            const raw = e3.currentTarget.value;
+                            setAsrApiUrlInput(raw);
+                            if (!raw.trim()) {
+                              setAsrCustomActive(true);
+                              setAsrSelectedPresetId("");
+                              setAsrApiModels([]);
+                              setAsrApiChoice("");
+                              setAsrApiModelInput("");
+                              setNoticeState({ text: "", error: false });
+                              void savePatch("asrApi", async () => ({
+                                settings: {
+                                  asrProvider: "api",
+                                  asrApiUrl: "",
+                                  asrApiModel: ""
+                                }
+                              }));
+                              return;
+                            }
+                            try {
+                              const base = gatewayBase(raw);
+                              setNoticeState({ text: "", error: false });
+                              void savePatch("asrApi", async () => ({
+                                settings: {
+                                  asrProvider: "api",
+                                  asrApiUrl: base,
+                                  asrApiModel: asrApiModelInput.trim(),
+                                  asrApiProtocol: asrApiProtocolDraft,
+                                  asrApiNoKey: asrApiNoKeyDraft
+                                }
+                              }));
+                            } catch {
+                            }
+                          }
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "div",
+                        {
+                          id: "asr-http-hint",
+                          class: "bs-row-desc",
+                          style: { marginTop: "6px" },
+                          hidden: !asrApiIsHttp,
+                          children: asrApiNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-field-head", children: [
+                        /* @__PURE__ */ a3("label", { for: "asr-api-key", style: { marginBottom: 0 }, children: "API Key" }),
+                        /* @__PURE__ */ a3("label", { class: "bs-inline-switch", for: "asr-api-no-key", children: [
+                          /* @__PURE__ */ a3("span", { children: "无需 API Key" }),
+                          /* @__PURE__ */ a3(
+                            "input",
+                            {
+                              id: "asr-api-no-key",
+                              type: "checkbox",
+                              role: "switch",
+                              class: "bs-switch",
+                              checked: asrApiNoKeyDraft,
+                              onChange: handleAsrApiNoKeyToggle
+                            }
+                          )
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-input-row", hidden: asrApiNoKeyDraft, children: [
+                        /* @__PURE__ */ a3(
+                          "input",
+                          {
+                            id: "asr-api-key",
+                            type: "password",
+                            class: "bs-input",
+                            autocomplete: "off",
+                            placeholder: settings.hasAsrApiKey ? "已保存，留空保留" : "填完后移开焦点自动保存",
+                            value: asrApiKeyInput,
+                            onInput: (e3) => setAsrApiKeyInput(e3.currentTarget.value),
+                            onChange: handleAsrApiKeyCommit
+                          }
+                        ),
+                        /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: "clear-asr-api-key",
+                            type: "button",
+                            class: "bs-btn",
+                            disabled: !asrUrlMatchesSaved || asrKeyBusy,
+                            onClick: handleClearAsrApiKey,
+                            children: "清除 Key"
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ a3("div", { id: "asr-api-no-key-hint", class: "bs-row-desc", hidden: !asrApiNoKeyDraft, children: "当前接口免 Key 调用（适用于本地 vLLM 等服务），请求不附带认证头" })
+                    ] }),
+                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("label", { for: "asr-api-choices", children: "选择模型" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-input-row bs-model-row", children: [
+                        /* @__PURE__ */ a3(
+                          "select",
+                          {
+                            id: "asr-api-choices",
+                            class: "bs-input",
+                            value: asrApiChoice,
+                            onChange: (e3) => {
+                              if (!e3.isTrusted) {
+                                return;
+                              }
+                              const val = e3.currentTarget.value;
+                              setAsrApiChoice(val);
+                              setAsrTestResult(IDLE_TEST_RESULT);
+                              if (val === MANUAL_MODEL_VALUE) {
+                                setAsrApiModelInput("");
+                              } else if (val) {
+                                setAsrApiModelInput(val);
+                                void commitAsrModel(val).catch(
+                                  (err) => setNoticeState({ text: err.message, error: true })
+                                );
+                              }
+                            },
+                            children: [
+                              /* @__PURE__ */ a3("option", { value: "", children: "请选择模型" }),
+                              asrApiModels.map((m3) => /* @__PURE__ */ a3("option", { value: m3, children: m3 }, m3)),
+                              /* @__PURE__ */ a3("option", { value: MANUAL_MODEL_VALUE, children: "手动填写模型名" })
+                            ]
+                          }
+                        ),
+                        /* @__PURE__ */ a3("div", { class: "bs-model-actions", children: [
+                          /* @__PURE__ */ a3(
+                            "button",
+                            {
+                              id: "list-asr-models",
+                              type: "button",
+                              class: "bs-btn",
+                              disabled: asrListing,
+                              onClick: handleListAsrModels,
+                              children: asrListing ? "获取中…" : "获取模型列表"
+                            }
+                          ),
+                          /* @__PURE__ */ a3(
+                            "button",
+                            {
+                              id: "test-asr-api",
+                              type: "button",
+                              class: "bs-btn",
+                              disabled: asrTesting,
+                              onClick: handleTestAsrApi,
+                              children: asrTesting ? "测试中…" : "测试转写"
+                            }
+                          )
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ a3(
+                        "input",
+                        {
+                          id: "asr-api-model",
+                          type: "text",
+                          class: "bs-input",
+                          style: { marginTop: "6px" },
+                          "aria-label": "手动填写转写模型名",
+                          placeholder: "例如 Qwen/Qwen3-ASR-0.6B 或 whisper-large-v3-turbo",
+                          hidden: asrApiChoice !== MANUAL_MODEL_VALUE,
+                          value: asrApiModelInput,
+                          onInput: (e3) => {
+                            setAsrApiModelInput(e3.currentTarget.value);
+                            setAsrTestResult(IDLE_TEST_RESULT);
+                          },
+                          onChange: (e3) => {
+                            if (!e3.isTrusted) {
+                              return;
+                            }
+                            void commitAsrModel(e3.currentTarget.value).catch(
+                              (err) => setNoticeState({ text: err.message, error: true })
+                            );
+                          }
+                        }
+                      ),
+                      /* @__PURE__ */ a3(
+                        "div",
+                        {
+                          id: "asr-test-result",
+                          role: "status",
+                          "aria-live": "polite",
+                          class: "bs-test-result",
+                          "data-state": asrTestResult.status,
+                          hidden: !asrTestResult.text,
+                          children: asrTestResult.text
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ a3("div", { id: "asr-api-status", class: "bs-row-desc", children: asrApiStatusText })
                   ] }),
                   /* @__PURE__ */ a3("div", { style: { paddingTop: "10px" }, children: [
                     /* @__PURE__ */ a3(
