@@ -1,13 +1,18 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.1.0.1
+// @version      1.1.1.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
 // @homepageURL  https://biliskipad.bakapiano.com/
 // @supportURL   https://github.com/bakapiano/bilibili-skip-ad/issues
 // @match        https://www.bilibili.com/video/*
+// @match        https://www.bilibili.com/s/video/*
+// @match        https://www.bilibili.com/list/*
+// @match        https://www.bilibili.com/medialist/play/*
+// @match        https://www.bilibili.com/festival/*
+// @match        https://www.bilibili.com/watchlater/*
 // @run-at       document-idle
 // @noframes
 // @resource     biliskipAsrWasm https://biliskipad.bakapiano.com/asr/sherpa-onnx-1.12.20/2fc8dc389b23ad07f0d526b2e7c7c828543956d053db858d73cff192be7589e3.wasm#sha256=2fc8dc389b23ad07f0d526b2e7c7c828543956d053db858d73cff192be7589e3
@@ -6998,13 +7003,149 @@ FunASR 模型开源协议
   // extension/player-core.js
   (() => {
     "use strict";
+    const BV_XOR_CODE2 = 23442827791579n;
+    const BV_MAX_AID2 = 1n << 51n;
+    const BV_BASE2 = 58n;
+    const BV_TABLE2 = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+    const BV_RE2 = /^BV[0-9A-Za-z]{10}$/;
+    const AV_RE2 = /^[aA][vV]([1-9][0-9]{0,15})$/;
+    const AID_RE2 = /^[1-9][0-9]{0,15}$/;
+    const PAGE_RE2 = /^[1-9][0-9]{0,3}$/;
+    const VIDEO_PATH_RE2 = /^\/(?:s\/)?video\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})\/?$/;
+    const LIST_PATH_RE2 = /^\/(?:list|medialist\/play)\/[^/]+(?:\/([^/]+))?\/?$/;
+    const FESTIVAL_PATH_RE2 = /^\/festival\/[^/]+\/?$/;
+    const WATCHLATER_PATH_RE2 = /^\/watchlater\/?$/;
+    const WATCHLATER_HASH_RE2 = /^#\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})(?:\/p([^/?#]+))?\/?$/;
+    function av2bv2(value) {
+      let aid;
+      if (typeof value === "bigint") {
+        aid = value;
+      } else if (typeof value === "number") {
+        if (!Number.isSafeInteger(value) || value < 1) {
+          return null;
+        }
+        aid = BigInt(value);
+      } else if (typeof value === "string") {
+        if (!AID_RE2.test(value)) {
+          return null;
+        }
+        aid = BigInt(value);
+      } else {
+        return null;
+      }
+      if (aid < 1n || aid >= BV_MAX_AID2) {
+        return null;
+      }
+      const chars = ["B", "V", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0"];
+      let tmp = (BV_MAX_AID2 | aid) ^ BV_XOR_CODE2;
+      for (let i3 = 11; i3 >= 3; i3--) {
+        chars[i3] = BV_TABLE2[Number(tmp % BV_BASE2)];
+        tmp /= BV_BASE2;
+      }
+      [chars[3], chars[9]] = [chars[9], chars[3]];
+      [chars[4], chars[7]] = [chars[7], chars[4]];
+      const bvid = chars.join("");
+      return BV_RE2.test(bvid) ? bvid : null;
+    }
+    function parseVideoToken2(token) {
+      if (typeof token !== "string") {
+        return null;
+      }
+      if (BV_RE2.test(token)) {
+        return token;
+      }
+      const avMatch = token.match(AV_RE2);
+      return avMatch ? av2bv2(avMatch[1]) : null;
+    }
+    function parsePageParam2(raw) {
+      if (raw === null || raw === void 0 || raw === "") {
+        return 1;
+      }
+      if (typeof raw !== "string" || !PAGE_RE2.test(raw)) {
+        return null;
+      }
+      const page = Number(raw);
+      return Number.isSafeInteger(page) && page >= 1 && page <= 1e3 ? page : null;
+    }
+    function resolveQueryBvid2(params) {
+      if (params.has("bvid")) {
+        const rawBvid = params.get("bvid") || "";
+        return BV_RE2.test(rawBvid) ? rawBvid : null;
+      }
+      if (params.has("oid")) {
+        const fromOid = av2bv2(params.get("oid") || "");
+        if (fromOid) {
+          return fromOid;
+        }
+        if (!params.has("aid")) {
+          return null;
+        }
+      }
+      if (params.has("aid")) {
+        return av2bv2(params.get("aid") || "");
+      }
+      return null;
+    }
+    function isPlaybackPage(value) {
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com") {
+          return false;
+        }
+        const { pathname } = url;
+        if (VIDEO_PATH_RE2.test(pathname) || FESTIVAL_PATH_RE2.test(pathname) || WATCHLATER_PATH_RE2.test(pathname)) {
+          return true;
+        }
+        const listMatch = pathname.match(LIST_PATH_RE2);
+        if (listMatch) {
+          return listMatch[1] === void 0 || Boolean(parseVideoToken2(listMatch[1]));
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    }
     const api = {
+      av2bv: av2bv2,
+      isPlaybackPage,
       parse(value) {
         try {
           const url = new URL(value);
-          const match = url.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/);
-          const page = Number(url.searchParams.get("p") || 1);
-          return url.protocol === "https:" && url.hostname === "www.bilibili.com" && match && Number.isSafeInteger(page) && page > 0 && page <= 1e3 ? { bvid: match[1], page, route: `${match[1]}:p${page}` } : null;
+          if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com") {
+            return null;
+          }
+          const { pathname, searchParams, hash: rawHash } = url;
+          let bvid = null;
+          let page = null;
+          const videoMatch = pathname.match(VIDEO_PATH_RE2);
+          if (videoMatch) {
+            bvid = parseVideoToken2(videoMatch[1]);
+            page = parsePageParam2(searchParams.get("p"));
+          } else {
+            const listMatch = pathname.match(LIST_PATH_RE2);
+            if (listMatch) {
+              bvid = listMatch[1] !== void 0 ? parseVideoToken2(listMatch[1]) : resolveQueryBvid2(searchParams);
+              page = parsePageParam2(searchParams.get("p"));
+            } else if (FESTIVAL_PATH_RE2.test(pathname)) {
+              bvid = resolveQueryBvid2(searchParams);
+              page = parsePageParam2(searchParams.get("p"));
+            } else if (WATCHLATER_PATH_RE2.test(pathname)) {
+              const [hashPath, hashQuery = ""] = rawHash.split("?");
+              if (hashPath && hashPath !== "#" && hashPath !== "#/") {
+                const hashMatch = hashPath.match(WATCHLATER_HASH_RE2);
+                if (!hashMatch) {
+                  return null;
+                }
+                const hashParams = hashQuery ? new URL(`https://www.bilibili.com/?${hashQuery}`).searchParams : null;
+                bvid = parseVideoToken2(hashMatch[1]);
+                page = hashMatch[2] !== void 0 ? parsePageParam2(hashMatch[2]) : parsePageParam2(hashParams?.get("p") ?? searchParams.get("p"));
+              } else {
+                bvid = resolveQueryBvid2(searchParams);
+                page = parsePageParam2(searchParams.get("p"));
+              }
+            }
+          }
+          return bvid && page ? { bvid, page, route: `${bvid}:p${page}` } : null;
         } catch {
           return null;
         }
@@ -8634,7 +8775,7 @@ FunASR 模型开源协议
       const hasError = Boolean(problem) || current?.stage === "error";
       const hasWarning = !current?.busy && Boolean(current?.warning);
       const isWorking = Boolean(current?.busy);
-      $2("video-title").textContent = record?.video.title || current?.videoTitle || active?.video?.bvid || "请打开 B站标准视频页";
+      $2("video-title").textContent = record?.video.title || current?.videoTitle || active?.video?.bvid || "请打开 B站视频或播单页";
       const sourceText = record ? P3.sourceLabel(record.source) : current?.analyzing ? "分析中" : cacheOnly ? "缓存模式" : "本地优先";
       $2("source").textContent = sourceText;
       $2("status").textContent = problem || !current?.busy && current?.warning || current?.message || (active?.video ? "正在连接视频页…" : "打开 B站视频后，点击图标即可操作。");
@@ -11842,11 +11983,19 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.1.0";
+  var BUILD_VERSION = "1.1.1";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
   var MAX_BYTES = 4 * 1024 * 1024;
+  var BILIBILI_PAGE_MATCHES = Object.freeze([
+    "https://www.bilibili.com/video/*",
+    "https://www.bilibili.com/s/video/*",
+    "https://www.bilibili.com/list/*",
+    "https://www.bilibili.com/medialist/play/*",
+    "https://www.bilibili.com/festival/*",
+    "https://www.bilibili.com/watchlater/*"
+  ]);
   var DEFAULT_SETTINGS = Object.freeze({
     ...DEFAULT_PET_SETTINGS,
     theme: "auto",
@@ -12937,8 +13086,91 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
   }
   var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
   var isId = (value) => Number.isSafeInteger(value) && value > 0;
+  var BV_XOR_CODE = 23442827791579n;
+  var BV_MAX_AID = 1n << 51n;
+  var BV_BASE = 58n;
+  var BV_TABLE = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+  var BV_RE = /^BV[0-9A-Za-z]{10}$/;
+  var AV_RE = /^[aA][vV]([1-9][0-9]{0,15})$/;
+  var AID_RE = /^[1-9][0-9]{0,15}$/;
+  var PAGE_RE = /^[1-9][0-9]{0,3}$/;
+  var VIDEO_PATH_RE = /^\/(?:s\/)?video\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})\/?$/;
+  var LIST_PATH_RE = /^\/(?:list|medialist\/play)\/[^/]+(?:\/([^/]+))?\/?$/;
+  var FESTIVAL_PATH_RE = /^\/festival\/[^/]+\/?$/;
+  var WATCHLATER_PATH_RE = /^\/watchlater\/?$/;
+  var WATCHLATER_HASH_RE = /^#\/(BV[0-9A-Za-z]{10}|[aA][vV][1-9][0-9]{0,15})(?:\/p([^/?#]+))?\/?$/;
+  function av2bv(value) {
+    let aid;
+    if (typeof value === "bigint") {
+      aid = value;
+    } else if (typeof value === "number") {
+      if (!Number.isSafeInteger(value) || value < 1) {
+        return null;
+      }
+      aid = BigInt(value);
+    } else if (typeof value === "string") {
+      if (!AID_RE.test(value)) {
+        return null;
+      }
+      aid = BigInt(value);
+    } else {
+      return null;
+    }
+    if (aid < 1n || aid >= BV_MAX_AID) {
+      return null;
+    }
+    const chars = ["B", "V", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0"];
+    let tmp = (BV_MAX_AID | aid) ^ BV_XOR_CODE;
+    for (let i3 = 11; i3 >= 3; i3--) {
+      chars[i3] = BV_TABLE[Number(tmp % BV_BASE)];
+      tmp /= BV_BASE;
+    }
+    [chars[3], chars[9]] = [chars[9], chars[3]];
+    [chars[4], chars[7]] = [chars[7], chars[4]];
+    const bvid = chars.join("");
+    return BV_RE.test(bvid) ? bvid : null;
+  }
+  function parseVideoToken(token) {
+    if (typeof token !== "string") {
+      return null;
+    }
+    if (BV_RE.test(token)) {
+      return token;
+    }
+    const avMatch = token.match(AV_RE);
+    return avMatch ? av2bv(avMatch[1]) : null;
+  }
+  function parsePageParam(raw) {
+    if (raw === null || raw === void 0 || raw === "") {
+      return 1;
+    }
+    if (typeof raw !== "string" || !PAGE_RE.test(raw)) {
+      return null;
+    }
+    const page = Number(raw);
+    return Number.isSafeInteger(page) && page >= 1 && page <= 1e3 ? page : null;
+  }
+  function resolveQueryBvid(params) {
+    if (params.has("bvid")) {
+      const rawBvid = params.get("bvid") || "";
+      return BV_RE.test(rawBvid) ? rawBvid : null;
+    }
+    if (params.has("oid")) {
+      const fromOid = av2bv(params.get("oid") || "");
+      if (fromOid) {
+        return fromOid;
+      }
+      if (!params.has("aid")) {
+        return null;
+      }
+    }
+    if (params.has("aid")) {
+      return av2bv(params.get("aid") || "");
+    }
+    return null;
+  }
   function identity(input) {
-    assert(input && /^BV[0-9A-Za-z]{10}$/.test(input.bvid), "VIDEO", "视频 BV 号异常。");
+    assert(input && BV_RE.test(input.bvid), "VIDEO", "视频 BV 号异常。");
     const page = input.page ?? 1;
     assert(isId(page) && page <= 1e3, "VIDEO", "分 P 参数异常。");
     return { bvid: input.bvid, page };
@@ -12946,11 +13178,44 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
   function fromUrl(value) {
     try {
       const url = new URL(value);
-      const match = url.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/);
-      if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com" || !match) {
+      if (url.protocol !== "https:" || url.hostname !== "www.bilibili.com") {
         return null;
       }
-      return identity({ bvid: match[1], page: Number(url.searchParams.get("p") || 1) });
+      const { pathname, searchParams, hash: rawHash } = url;
+      let bvid = null;
+      let page = null;
+      const videoMatch = pathname.match(VIDEO_PATH_RE);
+      if (videoMatch) {
+        bvid = parseVideoToken(videoMatch[1]);
+        page = parsePageParam(searchParams.get("p"));
+      } else {
+        const listMatch = pathname.match(LIST_PATH_RE);
+        if (listMatch) {
+          bvid = listMatch[1] !== void 0 ? parseVideoToken(listMatch[1]) : resolveQueryBvid(searchParams);
+          page = parsePageParam(searchParams.get("p"));
+        } else if (FESTIVAL_PATH_RE.test(pathname)) {
+          bvid = resolveQueryBvid(searchParams);
+          page = parsePageParam(searchParams.get("p"));
+        } else if (WATCHLATER_PATH_RE.test(pathname)) {
+          const [hashPath, hashQuery = ""] = rawHash.split("?");
+          if (hashPath && hashPath !== "#" && hashPath !== "#/") {
+            const hashMatch = hashPath.match(WATCHLATER_HASH_RE);
+            if (!hashMatch) {
+              return null;
+            }
+            const hashParams = new URLSearchParams(hashQuery);
+            bvid = parseVideoToken(hashMatch[1]);
+            page = hashMatch[2] !== void 0 ? parsePageParam(hashMatch[2]) : parsePageParam(hashParams.get("p") ?? searchParams.get("p"));
+          } else {
+            bvid = resolveQueryBvid(searchParams);
+            page = parsePageParam(searchParams.get("p"));
+          }
+        }
+      }
+      if (!bvid || !page) {
+        return null;
+      }
+      return identity({ bvid, page });
     } catch {
       return null;
     }
@@ -22636,7 +22901,13 @@ ${pet_settings_default}`,
     let controller;
     let notice;
     let pet;
-    const fetcher = createGMFetch(GM, async () => gatewayConfig(await GM.getValue(SETTINGS_KEY, {})));
+    const fetcher = createGMFetch(GM, async () => {
+      const saved = await GM.getValue(SETTINGS_KEY, {});
+      return {
+        gateway: gatewayConfig(saved),
+        asrApi: asrApiConfig(saved)
+      };
+    });
     const asr = userscriptAsr(GM, fetcher);
     const runtime = new UserscriptRuntime({
       gm: GM,
