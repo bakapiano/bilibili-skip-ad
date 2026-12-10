@@ -25,6 +25,7 @@
 - [1.0.1更新日志](releases/1.0.1.md)
 - [1.1.0更新日志](releases/1.1.0.md)
 - [1.1.1更新日志](releases/1.1.1.md)
+- [1.1.2更新日志](releases/1.1.2.md)
 - [语音模型自有域名与提前下载验收](testing/model-download-2026-10-01.md)
 - [油猴WASM/VAD资源与SRI瘦身](testing/userscript-sri-2026-10-01.md)
 
