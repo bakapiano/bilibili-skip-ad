@@ -31,6 +31,7 @@ import {
   pickActivePage,
   reloadChromeSession,
   reloadUnpackedChromeExtension,
+  resolveChromiumExecutablePath,
   resolveSharedConfigUpdate,
   sanitizeDevLogText,
   selectStaleE2ePids,
@@ -755,4 +756,117 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
   assert.throws(() => parseArgs(["--asr-mode=bogus"]), /Unsupported --asr-mode=bogus/);
   assert.throws(() => parseArgs(["--asr-concurrency=3"]), /Unsupported --asr-concurrency=3/);
   assert.throws(() => parseArgs(["--asr-url=not-a-url"]), /Invalid --asr-url/);
+});
+
+test("resolveChromiumExecutablePath honors env override, existing expected binary, and newest installed Playwright revision fallback", () => {
+  const expected = path.join("C:", "ms-playwright", "chromium-1243", "chrome-win64", "chrome.exe");
+  const chromium = { executablePath: () => expected };
+
+  // 1. Explicit BILISKIP_CHROME wins unconditionally
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: { BILISKIP_CHROME: "  D:\\custom\\chrome.exe  " },
+      exists: () => false,
+      listDirs: () => [],
+    }),
+    "D:\\custom\\chrome.exe",
+  );
+
+  // 2. Existing default Playwright binary is used without scanning or logging
+  const logs = [];
+  let listed = false;
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: {},
+      exists: (target) => target === expected,
+      listDirs: () => {
+        listed = true;
+        return [];
+      },
+      log: (msg) => logs.push(msg),
+    }),
+    expected,
+  );
+  assert.equal(listed, false);
+  assert.equal(logs.length, 0);
+
+  // 3. Missing expected binary falls back to highest numeric chromium-<rev> in cache dir (ignoring PLAYWRIGHT_BROWSERS_PATH=0)
+  const localAppData = path.join("C:", "Users", "dev", "AppData", "Local");
+  const cacheDir = path.join(localAppData, "ms-playwright");
+  const rev999Win = path.join(cacheDir, "chromium-999", "chrome-win", "chrome.exe");
+  const rev1254Win64 = path.join(cacheDir, "chromium-1254", "chrome-win64", "chrome.exe");
+  const existing = new Set([rev999Win, rev1254Win64]);
+  const fallbackLogs = [];
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: { LOCALAPPDATA: localAppData, PLAYWRIGHT_BROWSERS_PATH: "0" },
+      platform: "win32",
+      exists: (target) => existing.has(target),
+      listDirs: (dir) =>
+        dir === cacheDir
+          ? ["chromium-999", "chromium-1254", "chromium-1260", "chromium_headless_shell-1254"]
+          : [],
+      log: (msg) => fallbackLogs.push(msg),
+    }),
+    rev1254Win64,
+  );
+  assert.equal(fallbackLogs.length, 1);
+  assert.match(fallbackLogs[0], /Using installed Playwright Chromium fallback/);
+
+  // 4. Respects custom PLAYWRIGHT_BROWSERS_PATH and supports macOS & Linux layouts
+  const customCache = path.join("opt", "pw-browsers");
+  const macBin = path.join(
+    customCache,
+    "chromium-1254",
+    "chrome-mac-arm64",
+    "Chromium.app",
+    "Contents",
+    "MacOS",
+    "Chromium",
+  );
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: { PLAYWRIGHT_BROWSERS_PATH: customCache },
+      platform: "darwin",
+      exists: (target) => target === macBin,
+      listDirs: (dir) => {
+        if (dir === customCache) {
+          return ["chromium-1254"];
+        }
+        if (dir === path.join(customCache, "chromium-1254")) {
+          return ["chrome-mac-arm64"];
+        }
+        return [];
+      },
+      log: () => {},
+    }),
+    macBin,
+  );
+
+  const linuxHome = path.join("home", "dev");
+  const linuxCache = path.join(linuxHome, ".cache", "ms-playwright");
+  const linuxBin = path.join(linuxCache, "chromium-1255", "chrome-linux", "chrome");
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: {},
+      platform: "linux",
+      homeDir: linuxHome,
+      exists: (target) => target === linuxBin,
+      listDirs: (dir) => (dir === linuxCache ? ["chromium-1255"] : []),
+      log: () => {},
+    }),
+    linuxBin,
+  );
+
+  // 5. Returns expected unchanged when no fallback exists
+  assert.equal(
+    resolveChromiumExecutablePath(chromium, {
+      env: { LOCALAPPDATA: localAppData },
+      platform: "win32",
+      exists: () => false,
+      listDirs: () => [],
+      log: () => {},
+    }),
+    expected,
+  );
 });

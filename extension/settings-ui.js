@@ -2059,6 +2059,9 @@ function watchSystemTheme(onChange, win = globalThis) {
 var CACHE_PAGE_SIZES = [10, 20, 50];
 var MANUAL_MODEL_VALUE = "__manual__";
 var IDLE_TEST_RESULT = Object.freeze({ status: "idle", text: "" });
+var MAX_VISIBLE_TOASTS = 4;
+var TOAST_INFO_MS = 3500;
+var TOAST_ERROR_MS = 6e3;
 function formatTestElapsed(elapsedMs) {
   const ms = Number(elapsedMs);
   if (!Number.isFinite(ms) || ms < 0) {
@@ -2119,28 +2122,92 @@ var NAV_ITEMS = [
     icon: "M3 4.2C3 3 5.2 2 8 2s5 1 5 2.2v7.6C13 13 10.8 14 8 14s-5-1-5-2.2V4.2z"
   }
 ];
-var ICON_GITHUB = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z";
-var ICON_HOME = "M8 1.5 1.5 7.2h1.9v6.3h3.5V9.8h2.2v3.7h3.5V7.2h1.9L8 1.5z";
+var ICON_GITHUB = "M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656";
+var ICON_HOME = "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9";
 function Icon({ path, cls = "bs-icon" }) {
-  return /* @__PURE__ */ a3("svg", { class: cls, viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ a3("path", { d: path }) });
+  return /* @__PURE__ */ a3("svg", { class: cls, viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ a3("path", { d: path }) });
+}
+function BrandLogo({ adapter, cls, size }) {
+  if (adapter.brandIconHtml) {
+    return /* @__PURE__ */ a3(
+      "span",
+      {
+        class: cls,
+        "aria-hidden": "true",
+        dangerouslySetInnerHTML: { __html: adapter.brandIconHtml }
+      }
+    );
+  }
+  return /* @__PURE__ */ a3(
+    "img",
+    {
+      class: cls,
+      src: adapter.brandIconSrc || "icons/icon.svg",
+      width: String(size),
+      height: String(size),
+      alt: ""
+    }
+  );
+}
+function ToastStatusIcon({ error }) {
+  return /* @__PURE__ */ a3(
+    "svg",
+    {
+      class: "bs-toast-icon",
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.6",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      focusable: "false",
+      children: [
+        /* @__PURE__ */ a3("circle", { cx: "8", cy: "8", r: "6.2" }),
+        error ? /* @__PURE__ */ a3("path", { d: "M8 4.8v3.7M8 11.1h.01" }) : /* @__PURE__ */ a3("path", { d: "M5.4 8.2 7.2 10l3.5-3.8" })
+      ]
+    }
+  );
 }
 function ProjectLinks({ cls }) {
   return /* @__PURE__ */ a3("nav", { class: cls, "aria-label": "项目链接", children: [
     /* @__PURE__ */ a3(
       "a",
       {
+        class: "bs-project-link",
+        href: "https://biliskipad.bakapiano.com/",
+        target: "_blank",
+        rel: "noopener noreferrer",
+        children: [
+          /* @__PURE__ */ a3(
+            "svg",
+            {
+              class: "bs-icon bs-icon-stroke",
+              viewBox: "0 0 24 24",
+              "aria-hidden": "true",
+              focusable: "false",
+              children: /* @__PURE__ */ a3("path", { d: ICON_HOME })
+            }
+          ),
+          /* @__PURE__ */ a3("span", { children: "项目主页" })
+        ]
+      }
+    ),
+    /* @__PURE__ */ a3(
+      "a",
+      {
+        class: "bs-project-link",
         href: "https://github.com/bakapiano/bilibili-skip-ad",
         target: "_blank",
         rel: "noopener noreferrer",
         "aria-label": "GitHub 仓库",
         title: "GitHub 仓库",
-        children: /* @__PURE__ */ a3(Icon, { path: ICON_GITHUB, cls: "bs-icon-16" })
+        children: [
+          /* @__PURE__ */ a3(Icon, { path: ICON_GITHUB, cls: "bs-icon" }),
+          /* @__PURE__ */ a3("span", { children: "GitHub" })
+        ]
       }
-    ),
-    /* @__PURE__ */ a3("a", { href: "https://biliskipad.bakapiano.com/", target: "_blank", rel: "noopener noreferrer", children: [
-      /* @__PURE__ */ a3(Icon, { path: ICON_HOME }),
-      /* @__PURE__ */ a3("span", { children: "项目主页" })
-    ] })
+    )
   ] });
 }
 function SettingsApp({ adapter, controllerRef }) {
@@ -2168,13 +2235,108 @@ function SettingsApp({ adapter, controllerRef }) {
   const [activeTab, setActiveTab] = s2("general");
   const [settings, setSettings] = s2({});
   const [ready, setReady] = s2(false);
-  const [noticeState, setNoticeState] = s2({ text: "", error: false });
+  const [toasts, setToasts] = s2([]);
+  const toastSeqRef = _2(0);
+  const toastTimersRef = _2(/* @__PURE__ */ new Map());
   const [saveUi, setSaveUi] = s2({
     text: "修改后自动保存",
     state: "idle",
     error: false,
     hasFailed: false
   });
+  const clearToastTimer = F2((id) => {
+    const entry = toastTimersRef.current.get(id);
+    if (entry?.timerId) {
+      globalThis.clearTimeout(entry.timerId);
+    }
+    toastTimersRef.current.delete(id);
+  }, []);
+  const dismissToast = F2(
+    (id) => {
+      clearToastTimer(id);
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    },
+    [clearToastTimer]
+  );
+  const scheduleToastDismiss = F2(
+    (id, delayMs) => {
+      clearToastTimer(id);
+      const safeDelay = Math.max(0, Number(delayMs) || 0);
+      const timerId = globalThis.setTimeout(() => {
+        dismissToast(id);
+      }, safeDelay);
+      toastTimersRef.current.set(id, {
+        timerId,
+        remainingMs: safeDelay,
+        startedAt: Date.now(),
+        paused: false
+      });
+    },
+    [clearToastTimer, dismissToast]
+  );
+  const pauseToastTimer = F2((id) => {
+    const entry = toastTimersRef.current.get(id);
+    if (!entry || entry.paused) {
+      return;
+    }
+    if (entry.timerId) {
+      globalThis.clearTimeout(entry.timerId);
+    }
+    const elapsed = Math.max(0, Date.now() - entry.startedAt);
+    toastTimersRef.current.set(id, {
+      timerId: null,
+      remainingMs: Math.max(400, entry.remainingMs - elapsed),
+      startedAt: Date.now(),
+      paused: true
+    });
+  }, []);
+  const resumeToastTimer = F2(
+    (id) => {
+      const entry = toastTimersRef.current.get(id);
+      if (!entry || !entry.paused) {
+        return;
+      }
+      scheduleToastDismiss(id, entry.remainingMs);
+    },
+    [scheduleToastDismiss]
+  );
+  const clearAllToasts = F2(() => {
+    for (const entry of toastTimersRef.current.values()) {
+      if (entry?.timerId) {
+        globalThis.clearTimeout(entry.timerId);
+      }
+    }
+    toastTimersRef.current.clear();
+    setToasts([]);
+  }, []);
+  const setNoticeState = F2(
+    (next) => {
+      const text = String(next?.text || "").trim();
+      const error = Boolean(next?.error);
+      if (!text) {
+        clearAllToasts();
+        return;
+      }
+      const durationMs = error ? adapter.toastDurations?.error ?? TOAST_ERROR_MS : adapter.toastDurations?.info ?? TOAST_INFO_MS;
+      setToasts((prev) => {
+        const existing = prev.find((item) => item.text === text && item.error === error);
+        if (existing) {
+          scheduleToastDismiss(existing.id, durationMs);
+          return [...prev.filter((item) => item.id !== existing.id), existing];
+        }
+        const id = ++toastSeqRef.current;
+        let updated = [...prev, { id, text, error }];
+        while (updated.length > MAX_VISIBLE_TOASTS) {
+          const [oldest, ...rest] = updated;
+          clearToastTimer(oldest.id);
+          updated = rest;
+        }
+        scheduleToastDismiss(id, durationMs);
+        return updated;
+      });
+    },
+    [adapter, clearAllToasts, clearToastTimer, scheduleToastDismiss]
+  );
   const [providerDraft, setProviderDraft] = s2("deepseek");
   const [apiKeyInput, setApiKeyInput] = s2("");
   const [gatewayUrlInput, setGatewayUrlInput] = s2("");
@@ -2354,7 +2516,14 @@ function SettingsApp({ adapter, controllerRef }) {
     } catch (error) {
       setNoticeState({ text: error?.message || "读取设置失败", error: true });
     }
-  }, [adapter, hydrateSettings, syncAsrAvailability, refreshCache, checkModelCache]);
+  }, [
+    adapter,
+    hydrateSettings,
+    syncAsrAvailability,
+    refreshCache,
+    checkModelCache,
+    setNoticeState
+  ]);
   d2(() => {
     if (!petContainerRef.current) {
       return void 0;
@@ -2396,6 +2565,12 @@ function SettingsApp({ adapter, controllerRef }) {
     win?.addEventListener?.("pagehide", onHide);
     return () => {
       downloadAbortRef.current?.abort();
+      for (const entry of toastTimersRef.current.values()) {
+        if (entry?.timerId) {
+          globalThis.clearTimeout(entry.timerId);
+        }
+      }
+      toastTimersRef.current.clear();
       win?.removeEventListener?.("pagehide", onHide);
     };
   }, [reloadAll]);
@@ -3467,8 +3642,9 @@ function SettingsApp({ adapter, controllerRef }) {
                   id: "settings-status",
                   role: "status",
                   "aria-live": "polite",
-                  class: saveUi.error ? "error" : "",
+                  class: `bs-save-pill${saveUi.error ? " error" : ""}`,
                   "data-state": saveUi.state,
+                  hidden: !saveUi.text,
                   children: saveUi.text
                 }
               ),
@@ -3506,23 +3682,7 @@ function SettingsApp({ adapter, controllerRef }) {
           )) })
         ] }) : /* @__PURE__ */ a3("aside", { class: "bs-sidebar", children: [
           /* @__PURE__ */ a3("div", { class: "bs-brand", children: [
-            adapter.brandIconHtml ? /* @__PURE__ */ a3(
-              "span",
-              {
-                class: "bs-brand-logo",
-                "aria-hidden": "true",
-                dangerouslySetInnerHTML: { __html: adapter.brandIconHtml }
-              }
-            ) : /* @__PURE__ */ a3(
-              "img",
-              {
-                class: "bs-brand-logo",
-                src: adapter.brandIconSrc || "icons/icon.svg",
-                width: "24",
-                height: "24",
-                alt: ""
-              }
-            ),
+            /* @__PURE__ */ a3(BrandLogo, { adapter, cls: "bs-brand-logo", size: 24 }),
             /* @__PURE__ */ a3("div", { children: [
               /* @__PURE__ */ a3("div", { class: "bs-brand-name", children: "BiliSkip" }),
               /* @__PURE__ */ a3("div", { class: "bs-brand-ver", children: [
@@ -3565,8 +3725,9 @@ function SettingsApp({ adapter, controllerRef }) {
                   id: "save-status",
                   role: "status",
                   "aria-live": "polite",
-                  class: saveUi.error ? "error" : "",
+                  class: `bs-save-pill${saveUi.error ? " error" : ""}`,
                   "data-state": saveUi.state,
+                  hidden: !saveUi.text,
                   children: saveUi.text
                 }
               ),
@@ -3583,17 +3744,6 @@ function SettingsApp({ adapter, controllerRef }) {
               )
             ] })
           ] }),
-          /* @__PURE__ */ a3(
-            "div",
-            {
-              id: "notice",
-              role: "status",
-              "aria-live": "polite",
-              class: `bs-notice ${noticeState.error ? "error" : ""}`,
-              hidden: !noticeState.text,
-              children: noticeState.text
-            }
-          ),
           /* @__PURE__ */ a3("p", { id: "trial-status", class: "bs-banner", hidden: !localOnly, children: "当前版本的识别结果仅保存在本机，不会上传到共享缓存；新识别需要配置模型 Key。" }),
           /* @__PURE__ */ a3(
             "form",
@@ -5005,12 +5155,73 @@ function SettingsApp({ adapter, controllerRef }) {
                         children: "清空本地缓存"
                       }
                     )
-                  ] }),
-                  isDrawer && /* @__PURE__ */ a3(ProjectLinks, { cls: "bs-drawer-links" })
+                  ] })
                 ] })
               ]
             }
+          ),
+          /* @__PURE__ */ a3(
+            "div",
+            {
+              id: "notice",
+              role: "status",
+              "aria-live": "polite",
+              class: `bs-toast-stack bs-notice${toasts.some((item) => item.error) ? " error" : ""}`,
+              hidden: !toasts.length,
+              children: toasts.map((toast) => /* @__PURE__ */ a3(
+                "div",
+                {
+                  class: `bs-toast${toast.error ? " error" : ""}`,
+                  "data-toast-state": toast.error ? "error" : "info",
+                  onMouseEnter: () => pauseToastTimer(toast.id),
+                  onMouseLeave: () => resumeToastTimer(toast.id),
+                  onFocusIn: () => pauseToastTimer(toast.id),
+                  onFocusOut: (e3) => {
+                    if (!e3.currentTarget.contains(e3.relatedTarget)) {
+                      resumeToastTimer(toast.id);
+                    }
+                  },
+                  children: [
+                    /* @__PURE__ */ a3(ToastStatusIcon, { error: toast.error }),
+                    /* @__PURE__ */ a3("span", { class: "bs-toast-text", children: toast.text }),
+                    /* @__PURE__ */ a3(
+                      "button",
+                      {
+                        type: "button",
+                        class: "bs-toast-close",
+                        "aria-label": "关闭提示",
+                        onClick: () => dismissToast(toast.id),
+                        children: /* @__PURE__ */ a3(
+                          "svg",
+                          {
+                            viewBox: "0 0 12 12",
+                            fill: "none",
+                            stroke: "currentColor",
+                            "stroke-width": "1.6",
+                            "stroke-linecap": "round",
+                            "aria-hidden": "true",
+                            focusable: "false",
+                            children: /* @__PURE__ */ a3("path", { d: "M2.5 2.5l7 7M9.5 2.5l-7 7" })
+                          }
+                        )
+                      }
+                    )
+                  ]
+                },
+                toast.id
+              ))
+            }
           )
+        ] }),
+        isDrawer && /* @__PURE__ */ a3("footer", { class: "bs-drawer-footer", children: [
+          /* @__PURE__ */ a3("div", { class: "bs-drawer-brand", children: [
+            /* @__PURE__ */ a3(BrandLogo, { adapter, cls: "bs-drawer-logo", size: 18 }),
+            /* @__PURE__ */ a3("span", { class: "bs-drawer-ver", children: [
+              "v",
+              adapter.version || BUILD_VERSION
+            ] })
+          ] }),
+          /* @__PURE__ */ a3(ProjectLinks, { cls: "bs-drawer-links" })
         ] })
       ] })
     }

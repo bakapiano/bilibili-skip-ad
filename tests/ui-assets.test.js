@@ -106,7 +106,7 @@ test("extension and website icons reproduce the approved SVG with source license
   }
 });
 
-test("project links use GitHub icon and homepage link in settings sidebar and shared assets", async () => {
+test("project links use symmetric pills in settings sidebar, persistent drawer footer and shared assets", async () => {
   const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>');
   const prevDoc = globalThis.document;
   globalThis.document = dom.window.document;
@@ -117,24 +117,79 @@ test("project links use GitHub icon and homepage link in settings sidebar and sh
       loadSettings: async () => publicSettings(validateSettings()),
       saveSettings: async () => publicSettings(validateSettings()),
     });
-    const links = dom.window.document.querySelectorAll(".bs-sidebar-links a");
+    const links = dom.window.document.querySelectorAll(".bs-sidebar-links a.bs-project-link");
     assert.equal(links.length, 2);
-    assert.equal(links[0].href, "https://github.com/bakapiano/bilibili-skip-ad");
-    assert.equal(links[0].getAttribute("aria-label"), "GitHub 仓库");
-    assert.ok(links[0].querySelector("svg"));
-    assert.equal(links[1].href, "https://biliskipad.bakapiano.com/");
-    assert.equal(links[1].textContent.trim(), "项目主页");
-    assert.ok(links[1].querySelector("svg"));
+    assert.equal(links[0].href, "https://biliskipad.bakapiano.com/");
+    assert.equal(links[0].textContent.trim(), "项目主页");
+    const homeSvg = links[0].querySelector("svg.bs-icon-stroke");
+    assert.ok(homeSvg);
+    assert.equal(homeSvg.getAttribute("viewBox"), "0 0 24 24");
+    assert.equal(links[1].href, "https://github.com/bakapiano/bilibili-skip-ad");
+    assert.equal(links[1].getAttribute("aria-label"), "GitHub 仓库");
+    assert.equal(links[1].textContent.trim(), "GitHub");
+    assert.ok(links[1].querySelector("svg.bs-icon"));
     for (const link of links) {
       assert.equal(link.target, "_blank");
       assert.match(link.rel, /noopener/);
-      assert.doesNotMatch(link.textContent, /↗/);
+      assert.doesNotMatch(link.textContent, /↗|·/);
     }
+    const pageSaveStatus = dom.window.document.getElementById("save-status");
+    assert.ok(pageSaveStatus.classList.contains("bs-save-pill"));
     app.destroy();
+
+    const drawerApp = mountSettingsApp(dom.window.document.getElementById("app"), {
+      mode: "drawer",
+      version: `${BUILD_VERSION}.1`,
+      brandIconHtml: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /></svg>',
+      loadSettings: async () => publicSettings(validateSettings()),
+      saveSettings: async () => publicSettings(validateSettings()),
+    });
+    const drawerFooter = dom.window.document.querySelector(".bs-drawer-footer");
+    assert.ok(drawerFooter);
+    assert.equal(
+      dom.window.document.getElementById("cache-section").querySelector(".bs-drawer-links"),
+      null,
+    );
+    const drawerBrand = drawerFooter.querySelector(".bs-drawer-brand");
+    assert.ok(drawerBrand);
+    assert.ok(drawerBrand.querySelector(".bs-drawer-logo svg"));
+    assert.equal(
+      drawerBrand.querySelector(".bs-drawer-ver").textContent.trim(),
+      `v${BUILD_VERSION}.1`,
+    );
+    const drawerLinks = drawerFooter.querySelectorAll(".bs-drawer-links a.bs-project-link");
+    assert.equal(drawerLinks.length, 2);
+    assert.equal(drawerLinks[0].textContent.trim(), "项目主页");
+    assert.equal(drawerLinks[1].textContent.trim(), "GitHub");
+    assert.equal(drawerLinks[1].getAttribute("aria-label"), "GitHub 仓库");
+    const drawerSaveStatus = dom.window.document.getElementById("settings-status");
+    assert.ok(drawerSaveStatus.classList.contains("bs-save-pill"));
+    drawerApp.destroy();
   } finally {
     globalThis.document = prevDoc;
     dom.window.close();
   }
+
+  const settingsCss = await readFile(new URL("../ui/settings.css", import.meta.url), "utf8");
+  assert.match(settingsCss, /html,\s*\nbody\s*\{\s*\n\s*margin:\s*0;/);
+  assert.match(
+    settingsCss,
+    /\.bs-settings-root,\s*\n\.bs-settings-root \*\s*\{\s*\n\s*box-sizing:\s*border-box;/,
+  );
+  assert.match(settingsCss, /\.bs-settings-root\.is-page\s*\{[\s\S]*?height:\s*100dvh;/);
+  assert.match(settingsCss, /\.bs-pane-body\s*\{[\s\S]*?overflow-y:\s*auto;/);
+  assert.match(settingsCss, /\.bs-save-pill:empty\s*\{\s*\n\s*display:\s*none;/);
+  assert.match(settingsCss, /\.bs-save-pill\[data-state="saved"\]/);
+  assert.match(
+    settingsCss,
+    /\.bs-drawer-footer\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?bottom:\s*0;/,
+  );
+  assert.match(settingsCss, /\.bs-toast-stack\s*\{[\s\S]*?pointer-events:\s*none;/);
+  assert.doesNotMatch(settingsCss, /\.bs-brand\s*\{[^}]*border-bottom:/);
+  assert.doesNotMatch(
+    settingsCss,
+    /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*?\.bs-sidebar-links\s*\{[^}]*display:\s*none/,
+  );
 
   const sandbox = {};
   vm.runInNewContext(await playerAssetsSource(), sandbox);

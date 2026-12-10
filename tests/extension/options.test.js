@@ -110,6 +110,7 @@ function optionsFixture(chromeOverrides = {}, extra = {}) {
     loadCache: () => call({ type: "GET_CACHE" }),
     deleteCacheRecord: (key) => call({ type: "DELETE_RECORD", key }),
     clearCache: () => call({ type: "CLEAR_CACHE" }),
+    ...(extra.toastDurations ? { toastDurations: extra.toastDurations } : {}),
   });
 
   const emit = async (element, type, isTrusted = true) => {
@@ -1145,4 +1146,88 @@ test("connection test buttons verify DeepSeek, compatible gateway and ASR API wi
   assert.doesNotMatch(f.get("deepseek-test-result").textContent, /·/);
   assert.doesNotMatch(f.get("gateway-test-result").textContent, /·/);
   assert.doesNotMatch(f.get("asr-test-result").textContent, /·/);
+});
+
+test("floating bottom toast stacks multiple notices, supports manual close and auto-dismisses", async (t) => {
+  const saved = publicSettings(validateSettings());
+  let failRefresh = false;
+  const f = optionsFixture(
+    {
+      runtime: {
+        sendMessage: async (message) => {
+          if (message.type === "GET_SETTINGS") {
+            return { ok: true, data: saved };
+          }
+          if (message.type === "SAVE_SETTINGS") {
+            return { ok: true, data: { ...saved, hasKey: true } };
+          }
+          if (message.type === "GET_CACHE") {
+            if (failRefresh) {
+              return { ok: false, error: { message: "读取本地缓存失败" } };
+            }
+            return { ok: true, data: { records: [], stats: {} } };
+          }
+          if (message.type === "CLEAR_CACHE") {
+            return { ok: true, data: {} };
+          }
+          return { ok: true, data: {} };
+        },
+      },
+    },
+    { toastDurations: { info: 70, error: 120 } },
+  );
+  t.after(() => f.close());
+  await flush();
+
+  const notice = f.get("notice");
+  assert.equal(notice.hidden, true);
+  assert.equal(notice.querySelectorAll(".bs-toast").length, 0);
+
+  // Trigger 3 distinct notices without clearing: info + error + info
+  f.get("api-key").value = "sk-toast-test";
+  await f.get("api-key").emit("input");
+  await f.get("api-key").emit("change");
+
+  failRefresh = true;
+  await f.get("refresh-cache").emit("click");
+  failRefresh = false;
+
+  await f.get("clear-cache").emit("click");
+
+  const toasts = [...notice.querySelectorAll(".bs-toast")];
+  assert.equal(notice.hidden, false);
+  assert.equal(notice.classList.contains("error"), true);
+  assert.deepEqual(
+    toasts.map((node) => node.querySelector(".bs-toast-text").textContent),
+    ["DeepSeek API Key 已保存", "读取本地缓存失败", "本地缓存已清空"],
+  );
+  assert.equal(toasts[0].classList.contains("error"), false);
+  assert.equal(toasts[1].classList.contains("error"), true);
+  assert.equal(toasts[2].classList.contains("error"), false);
+
+  // Repeating an identical visible notice bumps/refreshes instead of creating duplicates
+  f.get("api-key").value = "sk-toast-test-2";
+  await f.get("api-key").emit("input");
+  await f.get("api-key").emit("change");
+  assert.deepEqual(
+    [...notice.querySelectorAll(".bs-toast-text")].map((node) => node.textContent),
+    ["读取本地缓存失败", "本地缓存已清空", "DeepSeek API Key 已保存"],
+  );
+
+  // Manual close button removes only the clicked error toast
+  const closeBtn = notice.querySelector('.bs-toast.error button[aria-label="关闭提示"]');
+  assert.ok(closeBtn);
+  closeBtn.click();
+  await flush();
+  assert.equal(notice.classList.contains("error"), false);
+  assert.deepEqual(
+    [...notice.querySelectorAll(".bs-toast-text")].map((node) => node.textContent),
+    ["本地缓存已清空", "DeepSeek API Key 已保存"],
+  );
+
+  // Remaining toasts auto-dismiss and hide #notice cleanly
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await flush();
+  assert.equal(notice.querySelectorAll(".bs-toast").length, 0);
+  assert.equal(notice.hidden, true);
 });

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { appendFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readdirSync, watch } from "node:fs";
 import { createServer } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1164,6 +1165,103 @@ export async function readConfigFromTampermonkey(context, extId) {
   }
 }
 
+function defaultListDirs(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+function playwrightCacheDir({
+  env = process.env,
+  platform = process.platform,
+  homeDir = os.homedir(),
+} = {}) {
+  const configured = String(env.PLAYWRIGHT_BROWSERS_PATH || "").trim();
+  if (configured && configured !== "0") {
+    return configured;
+  }
+  if (platform === "win32") {
+    const localAppData =
+      String(env.LOCALAPPDATA || "").trim() || path.join(homeDir, "AppData", "Local");
+    return path.join(localAppData, "ms-playwright");
+  }
+  if (platform === "darwin") {
+    return path.join(homeDir, "Library", "Caches", "ms-playwright");
+  }
+  const xdgCache = String(env.XDG_CACHE_HOME || "").trim() || path.join(homeDir, ".cache");
+  return path.join(xdgCache, "ms-playwright");
+}
+
+function chromiumBinaryCandidates(revDir, platform, listDirs) {
+  if (platform === "win32") {
+    return [
+      path.join(revDir, "chrome-win64", "chrome.exe"),
+      path.join(revDir, "chrome-win", "chrome.exe"),
+    ];
+  }
+  if (platform === "darwin") {
+    const macDirs = listDirs(revDir)
+      .filter((name) => name.startsWith("chrome-mac"))
+      .sort();
+    if (macDirs.length > 0) {
+      return macDirs.map((name) =>
+        path.join(revDir, name, "Chromium.app", "Contents", "MacOS", "Chromium"),
+      );
+    }
+    return [
+      path.join(revDir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"),
+      path.join(revDir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
+    ];
+  }
+  return [
+    path.join(revDir, "chrome-linux", "chrome"),
+    path.join(revDir, "chrome-linux64", "chrome"),
+  ];
+}
+
+export function resolveChromiumExecutablePath(
+  chromium,
+  {
+    env = process.env,
+    exists = existsSync,
+    listDirs = defaultListDirs,
+    platform = process.platform,
+    homeDir = os.homedir(),
+    log = console.log,
+  } = {},
+) {
+  const override = String(env.BILISKIP_CHROME || "").trim();
+  if (override) {
+    return override;
+  }
+  const expected = chromium?.executablePath?.() || "";
+  if (expected && exists(expected)) {
+    return expected;
+  }
+  const cacheDir = playwrightCacheDir({ env, platform, homeDir });
+  const revisions = listDirs(cacheDir)
+    .map((name) => {
+      const match = /^chromium-(\d+)$/.exec(name);
+      return match ? { name, rev: Number(match[1]) } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.rev - a.rev);
+  for (const item of revisions) {
+    const revDir = path.join(cacheDir, item.name);
+    for (const candidate of chromiumBinaryCandidates(revDir, platform, listDirs)) {
+      if (exists(candidate)) {
+        log?.(`[browser] Using installed Playwright Chromium fallback: ${candidate}`);
+        return candidate;
+      }
+    }
+  }
+  return expected;
+}
+
 async function launchProfile(
   chromium,
   name,
@@ -1177,7 +1275,7 @@ async function launchProfile(
     await rm(profileDir, { recursive: true, force: true });
   }
   await mkdir(profileDir, { recursive: true });
-  const executablePath = process.env.BILISKIP_CHROME || chromium.executablePath();
+  const executablePath = resolveChromiumExecutablePath(chromium);
   const context = await chromium.launchPersistentContext(profileDir, {
     executablePath,
     headless: options.headless,
