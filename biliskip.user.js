@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.1.2.1
+// @version      1.1.3.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -7163,6 +7163,65 @@ FunASR 模型开源协议
         }
         return `${String(m3).padStart(2, "0")}:${String(s3).padStart(2, "0")}`;
       },
+      formatClockPrecise(seconds) {
+        const totalTenths = Math.max(0, Math.round((Number(seconds) || 0) * 10));
+        const whole = Math.floor(totalTenths / 10);
+        const tenths = totalTenths % 10;
+        const h3 = Math.floor(whole / 3600);
+        const m3 = Math.floor(whole % 3600 / 60);
+        const s3 = whole % 60;
+        if (h3 > 0) {
+          return `${h3}:${String(m3).padStart(2, "0")}:${String(s3).padStart(2, "0")}.${tenths}`;
+        }
+        return `${String(m3).padStart(2, "0")}:${String(s3).padStart(2, "0")}.${tenths}`;
+      },
+      parseClockInput(raw) {
+        if (typeof raw !== "string" && typeof raw !== "number") {
+          return null;
+        }
+        const cleaned = String(raw).trim().replaceAll("：", ":").replaceAll("。", ".");
+        if (!cleaned) {
+          return null;
+        }
+        let total;
+        if (!cleaned.includes(":")) {
+          if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+            return null;
+          }
+          total = Number(cleaned);
+        } else {
+          const parts = cleaned.split(":");
+          if (parts.length !== 2 && parts.length !== 3) {
+            return null;
+          }
+          if (parts.length === 2) {
+            if (!/^\d+$/.test(parts[0]) || !/^\d+(?:\.\d+)?$/.test(parts[1])) {
+              return null;
+            }
+            const minutes = Number(parts[0]);
+            const seconds = Number(parts[1]);
+            if (seconds >= 60) {
+              return null;
+            }
+            total = minutes * 60 + seconds;
+          } else {
+            if (!/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1]) || !/^\d+(?:\.\d+)?$/.test(parts[2])) {
+              return null;
+            }
+            const hours = Number(parts[0]);
+            const minutes = Number(parts[1]);
+            const seconds = Number(parts[2]);
+            if (minutes >= 60 || seconds >= 60) {
+              return null;
+            }
+            total = hours * 3600 + minutes * 60 + seconds;
+          }
+        }
+        if (!Number.isFinite(total) || total < 0) {
+          return null;
+        }
+        return Math.round(total * 10) / 10;
+      },
       matches(record, ref, duration) {
         return Boolean(
           record && ref && record.video?.bvid === ref.bvid && record.video.page === ref.page && Number.isFinite(duration) && duration > 0 && Math.abs(record.video.duration - duration) <= 2
@@ -7325,7 +7384,8 @@ FunASR 模型开源协议
           }
           const P3 = globalThis.BiliSkipPlayer;
           const range = P3 ? `${P3.stamp(hit.start)}–${P3.stamp(hit.end)}` : "";
-          tip.textContent = `恰饭 · ${hit.brand || "广告"} ${range}`.trim();
+          const label = hit.brand && hit.brand !== "手动标记" ? hit.brand : "广告";
+          tip.textContent = `恰饭 ${label} ${range}`.trim();
           const clampedX = Math.max(56, Math.min(rect.width - 56, event.clientX - rect.left));
           tip.style.left = `${clampedX}px`;
           tip.style.display = "block";
@@ -7363,11 +7423,14 @@ FunASR 模型开源协议
           this.netEl.title = `跳过 ${Math.round(netInfo.skipped)} 秒恰饭后的净时长`;
         }
       }
-      sync(record, video, segments = record?.segments || [], netInfo = null) {
+      sync(record, video, segments = record?.segments || [], netInfo = null, pendingStart = null) {
         const player = video?.closest(".bpx-player-container");
-        this.activeRecord = record && segments.length ? record : null;
-        this.activeSegments = record && segments.length ? segments : [];
-        const targets = record && segments.length && player ? Array.from(
+        const duration = Number(record?.video?.duration || video?.duration || 0);
+        const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0 && Number.isFinite(duration) && duration > 0;
+        const hasSegments = Boolean(record && segments.length);
+        this.activeRecord = hasSegments ? record : null;
+        this.activeSegments = hasSegments ? segments : [];
+        const targets = (hasSegments || hasPending) && player ? Array.from(
           player.querySelectorAll(
             ".bpx-player-progress-schedule-wrap,.bpx-player-shadow-progress-schedule-wrap"
           )
@@ -7394,22 +7457,38 @@ FunASR 模型开源协议
             entry = { layer, previousPosition, positionChanged, token: "" };
             this.layers.set(wrap, entry);
           }
-          const token = JSON.stringify([record.key, record.updatedAt || record.createdAt, segments]);
+          const token = JSON.stringify([
+            record?.key || "",
+            record?.updatedAt || record?.createdAt || 0,
+            hasSegments ? segments : [],
+            hasPending ? [pendingStart, duration] : null
+          ]);
           if (entry.token === token) {
             continue;
           }
           entry.token = token;
           entry.layer.replaceChildren();
-          for (const segment of segments) {
-            const marker = this.document.createElement("span");
-            marker.className = "biliskip-native-marker";
-            marker.dataset.start = String(segment.start);
-            marker.dataset.end = String(segment.end);
-            marker.dataset.brand = segment.brand;
-            marker.style.cssText = "position:absolute;top:0;height:100%;display:block;pointer-events:none;background:#ffb547;box-shadow:inset 0 0 0 1px #8b580044";
-            marker.style.left = `${segment.start / record.video.duration * 100}%`;
-            marker.style.width = `${(segment.end - segment.start) / record.video.duration * 100}%`;
-            entry.layer.append(marker);
+          if (hasSegments) {
+            for (const segment of segments) {
+              const marker = this.document.createElement("span");
+              marker.className = "biliskip-native-marker";
+              marker.dataset.start = String(segment.start);
+              marker.dataset.end = String(segment.end);
+              marker.dataset.brand = segment.brand || "";
+              marker.style.cssText = "position:absolute;top:0;height:100%;display:block;pointer-events:none;background:#ffb547;box-shadow:inset 0 0 0 1px #8b580044";
+              marker.style.left = `${segment.start / record.video.duration * 100}%`;
+              marker.style.width = `${(segment.end - segment.start) / record.video.duration * 100}%`;
+              entry.layer.append(marker);
+            }
+          }
+          if (hasPending) {
+            const pin = this.document.createElement("span");
+            pin.className = "biliskip-pending-marker";
+            pin.dataset.start = String(pendingStart);
+            const pct = Math.max(0, Math.min(100, pendingStart / duration * 100));
+            pin.style.cssText = "position:absolute;top:0;height:100%;width:4px;min-width:4px;transform:translateX(-50%);display:block;pointer-events:none;background:#ffd166;box-shadow:0 0 0 1px rgba(24,25,28,0.85),0 0 6px rgba(255,181,71,0.95);z-index:3";
+            pin.style.left = `${pct}%`;
+            entry.layer.append(pin);
           }
         }
         this.syncTooltip(player);
@@ -7456,12 +7535,241 @@ FunASR 模型开源协议
     const autoAttempted = /* @__PURE__ */ new Set();
     let seekIntent = null;
     let externalSeek = false;
+    let pendingMarkStart = null;
+    let previewSkipIndex = -1;
+    let markButton = null;
+    let cancelMarkButton = null;
+    let markToast = null;
+    let markToastTimer = null;
     const host = document.createElement("div");
     host.id = hostId;
     host.hidden = true;
     document.body.append(host);
     let uploading = false;
     let displayedMessage = "";
+    let mutationSeq = 0;
+    let mutationFlushing = false;
+    let mutationQueue = [];
+    const MARK_START_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><path fill="currentColor" d="M5.5 4h2v14h-2V4zm3.5 1.5h7.8l-1.9 3.5 1.9 3.5H9V5.5z"/></svg>';
+    const MARK_END_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><rect x="5" y="5" width="12" height="12" rx="2.5" fill="currentColor"/></svg>';
+    const MARK_CANCEL_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><path d="M7 7l8 8M15 7l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    function pendingStorageKey(route) {
+      return route ? `biliskip:pending-mark:${route}` : "";
+    }
+    function loadPendingMark(route) {
+      const key = pendingStorageKey(route);
+      if (!key) {
+        return null;
+      }
+      try {
+        const raw = globalThis.sessionStorage?.getItem(key);
+        if (raw === null || raw === void 0 || raw === "") {
+          return null;
+        }
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 10) / 10 : null;
+      } catch {
+        return null;
+      }
+    }
+    function clearPendingStorage(route) {
+      const key = pendingStorageKey(route);
+      if (!key) {
+        return;
+      }
+      try {
+        globalThis.sessionStorage?.removeItem(key);
+      } catch {
+      }
+    }
+    function setPendingMark(value) {
+      const normalized = Number.isFinite(value) && value >= 0 ? Math.round(Number(value) * 10) / 10 : null;
+      pendingMarkStart = normalized;
+      const key = pendingStorageKey(ref?.route);
+      if (!key) {
+        return;
+      }
+      try {
+        if (normalized === null) {
+          globalThis.sessionStorage?.removeItem(key);
+        } else {
+          globalThis.sessionStorage?.setItem(key, String(normalized));
+        }
+      } catch {
+      }
+    }
+    function clearMarkToast() {
+      if (markToastTimer) {
+        clearTimeout(markToastTimer);
+        markToastTimer = null;
+      }
+      markToast?.remove();
+      markToast = null;
+    }
+    function showMarkToast(text, isError = false) {
+      const area = video?.closest?.(".bpx-player-video-area") || video?.closest?.(".bpx-player-container") || null;
+      if (!area || !text) {
+        return;
+      }
+      clearMarkToast();
+      const toast = document.createElement("div");
+      toast.className = "biliskip-mark-toast";
+      toast.setAttribute("role", "status");
+      toast.textContent = text;
+      toast.style.cssText = "position:absolute;right:12px;bottom:84px;z-index:76;pointer-events:none;padding:6px 10px;border-radius:6px;font:600 12px/1.35 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 4px 14px rgba(0,0,0,0.35);white-space:nowrap;" + (isError ? "background:rgba(127,29,29,0.94);border:1px solid rgba(248,113,113,0.65);color:#fecaca;" : "background:rgba(20,21,24,0.92);border:1px solid rgba(255,181,71,0.55);color:#ffd166;");
+      if (typeof globalThis.getComputedStyle === "function" && globalThis.getComputedStyle(area).position === "static") {
+        area.style.position = "relative";
+      }
+      area.append(toast);
+      markToast = toast;
+      markToastTimer = setTimeout(() => {
+        clearMarkToast();
+      }, 2800);
+    }
+    function removeMarkButtons() {
+      markButton?.remove();
+      markButton = null;
+      cancelMarkButton?.remove();
+      cancelMarkButton = null;
+    }
+    function syncMarkButtons() {
+      const player = video?.closest?.(".bpx-player-container");
+      const controls = player?.querySelector?.(
+        ".bpx-player-control-bottom-right, .bilibili-player-video-btn-right"
+      );
+      if (!ref || !controls) {
+        removeMarkButtons();
+        return;
+      }
+      const capturing = pendingMarkStart !== null;
+      if (!markButton) {
+        markButton = document.createElement("button");
+        markButton.type = "button";
+        markButton.className = "bpx-player-ctrl-btn biliskip-mark-button";
+        Object.assign(markButton.style, {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: "0 0 34px",
+          width: "34px",
+          height: "22px",
+          boxSizing: "border-box",
+          lineHeight: "0",
+          padding: "0",
+          margin: "0 4px 0 0",
+          border: "0",
+          borderRadius: "4px",
+          background: "transparent",
+          color: "#fff",
+          cursor: "pointer",
+          verticalAlign: "middle"
+        });
+        markButton.addEventListener("mousedown", (event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+        });
+        markButton.addEventListener("click", (event) => {
+          if (!event.isTrusted || !ref) {
+            return;
+          }
+          event.stopPropagation();
+          event.preventDefault();
+          markButton.blur?.();
+          try {
+            control({ action: "MARK_TOGGLE", route: ref.route, fromPlayer: true });
+          } catch (error) {
+            showMarkToast(error.message || "打点未完成", true);
+          }
+        });
+      }
+      if (!cancelMarkButton) {
+        cancelMarkButton = document.createElement("button");
+        cancelMarkButton.type = "button";
+        cancelMarkButton.className = "bpx-player-ctrl-btn biliskip-mark-cancel-button";
+        cancelMarkButton.title = "取消当前打点 (Esc)";
+        cancelMarkButton.setAttribute("aria-label", "取消当前打点");
+        Object.assign(cancelMarkButton.style, {
+          display: "none",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: "0 0 28px",
+          width: "28px",
+          height: "22px",
+          boxSizing: "border-box",
+          lineHeight: "0",
+          padding: "0",
+          margin: "0 2px 0 0",
+          border: "0",
+          borderRadius: "4px",
+          background: "transparent",
+          color: "rgba(255,255,255,0.78)",
+          cursor: "pointer",
+          verticalAlign: "middle"
+        });
+        cancelMarkButton.innerHTML = MARK_CANCEL_SVG;
+        cancelMarkButton.addEventListener("mousedown", (event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+        });
+        cancelMarkButton.addEventListener("click", (event) => {
+          if (!event.isTrusted || !ref) {
+            return;
+          }
+          event.stopPropagation();
+          event.preventDefault();
+          cancelMarkButton.blur?.();
+          try {
+            control({ action: "MARK_CANCEL", route: ref.route, fromPlayer: true });
+          } catch {
+          }
+        });
+      }
+      const nextSig = capturing ? "end" : "start";
+      if (markButton.dataset.markState !== nextSig) {
+        markButton.dataset.markState = nextSig;
+        markButton.dataset.capturing = String(capturing);
+        markButton.innerHTML = capturing ? MARK_END_SVG : MARK_START_SVG;
+        markButton.title = capturing ? "标记广告终点并保存 (;)" : "标记广告起点 (;)";
+        markButton.setAttribute("aria-label", capturing ? "标记广告终点" : "标记广告起点");
+        markButton.style.color = capturing ? "#ffb547" : "#fff";
+        markButton.style.background = capturing ? "rgba(255,181,71,0.18)" : "transparent";
+      }
+      cancelMarkButton.hidden = !capturing;
+      cancelMarkButton.style.display = capturing ? "inline-flex" : "none";
+      const panelBtn = controls.querySelector?.(".biliskip-player-button");
+      if (markButton.parentElement !== controls) {
+        if (panelBtn && panelBtn.parentElement === controls) {
+          panelBtn.before(markButton);
+        } else {
+          controls.prepend(markButton);
+        }
+      }
+      if (cancelMarkButton.parentElement !== controls) {
+        markButton.before(cancelMarkButton);
+      }
+      const reference = controls.querySelector?.(
+        ".bpx-player-ctrl-quality, .bpx-player-ctrl-setting, .bilibili-player-video-btn-quality"
+      );
+      const nativeLineHeight = reference && typeof globalThis.getComputedStyle === "function" ? Number.parseFloat(globalThis.getComputedStyle(reference).lineHeight) : NaN;
+      const rowHeight = Number.isFinite(nativeLineHeight) && nativeLineHeight >= 16 && nativeLineHeight <= 48 ? nativeLineHeight : 22;
+      const height = `${rowHeight}px`;
+      if (markButton.style.height !== height) {
+        markButton.style.height = height;
+      }
+      if (cancelMarkButton.style.height !== height) {
+        cancelMarkButton.style.height = height;
+      }
+    }
+    function isEditableTarget(target) {
+      if (!target || target.nodeType !== 1) {
+        return false;
+      }
+      return Boolean(
+        target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.closest?.("input, textarea, select") || String(target.id || "").toLowerCase().includes("editable")
+      );
+    }
     async function send(payload) {
       try {
         const response = await request(payload);
@@ -7486,7 +7794,7 @@ FunASR 模型开源协议
     }
     function valid() {
       return Boolean(
-        ref && P3.parse(location.href)?.route === ref.route && state.record && !state.exempt && !(settings.shortVideoExempt && video?.duration < settings.shortVideoMinutes * 60) && video && !awaitMedia && video.readyState >= 1 && Date.now() - routeSince > 600 && P3.matches(state.record, ref, video.duration)
+        ref && P3.parse(location.href)?.route === ref.route && state.record && !state.exempt && !(settings.shortVideoExempt && state.record.source !== "manual" && video?.duration < settings.shortVideoMinutes * 60) && video && !awaitMedia && video.readyState >= 1 && Date.now() - routeSince > 600 && P3.matches(state.record, ref, video.duration)
       );
     }
     function currentSegment() {
@@ -7506,6 +7814,7 @@ FunASR 模型开源协议
       if (!isOwnSeek()) {
         seekIntent = null;
         externalSeek = true;
+        previewSkipIndex = -1;
         ignored.clear();
         completed.clear();
         manualVisit.clear();
@@ -7520,6 +7829,7 @@ FunASR 模型开源协议
       seekIntent = null;
       externalSeek = false;
       if (explicit) {
+        previewSkipIndex = -1;
         ignored.clear();
         completed.clear();
         manualVisit.clear();
@@ -7738,15 +8048,109 @@ FunASR 模型开源协议
         }
       }
     }
-    async function mutateSegment(payload) {
+    function flushMutationQueue(epoch) {
+      if (mutationFlushing || epoch !== generation) {
+        return;
+      }
+      mutationFlushing = true;
+      (async () => {
+        try {
+          while (mutationQueue.length && epoch === generation) {
+            const item = mutationQueue.shift();
+            const sentSeq = mutationSeq;
+            const keyForSend = state.record?.key || item.fallbackKey || "";
+            try {
+              const response = await send({
+                type: "UPDATE_RECORD_SEGMENTS",
+                video: ref,
+                key: keyForSend,
+                action: item.action,
+                index: item.index,
+                start: item.start,
+                end: item.end,
+                ...typeof item.brand === "string" ? { brand: item.brand } : {},
+                duration: video?.duration || item.duration || 0,
+                title: document.title || state.video?.title || ""
+              });
+              if (epoch !== generation) {
+                return;
+              }
+              if (response && Object.prototype.hasOwnProperty.call(response, "record")) {
+                const nextRecord = response.record || null;
+                if (mutationSeq !== sentSeq || mutationQueue.length > 0) {
+                  if (nextRecord && state.record && !state.record.key) {
+                    state = { ...state, record: { ...state.record, key: nextRecord.key } };
+                  }
+                  continue;
+                }
+                const mergedRecord = nextRecord && state.record && nextRecord.key === state.record.key ? {
+                  ...nextRecord,
+                  updatedAt: Math.max(nextRecord.updatedAt || 0, state.record.updatedAt || 0)
+                } : nextRecord;
+                state = {
+                  ...state,
+                  record: mergedRecord,
+                  ...item.action === "add" ? { error: null } : {},
+                  ...response.settings ? { settings: response.settings } : {}
+                };
+                if (item.action === "add" && mergedRecord) {
+                  host.dataset.lastAction = "add";
+                  host.dataset.errorCode = "";
+                  stage = "ready";
+                  message = "已保存手动标记的广告区间。";
+                  if (item.fromPlayer) {
+                    const fmt = P3.formatClockPrecise || P3.formatClock;
+                    showMarkToast(`已保存广告 ${fmt(item.start)}–${fmt(item.end)}`);
+                  }
+                } else if (item.action === "delete" && !mergedRecord) {
+                  host.dataset.lastAction = "delete";
+                  host.dataset.errorCode = "";
+                  stage = "idle";
+                  message = "已删除手动标记。";
+                  ignored.clear();
+                  completed.clear();
+                  manualVisit.clear();
+                  previewSkipIndex = -1;
+                  lastSkip = null;
+                }
+                render();
+              }
+            } catch (error) {
+              if (epoch === generation) {
+                mutationQueue = [];
+                state = { ...state, record: item.previousRecord, error: item.previousError };
+                stage = item.previousStage;
+                host.dataset.errorCode = item.previousErrorCode;
+                showError(error);
+                if (item.fromPlayer) {
+                  showMarkToast(error.message || "保存失败", true);
+                }
+              }
+              return;
+            }
+          }
+        } finally {
+          mutationFlushing = false;
+          if (mutationQueue.length && epoch === generation) {
+            flushMutationQueue(epoch);
+          }
+        }
+      })();
+    }
+    function mutateSegment(payload) {
       if (!ref) {
         return;
       }
       const epoch = generation;
       const previousRecord = state.record;
-      const { action, index, start: start2, end, brand, seekBack } = payload;
-      const now = Date.now();
-      if (state.record && ["dismiss", "restore", "edit"].includes(action)) {
+      const previousStage = stage;
+      const previousError = state.error;
+      const previousErrorCode = host.dataset.errorCode || "";
+      const { action, index, start: start2, end, brand, seekBack, fromPlayer } = payload;
+      const now = Math.max(Date.now(), (state.record?.updatedAt || state.record?.createdAt || 0) + 1);
+      let resolvedStart = start2;
+      let resolvedEnd = end;
+      if (state.record && ["dismiss", "restore", "edit", "delete"].includes(action)) {
         const segments = state.record.segments.map((item) => ({ ...item }));
         const target = segments[index];
         if (!target) {
@@ -7772,62 +8176,76 @@ FunASR 模型开源协议
           host.dataset.lastAction = "restore";
         } else if (action === "edit") {
           const duration = Number(state.record.video?.duration || video?.duration || 0);
-          const nextStart = Math.round(Math.max(0, Number(start2)) * 10) / 10;
-          const nextEnd = Math.round(Math.min(duration, Number(end)) * 10) / 10;
+          const rawStart = start2 !== void 0 ? Number(start2) : target.start;
+          const rawEnd = end !== void 0 ? Number(end) : target.end;
+          const nextStart = Math.round(Math.max(0, Math.min(duration - 1, rawStart)) * 10) / 10;
+          const nextEnd = Math.round(Math.max(nextStart + 1, Math.min(duration, rawEnd)) * 10) / 10;
           if (!Number.isFinite(nextStart) || !Number.isFinite(nextEnd) || nextEnd - nextStart < 1) {
             return;
           }
+          resolvedStart = nextStart;
+          resolvedEnd = nextEnd;
           target.start = nextStart;
           target.end = nextEnd;
+          if (typeof brand === "string") {
+            target.brand = brand.trim().slice(0, 40);
+          }
           target.edited = true;
           target.dismissed = false;
           ignored.delete(index);
           completed.delete(index);
           host.dataset.lastAction = "edit";
+        } else if (action === "delete") {
+          segments.splice(index, 1);
+          ignored.clear();
+          completed.clear();
+          manualVisit.clear();
+          previewSkipIndex = -1;
+          lastSkip = null;
+          host.dataset.lastAction = "delete";
         }
-        state = {
-          ...state,
-          record: { ...state.record, segments, localOnly: true, updatedAt: now }
-        };
-        const activeCount = segments.filter((item) => !item.dismissed).length;
-        message = action === "dismiss" ? "已取消该误标广告区间（本地已保存）。" : action === "restore" ? `已恢复该广告区间，共 ${activeCount} 段生效。` : "已微调广告区间边界（本地已保存）。";
-        render();
-      }
-      try {
-        const response = await send({
-          type: "UPDATE_RECORD_SEGMENTS",
-          video: ref,
-          key: previousRecord?.key || "",
-          action,
-          index,
-          start: start2,
-          end,
-          brand,
-          duration: video?.duration || previousRecord?.video?.duration || 0,
-          title: document.title || state.video?.title || ""
-        });
-        if (epoch !== generation) {
-          return;
-        }
-        if (response?.record) {
+        mutationSeq++;
+        if (action === "delete" && state.record.source === "manual" && segments.length === 0) {
+          state = { ...state, record: null };
+          stage = "idle";
+          message = "已删除手动标记。";
+        } else {
           state = {
             ...state,
-            record: response.record,
-            ...response.settings ? { settings: response.settings } : {}
+            record: { ...state.record, segments, localOnly: true, updatedAt: now }
           };
-          if (action === "add") {
-            host.dataset.lastAction = "add";
-            stage = "ready";
-            message = "已保存手动标记的广告区间。";
-          }
-          render();
+          const activeCount = segments.filter((item) => !item.dismissed).length;
+          message = action === "dismiss" ? "已取消该误标广告区间（本地已保存）。" : action === "restore" ? `已恢复该广告区间，共 ${activeCount} 段生效。` : action === "delete" ? `已删除广告区间，剩余 ${activeCount} 段生效。` : "已微调广告区间边界（本地已保存）。";
         }
-      } catch (error) {
-        if (epoch === generation) {
-          state = { ...state, record: previousRecord };
-          showError(error);
-        }
+        render();
+      } else {
+        mutationSeq++;
       }
+      const job = {
+        action,
+        index,
+        start: resolvedStart,
+        end: resolvedEnd,
+        ...typeof brand === "string" ? { brand } : {},
+        fromPlayer: Boolean(fromPlayer),
+        fallbackKey: previousRecord?.key || "",
+        duration: video?.duration || previousRecord?.video?.duration || 0,
+        previousRecord,
+        previousStage,
+        previousError,
+        previousErrorCode
+      };
+      const lastQueued = mutationQueue.at(-1);
+      if (action === "edit" && lastQueued && lastQueued.action === "edit" && lastQueued.index === index) {
+        lastQueued.start = job.start;
+        lastQueued.end = job.end;
+        if (typeof job.brand === "string") {
+          lastQueued.brand = job.brand;
+        }
+      } else {
+        mutationQueue.push(job);
+      }
+      flushMutationQueue(epoch);
     }
     function render() {
       if (valid() && manualVisit.size && state.record?.segments) {
@@ -7841,7 +8259,11 @@ FunASR 模型开源协议
       }
       const segment = currentSegment();
       const segmentIndex = segment && state.record ? state.record.segments.indexOf(segment) : -1;
-      if (segment && settings.autoSkip && valid() && !video.paused && !video.seeking && !externalSeek && !completed.has(segmentIndex) && !manualVisit.has(segmentIndex) && P3.automatic(state.record, segment, settings.confidenceThreshold)) {
+      const forcePreviewSkip = previewSkipIndex >= 0 && previewSkipIndex === segmentIndex;
+      if (segment && (settings.autoSkip || forcePreviewSkip) && valid() && !video.paused && !video.seeking && !externalSeek && !completed.has(segmentIndex) && !manualVisit.has(segmentIndex) && P3.automatic(state.record, segment, settings.confidenceThreshold)) {
+        if (forcePreviewSkip) {
+          previewSkipIndex = -1;
+        }
         jump(segment, true);
         return;
       }
@@ -7849,14 +8271,15 @@ FunASR 模型开源协议
       host.dataset.cacheSource = state.record?.source || "";
       host.dataset.subtitleSource = state.subtitleSource || "";
       host.dataset.video = ref?.route || "";
-      const playback = segment ? `当前广告：${segment.brand} ${P3.formatClock(segment.start)}–${P3.formatClock(segment.end)}` : lastSkip ? `已跳过 ${state.record?.segments[lastSkip.index]?.brand || "广告"}，可随时撤销` : "";
+      const playback = segment ? `当前广告：${segment.brand || "广告"} ${P3.formatClock(segment.start)}–${P3.formatClock(segment.end)}` : lastSkip ? `已跳过 ${state.record?.segments[lastSkip.index]?.brand || "广告"}，可随时撤销` : "";
       displayedMessage = stage === "error" || loading || analyzing || uploading ? message : awaitMedia ? "视频正在加载，请稍候…" : playback || message;
       const markerRecord = valid() ? state.record : null;
       const markerSegments = markerRecord ? markerRecord.segments.filter(
         (item, index) => !item.dismissed && !ignored.has(index) && P3.automatic(markerRecord, item, settings.confidenceThreshold)
       ) : [];
       const netInfo = markerRecord ? P3.netDuration?.(markerRecord, settings.confidenceThreshold) || null : null;
-      timeline.sync(markerRecord, video, markerSegments, netInfo);
+      timeline.sync(markerRecord, video, markerSegments, netInfo, pendingMarkStart);
+      syncMarkButtons();
       if (state.metrics) {
         host.dataset.apiCalls = String(state.metrics.apiCalls);
         host.dataset.cacheHits = String(state.metrics.cacheHits);
@@ -7907,6 +8330,7 @@ FunASR 模型开源协议
         analyzing,
         uploading,
         recordToken: state.record ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}` : "",
+        pendingMarkStart,
         player: {
           ready: valid() && !video.seeking,
           canSkip: Boolean(currentSegment() && !video?.seeking),
@@ -7915,7 +8339,8 @@ FunASR 模型开源协议
           activeSegment: activeSeg,
           currentTime: video?.currentTime || 0,
           duration: Number.isFinite(video?.duration) ? video.duration : 0,
-          paused: video?.paused ?? true
+          paused: video?.paused ?? true,
+          pendingMarkStart
         }
       };
     }
@@ -7934,26 +8359,44 @@ FunASR 模型开源协议
         cancelAnalysis();
         return snapshot();
       }
-      if (loading || analyzing || uploading) {
+      if ((loading || analyzing || uploading) && !["MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(data.action) && !(["MARK_TOGGLE", "markToggle"].includes(data.action) && pendingMarkStart === null)) {
         fail2("BUSY", "当前任务正在进行，请稍后操作。");
       }
       if (state.exempt && ["analyze", "skip", "preview", "jump", "upload"].includes(data.action)) {
         fail2("EXEMPT", "视频短于设定时长，已按设置跳过识别");
       }
+      const currentToken = snapshot().recordToken;
+      const isRapidEditAction = ["edit", "captureEdge"].includes(data.action);
+      const sameRecordKey = Boolean(state.record?.key) && typeof data.recordToken === "string" && data.recordToken.startsWith(`${state.record.key}:`);
       if ([
         "analyze",
         "skip",
         "undo",
         "preview",
+        "previewSkip",
+        "PREVIEW_SKIP",
+        "inspectEdge",
+        "INSPECT_EDGE",
+        "captureEdge",
         "jump",
         "upload",
         "dismiss",
         "restore",
-        "edit"
-      ].includes(data.action) && data.recordToken !== snapshot().recordToken) {
+        "edit",
+        "delete"
+      ].includes(data.action) && data.recordToken !== currentToken && !(isRapidEditAction && sameRecordKey)) {
         fail2("CACHE", "广告标记已更新，请等待面板刷新后重试");
       }
-      if (["skip", "undo", "preview", "jump"].includes(data.action) && (!valid() || video.seeking)) {
+      if ([
+        "skip",
+        "undo",
+        "preview",
+        "previewSkip",
+        "PREVIEW_SKIP",
+        "inspectEdge",
+        "INSPECT_EDGE",
+        "jump"
+      ].includes(data.action) && (!valid() || video.seeking)) {
         fail2("PLAYER", "视频正在加载，请稍候…");
       }
       switch (data.action) {
@@ -8003,9 +8446,134 @@ FunASR 模型开源协议
           }
           break;
         }
+        case "previewSkip":
+        case "PREVIEW_SKIP": {
+          const index = data.index;
+          if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+            fail2("MESSAGE", "广告区间编号异常。");
+          }
+          const seg = state.record.segments[index];
+          ignored.delete(index);
+          completed.delete(index);
+          manualVisit.delete(index);
+          previewSkipIndex = index;
+          lastSkip = null;
+          const preTarget = seg.start < 0.2 ? seg.start : Math.max(0, seg.start - 2);
+          seekTo(preTarget, "previewSkip");
+          if (typeof video.play === "function") {
+            Promise.resolve(video.play()).catch(() => {
+            });
+          }
+          host.dataset.lastAction = "previewSkip";
+          render();
+          break;
+        }
+        case "inspectEdge":
+        case "INSPECT_EDGE": {
+          const index = data.index;
+          if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+            fail2("MESSAGE", "广告区间编号异常。");
+          }
+          const seg = state.record.segments[index];
+          const edge = data.edge === "end" ? "end" : "start";
+          if (typeof video.pause === "function") {
+            video.pause();
+          }
+          previewSkipIndex = -1;
+          manualVisit.add(index);
+          lastSkip = null;
+          const target = edge === "end" ? Math.min(video.duration, Math.max(0, seg.end)) : Math.max(0, seg.start);
+          seekTo(target, "inspect");
+          host.dataset.lastAction = "inspect";
+          render();
+          break;
+        }
+        case "captureEdge": {
+          const index = data.index;
+          if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+            fail2("MESSAGE", "广告区间编号异常。");
+          }
+          if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+            fail2("PLAYER", "请等待当前视频媒体就绪。");
+          }
+          const seg = state.record.segments[index];
+          const edge = data.edge === "end" ? "end" : "start";
+          const liveNow = Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+          const nextStart = edge === "start" ? liveNow : seg.start;
+          const nextEnd = edge === "end" ? liveNow : seg.end;
+          if (nextEnd - nextStart < 1) {
+            fail2("SEGMENT", "区间长度至少需要 1 秒。");
+          }
+          mutateSegment({
+            action: "edit",
+            index,
+            start: nextStart,
+            end: nextEnd,
+            brand: typeof data.brand === "string" ? data.brand : void 0
+          });
+          break;
+        }
+        case "MARK_START":
+        case "markStart": {
+          if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+            fail2("PLAYER", "请等待当前视频媒体就绪。");
+          }
+          const liveNow = Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+          setPendingMark(liveNow);
+          if (data.fromPlayer) {
+            const fmt = P3.formatClockPrecise || P3.formatClock;
+            showMarkToast(`已标记起点 ${fmt(liveNow)}`);
+          }
+          render();
+          break;
+        }
+        case "MARK_END":
+        case "markEnd": {
+          if (pendingMarkStart === null) {
+            fail2("SEGMENT", "请先标记广告起点。");
+          }
+          if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+            fail2("PLAYER", "请等待当前视频媒体就绪。");
+          }
+          const liveNow = Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+          const start2 = Math.min(pendingMarkStart, liveNow);
+          const end = Math.max(pendingMarkStart, liveNow);
+          if (end - start2 < 1) {
+            if (data.fromPlayer) {
+              showMarkToast("标记区间至少需要 1 秒", true);
+            }
+            fail2("SEGMENT", "手动标记起点与终点间隔至少 1 秒。");
+          }
+          setPendingMark(null);
+          mutateSegment({
+            action: "add",
+            start: start2,
+            end,
+            brand: typeof data.brand === "string" ? data.brand : void 0,
+            fromPlayer: Boolean(data.fromPlayer)
+          });
+          break;
+        }
+        case "MARK_TOGGLE":
+        case "markToggle": {
+          if (pendingMarkStart === null) {
+            return control({ ...data, action: "MARK_START" });
+          }
+          return control({ ...data, action: "MARK_END" });
+        }
+        case "MARK_CANCEL":
+        case "markCancel": {
+          setPendingMark(null);
+          if (data.fromPlayer) {
+            showMarkToast("已取消当前打点");
+          }
+          render();
+          break;
+        }
         case "dismiss":
         case "restore":
-        case "edit": {
+        case "edit":
+        case "delete": {
           const index = data.index;
           if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
             fail2("MESSAGE", "广告区间编号异常。");
@@ -8015,6 +8583,7 @@ FunASR 模型开源协议
             index,
             start: data.start,
             end: data.end,
+            brand: typeof data.brand === "string" ? data.brand : void 0,
             seekBack: data.seekBack === true
           });
           break;
@@ -8071,6 +8640,16 @@ FunASR 模型开源协议
           send({ type: "ABORT_ANALYZE", video: ref }).catch(() => {
           });
         }
+        if (ref?.route) {
+          clearPendingStorage(ref.route);
+          pendingMarkStart = null;
+        } else {
+          pendingMarkStart = next?.route ? loadPendingMark(next.route) : null;
+        }
+        previewSkipIndex = -1;
+        mutationQueue = [];
+        mutationSeq++;
+        clearMarkToast();
         awaitMedia = Boolean(
           ref && candidate && candidate === video && candidate.currentSrc === observedSource && mediaRoute !== next?.route
         );
@@ -8082,6 +8661,9 @@ FunASR 模型开源协议
         seekIntent = null;
         externalSeek = false;
         timeline.clear();
+        if (!ref) {
+          removeMarkButtons();
+        }
         delete host.dataset.lastJump;
         delete host.dataset.lastAction;
         loading = false;
@@ -8161,6 +8743,35 @@ FunASR 模型开源协议
       }
     };
     const unsubscribe = subscribe(onMessage);
+    function onKeyDown(event) {
+      if (!ref || !event.isTrusted || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+        return;
+      }
+      if (event.key === ";") {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          control({ action: "MARK_TOGGLE", route: ref.route, fromPlayer: true });
+        } catch (error) {
+          showMarkToast(error.message || "打点未完成", true);
+        }
+        return;
+      }
+      if (event.key === "Escape" && pendingMarkStart !== null) {
+        const drawerOpen = Boolean(
+          document.getElementById?.("biliskip-extension-panel") || document.getElementById?.("biliskip-userscript-panel")
+        );
+        if (!drawerOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          control({ action: "MARK_CANCEL", route: ref.route, fromPlayer: true });
+        }
+      }
+    }
+    document.addEventListener("keydown", onKeyDown, { signal: abort.signal });
     document.addEventListener("visibilitychange", maybeAuto, { signal: abort.signal });
     const interval = setInterval(tick, 400);
     tick();
@@ -8174,7 +8785,13 @@ FunASR 模型开源协议
       destroy() {
         generation++;
         ref = null;
+        pendingMarkStart = null;
+        previewSkipIndex = -1;
+        mutationQueue = [];
+        mutationSeq++;
         clearInterval(interval);
+        clearMarkToast();
+        removeMarkButtons();
         abort.abort();
         unsubscribe();
         observers.clear();
@@ -8205,7 +8822,8 @@ FunASR 模型开源协议
       dismiss: "M9.7 13.4c-.4.4-1.1.3-1.4-.2L6.8 10H3.4c-.9 0-1.5-.8-1.3-1.7l1-4.2C3.3 3.4 3.9 3 4.6 3h5.9v7.2l-.8 3.2zM11.7 3H14v7h-2.3V3z",
       restore: "M6.5 4.5 3 8l3.5 3.5V9.2c2.8 0 4.6.9 5.9 2.8-.4-2.8-2.1-5.2-5.9-5.6V4.5z",
       plus: "M7.25 3h1.5v4.25H13v1.5H8.75V13h-1.5V8.75H3v-1.5h4.25V3z",
-      check: "M6.4 11.7 3.2 8.5l1.1-1.1 2.1 2.1 5.3-5.3 1.1 1.1-6.4 6.4z"
+      check: "M6.4 11.7 3.2 8.5l1.1-1.1 2.1 2.1 5.3-5.3 1.1 1.1-6.4 6.4z",
+      trash: "M5.5 2.5h5l.5 1H14V5H2V3.5h3l.5-1zM3.5 6h9l-.7 7.6a1 1 0 0 1-1 .9H5.2a1 1 0 0 1-1-.9L3.5 6z"
     };
     let active;
     let current;
@@ -8213,7 +8831,8 @@ FunASR 模型开源协议
     let polling = false;
     let epoch = 0;
     let recordRendered = "";
-    let editButtons = [];
+    let renderedRoute = "";
+    let editControls = [];
     let segRows = [];
     let segBars = [];
     let segFlags = [];
@@ -8222,9 +8841,33 @@ FunASR 模型开源协议
     let openEditIndex = -1;
     let detailsOpen = false;
     let problem = "";
+    let problemUntil = 0;
+    let problemTimer = null;
+    let editSeq = 0;
+    let editFlushing = false;
+    let queuedEdit = null;
     let disposed = false;
-    let pendingMarkStart = null;
-    let pendingMarkRoute = "";
+    function clearProblemTimer() {
+      if (problemTimer) {
+        globalThis.clearTimeout?.(problemTimer);
+        problemTimer = null;
+      }
+    }
+    function setProblem(text, ttlMs = 4e3) {
+      clearProblemTimer();
+      problem = text || "";
+      problemUntil = problem && ttlMs > 0 ? Date.now() + ttlMs : 0;
+      if (problem && ttlMs > 0 && !disposed && typeof globalThis.setTimeout === "function") {
+        problemTimer = globalThis.setTimeout(() => {
+          problemTimer = null;
+          if (!disposed && problem && problemUntil > 0 && Date.now() >= problemUntil) {
+            problem = "";
+            problemUntil = 0;
+            render();
+          }
+        }, ttlMs + 20);
+      }
+    }
     function makeIcon(pathD) {
       if (typeof document.createElementNS !== "function") {
         return null;
@@ -8257,9 +8900,32 @@ FunASR 模型开源协议
         button.textContent = label;
       }
     }
-    function formatRange(start2, end) {
-      const fmt = P3.formatClock || P3.stamp;
+    function hasSubsecond(value) {
+      const n2 = Number(value) || 0;
+      return Math.abs(n2 - Math.round(n2)) > 0.01;
+    }
+    function formatRange(start2, end, precise = false) {
+      const usePrecise = precise || hasSubsecond(start2) || hasSubsecond(end);
+      const fmt = (usePrecise ? P3.formatClockPrecise : P3.formatClock) || P3.stamp;
       return `${fmt(start2)}–${fmt(end)}`;
+    }
+    function isManualSegment(record, segment) {
+      return Boolean(
+        segment?.manual || segment?.decision === "manual" || record?.source === "manual"
+      );
+    }
+    function displayBrand(segment) {
+      const raw = String(segment?.brand || "").trim();
+      return raw && raw !== "手动标记" ? raw : "广告片段";
+    }
+    function displayDecisionBadge(record, segment) {
+      if (segment.dismissed) {
+        return "已取消";
+      }
+      if (record?.source === "manual" && isManualSegment(record, segment)) {
+        return segment.edited ? "已微调" : "";
+      }
+      return P3.decisionLabel(segment);
     }
     function formatDurationCompact(seconds) {
       const total = Math.max(0, Math.round(Number(seconds) || 0));
@@ -8317,7 +8983,7 @@ FunASR 模型开源协议
       const summaryEl = $2("summary");
       if (hoveredIndex >= 0 && record?.segments[hoveredIndex]) {
         const seg = record.segments[hoveredIndex];
-        summaryEl.textContent = `#${hoveredIndex + 1} ${seg.brand || "广告"} ${formatRange(seg.start, seg.end)}`;
+        summaryEl.textContent = `#${hoveredIndex + 1} ${displayBrand(seg)} ${formatRange(seg.start, seg.end)}`;
         summaryEl.classList.toggle("is-hover", true);
       } else {
         summaryEl.textContent = defaultSummaryText();
@@ -8342,17 +9008,30 @@ FunASR 模型开源协议
       }
     }
     function renderRecords(force = false) {
-      const token = current?.recordToken || `none:${Boolean(current?.video)}:${Boolean(current?.busy)}:${current?.stage || ""}`;
+      const route = current?.video?.route || "";
+      const segSig = current?.record?.segments ? JSON.stringify(
+        current.record.segments.map((s3) => [
+          s3.start,
+          s3.end,
+          s3.brand || "",
+          Boolean(s3.dismissed),
+          Boolean(s3.edited)
+        ])
+      ) : "";
+      const token = current?.recordToken ? `${current.recordToken}:${segSig}` : `none:${Boolean(current?.video)}:${Boolean(current?.busy)}:${current?.stage || ""}`;
       if (!force && token === recordRendered) {
         syncPlaybackHighlight();
         return;
       }
-      if (token !== recordRendered) {
+      if (route !== renderedRoute || !current?.record) {
         openEditIndex = -1;
         hoveredIndex = -1;
+      } else if (openEditIndex >= current.record.segments.length) {
+        openEditIndex = -1;
       }
+      renderedRoute = route;
       recordRendered = token;
-      editButtons = [];
+      editControls = [];
       segRows = [];
       segBars = [];
       segFlags = [];
@@ -8403,7 +9082,8 @@ FunASR 模型开源协议
       }
       let lastFlagPct = -100;
       for (const [index, segment] of record.segments.entries()) {
-        const rangeText = formatRange(segment.start, segment.end);
+        const segBrand = displayBrand(segment);
+        const rangeText = formatRange(segment.start, segment.end, openEditIndex === index);
         if (!segment.dismissed) {
           const startPct = segment.start / record.video.duration * 100;
           const widthPct = (segment.end - segment.start) / record.video.duration * 100;
@@ -8411,7 +9091,7 @@ FunASR 模型开源协议
           mark.className = "mark";
           mark.style.left = `${startPct}%`;
           mark.style.width = `${widthPct}%`;
-          mark.title = `#${index + 1} ${segment.brand} ${rangeText}`;
+          mark.title = `#${index + 1} ${segBrand} ${rangeText}`;
           mark.addEventListener("pointerenter", () => {
             hoveredIndex = index;
             syncHoverState();
@@ -8422,7 +9102,7 @@ FunASR 模型开源协议
           });
           mark.addEventListener("click", (event) => {
             if (event.isTrusted) {
-              run("preview", index);
+              run("previewSkip", index);
             }
           });
           $2("meter").append(mark);
@@ -8436,7 +9116,7 @@ FunASR 模型开源协议
             flag.className = "meter-flag";
             flag.style.left = `${flagPct.toFixed(2)}%`;
             flag.textContent = String(index + 1);
-            flag.title = `#${index + 1} ${segment.brand} ${rangeText}`;
+            flag.title = `#${index + 1} ${segBrand} ${rangeText}`;
             flag.setAttribute("aria-label", `跳转到第 ${index + 1} 段广告`);
             flag.addEventListener("pointerenter", () => {
               hoveredIndex = index;
@@ -8448,7 +9128,7 @@ FunASR 模型开源协议
             });
             flag.addEventListener("click", (event) => {
               if (event.isTrusted) {
-                run("preview", index);
+                run("previewSkip", index);
               }
             });
             meterFlags.append(flag);
@@ -8471,8 +9151,8 @@ FunASR 模型开源协议
         idxBadge.className = "seg-idx";
         idxBadge.textContent = String(index + 1);
         const brand = document.createElement("strong");
-        brand.textContent = segment.brand;
-        const decisionText = P3.decisionLabel(segment);
+        brand.textContent = segBrand;
+        const decisionText = displayDecisionBadge(record, segment);
         const time = document.createElement("span");
         time.className = "segment-time";
         time.textContent = rangeText;
@@ -8486,11 +9166,11 @@ FunASR 模型开源协议
         }
         const reason = document.createElement("p");
         reason.className = "reason";
-        reason.textContent = segment.reason;
+        reason.textContent = segment.reason === "用户手动标记的广告区间" ? "用户手动标记" : segment.reason || "";
         const actions = document.createElement("div");
         actions.className = "segment-actions";
         const segmentButtons = [
-          ["preview", "试听", `试听第 ${index + 1} 段边界`, "", "play"],
+          ["previewSkip", "试听跳过", `试听跳过第 ${index + 1} 段广告`, "", "play"],
           ["jump", "跳至结束", `跳至第 ${index + 1} 段结束`, "", "jump"]
         ];
         for (const [action, label, accessibleLabel, cls, iconKey] of segmentButtons) {
@@ -8517,60 +9197,187 @@ FunASR 模型开源协议
           if (event.isTrusted) {
             openEditIndex = openEditIndex === index ? -1 : index;
             renderRecords(true);
+            render();
           }
         });
         actions.append(editToggle);
-        const dismissAction = segment.dismissed ? ["restore", "恢复标记", `恢复第 ${index + 1} 段广告标记`, "restore-btn", "restore"] : ["dismiss", "不是广告", `取消第 ${index + 1} 段误标广告`, "dismiss-btn", "dismiss"];
-        const dismissBtn = document.createElement("button");
-        dismissBtn.type = "button";
-        dismissBtn.className = dismissAction[3];
-        setButtonIconLabel(dismissBtn, dismissAction[4], dismissAction[1]);
-        dismissBtn.setAttribute("aria-label", dismissAction[2]);
-        dismissBtn.dataset.segmentAction = dismissAction[0];
-        dismissBtn.addEventListener("click", (event) => {
+        const isManual = isManualSegment(record, segment);
+        const trailingAction = isManual ? ["delete", "删除", `删除第 ${index + 1} 段手动标记`, "dismiss-btn", "trash"] : segment.dismissed ? ["restore", "恢复标记", `恢复第 ${index + 1} 段广告标记`, "restore-btn", "restore"] : ["dismiss", "不是广告", `取消第 ${index + 1} 段误标广告`, "dismiss-btn", "dismiss"];
+        const trailingBtn = document.createElement("button");
+        trailingBtn.type = "button";
+        trailingBtn.className = trailingAction[3];
+        setButtonIconLabel(trailingBtn, trailingAction[4], trailingAction[1]);
+        trailingBtn.setAttribute("aria-label", trailingAction[2]);
+        trailingBtn.dataset.segmentAction = trailingAction[0];
+        trailingBtn.addEventListener("click", (event) => {
           if (event.isTrusted) {
-            run(dismissAction[0], index);
+            run(trailingAction[0], index);
           }
         });
-        actions.append(dismissBtn);
+        actions.append(trailingBtn);
         row.append(head, reason, actions);
         if (openEditIndex === index) {
           const editBox = document.createElement("div");
           editBox.className = "segment-edit";
-          for (const [edge, edgeLabel] of [
-            ["start", "起点"],
-            ["end", "终点"]
+          const duration = Number(record.video?.duration || current?.player?.duration || 0);
+          const rawBrand = String(segment.brand || "").trim();
+          const initialBrand = rawBrand === "手动标记" ? "" : rawBrand;
+          const brandRow = document.createElement("div");
+          brandRow.className = "segment-edit-brand";
+          const brandLabel = document.createElement("span");
+          brandLabel.textContent = "品牌";
+          const brandInput = document.createElement("input");
+          brandInput.type = "text";
+          brandInput.className = "edit-brand-input";
+          brandInput.maxLength = 40;
+          brandInput.placeholder = "品牌或备注，可选";
+          brandInput.value = initialBrand;
+          brandInput.setAttribute("aria-label", "品牌或备注");
+          brandInput.dataset.editBrand = "true";
+          editControls.push(brandInput);
+          const commitBrandIfDirty = () => {
+            const trimmed = brandInput.value.trim().slice(0, 40);
+            if (trimmed !== initialBrand) {
+              queueRapidEdit(index, segment.start, segment.end, trimmed);
+            }
+          };
+          brandInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commitBrandIfDirty();
+            }
+          });
+          brandInput.addEventListener("blur", () => {
+            commitBrandIfDirty();
+          });
+          brandRow.append(brandLabel, brandInput);
+          editBox.append(brandRow);
+          for (const [edge, edgeLabel, inspectLabel] of [
+            ["start", "起点", "跳起点"],
+            ["end", "终点", "跳终点"]
           ]) {
-            const editRow = document.createElement("div");
-            editRow.className = "segment-edit-row";
+            const edgeHead = document.createElement("div");
+            edgeHead.className = "segment-edit-head";
             const labelEl = document.createElement("span");
             labelEl.textContent = edgeLabel;
-            editRow.append(labelEl);
+            const timeInput = document.createElement("input");
+            timeInput.type = "text";
+            timeInput.className = "edit-time-input";
+            timeInput.dataset.editInput = edge;
+            timeInput.setAttribute("aria-label", `${edgeLabel}时间`);
+            timeInput.title = "可直接输入或滚轮微调（滚轮 ±0.5s，Shift ±2s，Alt ±0.1s）";
+            const initialTimeText = (P3.formatClockPrecise || P3.formatClock)(segment[edge]);
+            timeInput.value = initialTimeText;
+            editControls.push(timeInput);
+            const applyEdgeValue = (rawValue, { clampBoundary = false } = {}) => {
+              const liveSeg = current?.record?.segments?.[index] || segment;
+              const liveStart = liveSeg.start;
+              const liveEnd = liveSeg.end;
+              let nextStart = liveStart;
+              let nextEnd = liveEnd;
+              if (clampBoundary) {
+                if (edge === "start") {
+                  nextStart = Math.round(Math.max(0, Math.min(liveEnd - 1, rawValue)) * 10) / 10;
+                } else {
+                  nextEnd = Math.round(Math.max(liveStart + 1, Math.min(duration, rawValue)) * 10) / 10;
+                }
+                if (nextStart === liveStart && nextEnd === liveEnd) {
+                  return;
+                }
+              } else {
+                const clamped = Math.round(Math.max(0, Math.min(duration, rawValue)) * 10) / 10;
+                nextStart = edge === "start" ? clamped : liveStart;
+                nextEnd = edge === "end" ? clamped : liveEnd;
+              }
+              if (nextEnd - nextStart >= 1) {
+                const trimmedBrand = brandInput.value.trim().slice(0, 40);
+                queueRapidEdit(
+                  index,
+                  nextStart,
+                  nextEnd,
+                  trimmedBrand !== initialBrand ? trimmedBrand : void 0
+                );
+              } else {
+                timeInput.value = initialTimeText;
+                setProblem("区间长度至少需要 1 秒。");
+                render();
+              }
+            };
+            const commitTimeInput = () => {
+              if (timeInput.value.trim() === initialTimeText) {
+                return;
+              }
+              const parsed = P3.parseClockInput?.(timeInput.value);
+              if (parsed === null || parsed === void 0) {
+                timeInput.value = initialTimeText;
+                setProblem("时间格式无效，请输入如 01:05.5 或秒数。");
+                render();
+                return;
+              }
+              applyEdgeValue(parsed, { clampBoundary: false });
+            };
+            timeInput.addEventListener("keydown", (event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commitTimeInput();
+              }
+            });
+            timeInput.addEventListener("blur", () => {
+              commitTimeInput();
+            });
+            timeInput.addEventListener(
+              "wheel",
+              (event) => {
+                event.preventDefault();
+                const liveSeg = current?.record?.segments?.[index] || segment;
+                const step = event.shiftKey ? 2 : event.altKey ? 0.1 : 0.5;
+                const delta = event.deltaY < 0 ? step : -step;
+                applyEdgeValue(liveSeg[edge] + delta, { clampBoundary: true });
+              },
+              { passive: false }
+            );
+            const inspectBtn = document.createElement("button");
+            inspectBtn.type = "button";
+            inspectBtn.className = "edit-inspect-btn";
+            inspectBtn.textContent = inspectLabel;
+            inspectBtn.dataset.inspectEdge = edge;
+            inspectBtn.title = "暂停并定位到该边界画面";
+            editControls.push(inspectBtn);
+            inspectBtn.addEventListener("click", (event) => {
+              if (event.isTrusted) {
+                run("inspectEdge", index, { edge });
+              }
+            });
+            edgeHead.append(labelEl, timeInput, inspectBtn);
+            editBox.append(edgeHead);
+            const editRow = document.createElement("div");
+            editRow.className = "segment-edit-row";
             for (const [delta, text] of [
               [-2, "-2s"],
               [-0.5, "-0.5s"],
+              ["now", "设为当前"],
               [0.5, "+0.5s"],
-              [2, "+2s"],
-              ["now", "当前"]
+              [2, "+2s"]
             ]) {
               const btn = document.createElement("button");
               btn.type = "button";
               btn.textContent = text;
               btn.dataset.editBoundary = `${edge}:${delta}`;
-              editButtons.push(btn);
+              editControls.push(btn);
               btn.addEventListener("click", (event) => {
                 if (!event.isTrusted) {
                   return;
                 }
-                const curTime = current?.player?.currentTime ?? 0;
-                const nextStart = edge === "start" ? delta === "now" ? curTime : segment.start + delta : segment.start;
-                const nextEnd = edge === "end" ? delta === "now" ? curTime : segment.end + delta : segment.end;
-                if (nextEnd - nextStart >= 1) {
-                  run("edit", index, { start: nextStart, end: nextEnd });
-                } else {
-                  problem = "区间长度至少需要 1 秒。";
-                  render();
+                const liveSeg = current?.record?.segments?.[index] || segment;
+                const trimmedBrand = brandInput.value.trim().slice(0, 40);
+                if (delta === "now") {
+                  run("captureEdge", index, {
+                    edge,
+                    ...trimmedBrand !== initialBrand ? { brand: trimmedBrand } : {}
+                  });
+                  return;
                 }
+                applyEdgeValue(liveSeg[edge] + delta, { clampBoundary: true });
               });
               editRow.append(btn);
             }
@@ -8645,7 +9452,9 @@ FunASR 模型开源协议
                 if (granted) {
                   await run("analyze");
                 } else {
-                  problem = asrOnly ? "未授予转写接口访问权限，请重新允许或前往设置页授权。" : "未授予网关访问权限，请重新允许或前往设置页授权。";
+                  setProblem(
+                    asrOnly ? "未授予转写接口访问权限，请重新允许或前往设置页授权。" : "未授予网关访问权限，请重新允许或前往设置页授权。"
+                  );
                   render();
                 }
               } catch {
@@ -8719,30 +9528,32 @@ FunASR 模型开源协议
       const box = $2("manual-mark");
       const markBtn = $2("mark-range");
       const cancelBtn = $2("mark-cancel");
+      const hintEl = $2("mark-hint");
       if (!box || !markBtn || !cancelBtn) {
         return;
       }
-      const route = current?.video?.route || "";
-      if (pendingMarkRoute && pendingMarkRoute !== route) {
-        pendingMarkStart = null;
-        pendingMarkRoute = "";
-      }
+      const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+      const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
       const canMark = available && (current?.player?.duration || 0) > 1;
       box.hidden = !canMark;
       markBtn.disabled = busy || !canMark;
       cancelBtn.disabled = busy;
-      if (pendingMarkStart !== null) {
-        setButtonIconLabel(
-          markBtn,
-          "check",
-          `设为终点并保存（起点 ${P3.formatClock(pendingMarkStart)}）`
-        );
+      if (hasPending) {
+        const fmt = P3.formatClockPrecise || P3.formatClock;
+        setButtonIconLabel(markBtn, "check", `设为终点并保存（起点 ${fmt(pendingStart)}）`);
         markBtn.classList.toggle("capturing", true);
         cancelBtn.hidden = false;
+        if (hintEl) {
+          hintEl.textContent = "已标记起点，播放或拖动进度条后按 ; 或点击上方保存";
+        }
       } else {
-        setButtonIconLabel(markBtn, "plus", "手动标记漏标广告");
+        const hasSegments = Boolean(current?.record?.segments?.length);
+        setButtonIconLabel(markBtn, "plus", hasSegments ? "标记漏标广告" : "手动标记广告");
         markBtn.classList.toggle("capturing", false);
         cancelBtn.hidden = true;
+        if (hintEl) {
+          hintEl.textContent = "快捷键 ; 开始或结束打点";
+        }
       }
     }
     function applyPanelTheme(pref = "auto") {
@@ -8772,13 +9583,15 @@ FunASR 模型开源协议
       const record = current?.record;
       const busy = sending || current?.busy;
       const available = Boolean(current?.video);
-      const hasError = Boolean(problem) || current?.stage === "error";
+      const hasStageError = current?.stage === "error";
+      const hasInlineError = !available && Boolean(problem);
+      const hasError = hasStageError || hasInlineError;
       const hasWarning = !current?.busy && Boolean(current?.warning);
       const isWorking = Boolean(current?.busy);
       $2("video-title").textContent = record?.video.title || current?.videoTitle || active?.video?.bvid || "请打开 B站视频或播单页";
       const sourceText = record ? P3.sourceLabel(record.source) : current?.analyzing ? "分析中" : cacheOnly ? "缓存模式" : "本地优先";
       $2("source").textContent = sourceText;
-      $2("status").textContent = problem || !current?.busy && current?.warning || current?.message || (active?.video ? "正在连接视频页…" : "打开 B站视频后，点击图标即可操作。");
+      $2("status").textContent = (hasInlineError ? problem : "") || !current?.busy && current?.warning || current?.message || (active?.video ? "正在连接视频页…" : "打开 B站视频后，点击图标即可操作。");
       $2("status").classList.toggle("error", hasError);
       $2("status").classList.toggle("working", isWorking);
       const statusBar = $2("status-bar");
@@ -8787,6 +9600,16 @@ FunASR 模型开源协议
         statusBar.hidden = !showStatus;
         statusBar.classList.toggle("is-error", hasError);
         statusBar.classList.toggle("is-working", isWorking);
+      }
+      const problemLayer = $2("problem-layer");
+      const problemEl = $2("problem");
+      const showFloatingProblem = available && Boolean(problem);
+      if (problemLayer) {
+        problemLayer.hidden = !showFloatingProblem;
+      }
+      if (problemEl) {
+        problemEl.hidden = !showFloatingProblem;
+        problemEl.textContent = showFloatingProblem ? problem : "";
       }
       for (const name of actionNames) {
         $2(name).disabled = !available || busy;
@@ -8814,7 +9637,7 @@ FunASR 模型开源协议
       $2("undo").hidden = !canUndo;
       const playbackBar = $2("playback-bar");
       if (playbackBar) {
-        playbackBar.hidden = !canSkip && !canUndo;
+        playbackBar.hidden = openEditIndex >= 0 || !canSkip && !canUndo;
         const hint = $2("playback-hint");
         if (hint) {
           const activeSeg = current?.player?.activeSegment;
@@ -8837,10 +9660,10 @@ FunASR 模型开源协议
       renderManualMark(available, busy);
       for (const button of root.querySelectorAll("[data-segment-action]")) {
         const action = button.dataset.segmentAction;
-        button.disabled = busy || !["dismiss", "restore"].includes(action) && !current?.player?.ready;
+        button.disabled = busy || !["dismiss", "restore", "delete"].includes(action) && !current?.player?.ready;
       }
-      for (const button of editButtons) {
-        button.disabled = busy;
+      for (const control of editControls) {
+        control.disabled = Boolean(current?.busy);
       }
       const lines = [];
       if (cacheOnly) {
@@ -8873,26 +9696,102 @@ FunASR 模型开源协议
       $2("upload-status").textContent = settings.localOnly || record?.localOnly ? "结果仅保存在本机" : settings.sharedUpload && settings.autoUpload ? "识别后自动上传共享：已开启" : "自动上传共享：已关闭";
     }
     async function poll() {
-      if (disposed || !active?.video || polling || sending) {
+      if (disposed || !active?.video || polling || sending || editFlushing || queuedEdit) {
         return;
       }
       polling = true;
       const started = epoch;
       try {
         const result = await page("state");
-        if (started === epoch) {
+        if (started === epoch && !editFlushing && !queuedEdit) {
           current = result;
-          problem = "";
+          if (problem && (problemUntil === 0 || Date.now() >= problemUntil)) {
+            setProblem("");
+          }
         }
       } catch (error) {
         if (started === epoch) {
           current = null;
-          problem = error.message;
+          setProblem(error.message, 0);
         }
       } finally {
         polling = false;
         render();
       }
+    }
+    function flushEditQueue() {
+      if (disposed || editFlushing || !queuedEdit || !current?.video) {
+        return;
+      }
+      editFlushing = true;
+      (async () => {
+        try {
+          while (!disposed && queuedEdit && current?.video) {
+            const item = queuedEdit;
+            queuedEdit = null;
+            const sentSeq = editSeq;
+            epoch++;
+            try {
+              const result = await page("edit", item.index, {
+                start: item.start,
+                end: item.end,
+                ...typeof item.brand === "string" ? { brand: item.brand } : {}
+              });
+              if (disposed) {
+                return;
+              }
+              if (!queuedEdit && editSeq === sentSeq) {
+                current = result;
+                render();
+              }
+            } catch (error) {
+              if (!disposed) {
+                queuedEdit = null;
+                setProblem(error.message);
+                render();
+              }
+              return;
+            }
+          }
+        } finally {
+          editFlushing = false;
+          if (!disposed && queuedEdit && current?.video) {
+            flushEditQueue();
+          }
+        }
+      })();
+    }
+    function queueRapidEdit(index, nextStart, nextEnd, brand) {
+      if (disposed || !current?.video || !current?.record?.segments?.[index]) {
+        return;
+      }
+      const segments = current.record.segments.map(
+        (item, idx) => idx === index ? {
+          ...item,
+          start: nextStart,
+          end: nextEnd,
+          ...typeof brand === "string" ? { brand } : {},
+          edited: true,
+          dismissed: false
+        } : item
+      );
+      const prevUpdated = current.record.updatedAt || current.record.createdAt || 0;
+      const nextUpdated = Math.max(Date.now(), prevUpdated + 1);
+      current = {
+        ...current,
+        record: { ...current.record, segments, localOnly: true, updatedAt: nextUpdated }
+      };
+      editSeq++;
+      epoch++;
+      setProblem("");
+      queuedEdit = {
+        index,
+        start: nextStart,
+        end: nextEnd,
+        ...typeof brand === "string" ? { brand } : {}
+      };
+      render();
+      flushEditQueue();
     }
     async function run(action, index, extra) {
       if (disposed || !current?.video || sending) {
@@ -8900,12 +9799,12 @@ FunASR 模型开源协议
       }
       sending = true;
       epoch++;
-      problem = "";
+      setProblem("");
       render();
       try {
         current = await page(action, index, extra);
       } catch (error) {
-        problem = error.message;
+        setProblem(error.message);
       } finally {
         sending = false;
         render();
@@ -8933,28 +9832,16 @@ FunASR 模型开源协议
       if (!event.isTrusted || !current?.video) {
         return;
       }
-      const now = current?.player?.currentTime ?? 0;
-      if (pendingMarkStart === null) {
-        pendingMarkStart = now;
-        pendingMarkRoute = current.video.route;
-        render();
-        return;
-      }
-      const start2 = Math.min(pendingMarkStart, now);
-      const end = Math.max(pendingMarkStart, now);
-      if (end - start2 < 1) {
-        problem = "手动标记起点与终点间隔至少 1 秒。";
-        render();
-        return;
-      }
-      pendingMarkStart = null;
-      pendingMarkRoute = "";
-      run("add", void 0, { start: start2, end });
+      run("markToggle");
     });
     $2("mark-cancel")?.addEventListener("click", (event) => {
+      if (event.isTrusted && current?.video) {
+        run("markCancel");
+      }
+    });
+    $2("problem-close")?.addEventListener("click", (event) => {
       if (event.isTrusted) {
-        pendingMarkStart = null;
-        pendingMarkRoute = "";
+        setProblem("");
         render();
       }
     });
@@ -8966,13 +9853,15 @@ FunASR 模型开源协议
       render();
       await poll();
     }).catch((error) => {
-      problem = error.message;
+      setProblem(error.message, 0);
       render();
     });
     const interval = setInterval(poll, 500);
     return () => {
       disposed = true;
       epoch++;
+      queuedEdit = null;
+      clearProblemTimer();
       clearInterval(interval);
     };
   };
@@ -9147,8 +10036,11 @@ FunASR 模型开源协议
         </div>
         <div id="segments"></div>
         <div id="manual-mark" class="manual-mark" hidden>
-          <button id="mark-range" class="mark-btn" type="button">手动标记漏标广告</button>
-          <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          <div class="manual-mark-row">
+            <button id="mark-range" class="mark-btn" type="button">手动标记广告</button>
+            <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          </div>
+          <p id="mark-hint" class="mark-hint">快捷键 ; 开始或结束打点</p>
         </div>
       </section>
 
@@ -9183,6 +10075,15 @@ FunASR 模型开源协议
         </div>
         <p id="upload-status" class="hint"></p>
       </section>
+
+      <div id="problem-layer" class="problem-layer" hidden>
+        <div class="problem-pill">
+          <span id="problem" class="problem-text" role="alert" aria-live="polite" hidden></span>
+          <button id="problem-close" class="problem-close" type="button" aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      </div>
     </main>`,
     css: `:root {
   --bg: #18191c;
@@ -9261,6 +10162,7 @@ FunASR 模型开源协议
   box-sizing: border-box;
 }
 body {
+  position: relative;
   width: 368px;
   margin: 0;
   background: var(--bg);
@@ -9677,7 +10579,9 @@ a:focus-visible {
 .segment-head {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
+  min-height: 20px;
   color: var(--ink);
   font-size: 12.5px;
 }
@@ -9716,10 +10620,13 @@ a:focus-visible {
   white-space: nowrap;
 }
 .segment-decision {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
   padding: 0 5px;
   border-radius: 3px;
   font-size: 10.5px;
-  line-height: 1.5;
+  line-height: 1;
   background: var(--inset);
   color: var(--secondary);
   white-space: nowrap;
@@ -9780,38 +10687,84 @@ a:focus-visible {
 }
 .segment-edit {
   margin: 8px 0 0 24px;
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.segment-edit-brand,
+.segment-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--secondary);
+}
+.segment-edit-brand span,
+.segment-edit-head span {
+  flex: none;
+  width: 26px;
+  color: var(--muted);
+}
+.edit-brand-input,
+.edit-time-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--btn-border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11.5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.edit-time-input {
+  font-variant-numeric: tabular-nums;
+}
+.edit-brand-input:focus,
+.edit-time-input:focus {
+  outline: 2px solid var(--focus-ring);
+  border-color: var(--accent);
+}
+.edit-inspect-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 .segment-edit-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 5px;
+  padding-left: 31px;
   font-size: 11px;
   color: var(--secondary);
-}
-.segment-edit-row:first-child {
-  margin-top: 0;
-}
-.segment-edit-row span {
-  flex: none;
-  width: 26px;
-  color: var(--muted);
 }
 .segment-edit-row button {
   flex: 1;
   height: 22px;
-  padding: 0 4px;
-  font-size: 11px;
+  padding: 0 3px;
+  font-size: 10.5px;
   border-radius: 4px;
+  white-space: nowrap;
 }
 .manual-mark {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 12px 8px;
+  border-bottom: 1px solid var(--divider);
+}
+.manual-mark-row {
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--divider);
 }
 .mark-btn {
   flex: 1;
@@ -9832,11 +10785,22 @@ a:focus-visible {
   border-color: transparent;
   color: var(--ink);
 }
-.mark-btn.capturing {
+.mark-btn.capturing,
+.mark-btn.capturing:hover:enabled {
   color: var(--amber-text);
   background: var(--amber-soft);
   border: 1px solid var(--amber-border);
   font-weight: 500;
+}
+.mark-btn.capturing:hover:enabled {
+  filter: brightness(1.06);
+}
+.mark-hint {
+  margin: 0;
+  padding-left: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
 }
 .panel-footer {
   display: flex;
@@ -9896,6 +10860,70 @@ a:focus-visible {
   flex-wrap: wrap;
   gap: 6px;
   margin: 8px 0 6px;
+}
+.problem-layer {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+.problem-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 6px 6px 10px;
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.95);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fef2f2;
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+:root[data-theme="light"] .problem-pill,
+:host([data-theme="light"]) .problem-pill {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+.problem-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.problem-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.78;
+}
+.problem-close:hover:enabled {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: transparent;
+  color: inherit;
+  opacity: 1;
+}
+:root[data-theme="light"] .problem-close:hover:enabled,
+:host([data-theme="light"]) .problem-close:hover:enabled {
+  background: rgba(153, 27, 27, 0.1);
 }
 [hidden] {
   display: none !important;
@@ -10250,6 +11278,15 @@ main > header,
     let opener;
     const lifetime = new AbortController();
     const parent = () => document.fullscreenElement || document.body;
+    const PASSTHROUGH_KEYS = /* @__PURE__ */ new Set([" ", "Spacebar", "ArrowLeft", "ArrowRight", ";", "'"]);
+    function isEditable(target) {
+      if (!target || target.nodeType !== 1) {
+        return false;
+      }
+      return Boolean(
+        target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.closest?.("input, textarea, select") || String(target.id || "").toLowerCase().includes("editable")
+      );
+    }
     function close() {
       if (!host) {
         return;
@@ -10294,17 +11331,51 @@ ${extraCss}</style>
         }
       });
       root.addEventListener("keydown", (event) => {
-        event.stopPropagation();
+        if (isEditable(event.target)) {
+          event.stopPropagation();
+          if (event.isTrusted && event.key === "Escape") {
+            event.preventDefault();
+            event.target.blur?.();
+          }
+          return;
+        }
         if (event.isTrusted && event.key === "Escape") {
           event.preventDefault();
+          event.stopPropagation();
           close();
+          return;
         }
+        if (!event.ctrlKey && !event.altKey && !event.metaKey && PASSTHROUGH_KEYS.has(event.key)) {
+          if ((event.key === " " || event.key === "Spacebar") && event.target?.tagName === "BUTTON") {
+            event.target.blur?.();
+          }
+          return;
+        }
+        event.stopPropagation();
       });
-      root.addEventListener("keyup", (event) => event.stopPropagation());
-      for (const type of ["pointerdown", "mousedown", "click"]) {
+      root.addEventListener("keyup", (event) => {
+        if (isEditable(event.target)) {
+          event.stopPropagation();
+          return;
+        }
+        if (!event.ctrlKey && !event.altKey && !event.metaKey && PASSTHROUGH_KEYS.has(event.key)) {
+          return;
+        }
+        event.stopPropagation();
+      });
+      root.addEventListener(
+        "mousedown",
+        (event) => {
+          if (event.button === 0 && event.target?.closest?.("button") && !isEditable(event.target)) {
+            event.preventDefault();
+          }
+          event.stopPropagation();
+        },
+        true
+      );
+      for (const type of ["pointerdown", "click"]) {
         root.addEventListener(type, (event) => event.stopPropagation());
       }
-      closeButton.focus({ preventScroll: true });
       try {
         const mounted = mount(root);
         cleanup = mounted?.destroy;
@@ -10349,8 +11420,8 @@ ${extraCss}</style>
         button = document.createElement("button");
         button.type = "button";
         button.className = "biliskip-player-button";
-        button.title = "BiliSkip · 广告跳过";
-        button.setAttribute("aria-label", "BiliSkip · 广告跳过");
+        button.title = "BiliSkip 广告跳过 (')";
+        button.setAttribute("aria-label", "BiliSkip 广告跳过");
         button.setAttribute("aria-haspopup", "dialog");
         button.setAttribute("aria-expanded", String(Boolean(host)));
         Object.assign(button.style, {
@@ -10373,6 +11444,11 @@ ${extraCss}</style>
         });
         button.innerHTML = assets.playerIcon;
         button.firstElementChild.style.cssText = "display:block;flex:none;width:22px;height:22px;pointer-events:none";
+        button.addEventListener("mousedown", (event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+        });
         button.addEventListener("click", (event) => {
           if (event.isTrusted) {
             event.stopPropagation();
@@ -10381,7 +11457,12 @@ ${extraCss}</style>
         });
       }
       if (button.parentElement !== controls) {
-        controls.prepend(button);
+        const markBtn = controls.querySelector?.(".biliskip-mark-button");
+        if (markBtn && markBtn.parentElement === controls) {
+          markBtn.after(button);
+        } else {
+          controls.prepend(button);
+        }
       }
       const reference = controls.querySelector(
         ".bpx-player-ctrl-quality, .bpx-player-ctrl-setting, .bilibili-player-video-btn-quality"
@@ -10397,13 +11478,22 @@ ${extraCss}</style>
     document.addEventListener(
       "keydown",
       (event) => {
-        if (host && event.isTrusted && event.key === "Escape") {
+        if (!event.isTrusted || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
+          return;
+        }
+        if (host && event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
           close();
+          return;
+        }
+        if (event.key === "'" && enabled() && globalThis.BiliSkipPlayer.parse(location.href) && !isEditable(event.target) && !isEditable(document.activeElement)) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggle();
         }
       },
-      { capture: true, signal: lifetime.signal }
+      { signal: lifetime.signal }
     );
     const timer = setInterval(sync, 600);
     sync();
@@ -11983,7 +13073,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.1.2";
+  var BUILD_VERSION = "1.1.3";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -15787,6 +16877,63 @@ Content-Type: ${safeType}\r
         transcript_sha256: ""
       };
     }
+    manualRecordKey(input) {
+      return `manual:${this.route(input)}`;
+    }
+    manualContext(record) {
+      return {
+        version: 1,
+        video: record.video,
+        cues: [],
+        source: "",
+        video_key: record.video_key || `${this.route(record.video)}:manual`,
+        transcript_sha256: ""
+      };
+    }
+    recordTimestamp(record) {
+      return record?.updatedAt || record?.savedAt || record?.createdAt || 0;
+    }
+    validateManualRecord(ref, cached, expectedDuration = null) {
+      const id = identity(ref);
+      assert(
+        cached && cached.source === "manual" && cached.video?.bvid === id.bvid && cached.video?.page === id.page && isNumber(cached.video?.duration) && cached.video.duration > 1 && (expectedDuration === null || Math.abs(cached.video.duration - expectedDuration) <= 2),
+        "CACHE",
+        "本地手动标记与当前视频不匹配。"
+      );
+      const duration = expectedDuration ?? cached.video.duration;
+      const video = { ...cached.video, ...id, duration };
+      const segments = this.validateConfirmedSegments(video, cached.segments);
+      return {
+        ...cached,
+        video,
+        video_key: cached.video_key || `${this.route(id)}:manual`,
+        segments
+      };
+    }
+    async findManualRecord(input) {
+      const id = identity(input);
+      const key = this.manualRecordKey(id);
+      const manual = await this.db.get("records", key);
+      if (!manual || manual.source !== "manual") {
+        return { manual: null, isLatest: false };
+      }
+      const manualTs = this.recordTimestamp(manual);
+      const rows = typeof this.db.all === "function" ? await this.db.all("records") : [];
+      const hasNewer = rows.some(
+        (row) => row && row.key !== key && row.video?.bvid === id.bvid && row.video?.page === id.page && this.recordTimestamp(row) > manualTs
+      );
+      return { manual, isLatest: !hasNewer };
+    }
+    async manualResult(ref, cached, warning = "", expectedDuration = null) {
+      const validated = this.validateManualRecord(ref, cached, expectedDuration);
+      const context = this.manualContext(validated);
+      await this.db.log({ type: "cache-hit", route: context.video_key });
+      return {
+        context,
+        record: publicRecord(validated, "manual"),
+        warning
+      };
+    }
     sharedRecordKey(context, tsha = null) {
       return `v2:shared:${context.video_key}:${tsha || "bsbsb"}`;
     }
@@ -16067,6 +17214,7 @@ Content-Type: ${safeType}\r
         keys.push(this.sharedRecordKey(context, context.transcript_sha256));
       }
       keys.push(this.sharedRecordKey(context, null));
+      keys.push(this.manualRecordKey(context.video));
       const found = [];
       for (const key of keys) {
         const row = await this.db.get("records", key);
@@ -16077,9 +17225,7 @@ Content-Type: ${safeType}\r
       if (!found.length) {
         return null;
       }
-      found.sort(
-        (a4, b) => (b.updatedAt || b.savedAt || b.createdAt || 0) - (a4.updatedAt || a4.savedAt || a4.createdAt || 0)
-      );
+      found.sort((a4, b) => this.recordTimestamp(b) - this.recordTimestamp(a4));
       return found[0];
     }
     async findRecord(context, allowShared = true, preferShared = false) {
@@ -16089,19 +17235,35 @@ Content-Type: ${safeType}\r
       const cached = await this.findLocalRecord(context, gateway, ns);
       let warning = "";
       const localResult = async () => {
+        if (cached.source === "manual") {
+          const validated2 = this.validateManualRecord(context.video, cached, context.video.duration);
+          await this.db.log({ type: "cache-hit", route: context.video_key });
+          return {
+            record: publicRecord(
+              {
+                ...validated2,
+                video: context.video,
+                video_key: context.video_key,
+                cueCount: context.cues.length
+              },
+              "manual"
+            ),
+            warning
+          };
+        }
         if (cached.decisionMode === "confirmed") {
           assert(
             cached.video?.bvid === context.video.bvid && Math.abs((cached.video?.duration || 0) - context.video.duration) <= 2 && (!cached.transcript_sha256 || cached.transcript_sha256 === context.transcript_sha256),
             "CACHE",
             "本地共享标记与当前视频不匹配，请重新获取。"
           );
-          const segments = this.validateConfirmedSegments(context.video, cached.segments);
+          const segments2 = this.validateConfirmedSegments(context.video, cached.segments);
           await this.db.log({ type: "cache-hit", route: context.video_key });
           return {
             record: publicRecord(
               {
                 ...cached,
-                segments,
+                segments: segments2,
                 video: context.video,
                 video_key: context.video_key,
                 cueCount: context.cues.length
@@ -16117,12 +17279,14 @@ Content-Type: ${safeType}\r
           "CACHE",
           "本地标记版本异常，请重新分析。"
         );
+        const segments = cached.userModified ? this.validateConfirmedSegments(context.video, cached.segments) : validated.segments;
         await this.db.log({ type: "cache-hit", route: context.video_key });
         return {
           record: publicRecord(
             {
               ...cached,
               ...validated,
+              segments,
               video: context.video,
               video_key: context.video_key,
               transcript_sha256: context.transcript_sha256,
@@ -16146,6 +17310,9 @@ Content-Type: ${safeType}\r
               "共享数据版本与当前视频不匹配。"
             );
             const record = this.makeSharedRecord(context, matched, cached);
+            if (cached?.source === "manual") {
+              record.savedAt = Math.max(record.savedAt, this.recordTimestamp(cached) + 1);
+            }
             await this.db.put("records", record);
             await this.db.log({ type: "shared-hit", route: context.video_key });
             return { record: publicRecord(record), warning: "" };
@@ -16162,11 +17329,57 @@ Content-Type: ${safeType}\r
       return cached ? localResult() : { record: null, warning };
     }
     async prepare(input, { preferShared = false, transcribeForCache = false } = {}) {
-      const context = await this.load(input, false, transcribeForCache, false, transcribeForCache, {
-        checkNoSubtitleShared: !transcribeForCache,
-        preferShared
-      });
+      const { manual, isLatest } = await this.findManualRecord(input);
+      if (manual && isLatest && !preferShared && !transcribeForCache) {
+        const local = await this.manualResult(input, manual);
+        return {
+          ...this.contextInfo(local.context),
+          record: local.record,
+          warning: local.warning,
+          notice: "",
+          job: await this.db.get("jobs", this.route(input)),
+          metrics: await this.metrics(local.context)
+        };
+      }
+      let context;
+      try {
+        context = await this.load(input, false, transcribeForCache, false, transcribeForCache, {
+          checkNoSubtitleShared: !transcribeForCache,
+          preferShared
+        });
+      } catch (error) {
+        if (manual && !transcribeForCache) {
+          const warning = preferShared ? safeError(error).message : "";
+          const local = await this.manualResult(input, manual, warning);
+          return {
+            ...this.contextInfo(local.context),
+            record: local.record,
+            warning: local.warning,
+            notice: "",
+            job: await this.db.get("jobs", this.route(input)),
+            metrics: await this.metrics(local.context)
+          };
+        }
+        throw error;
+      }
       if (context.exempt || context.asrRequired) {
+        if (manual && !transcribeForCache) {
+          const warning = preferShared ? context.notice || "" : "";
+          const local = await this.manualResult(
+            input,
+            manual,
+            warning,
+            context.video?.duration ?? null
+          );
+          return {
+            ...this.contextInfo(local.context),
+            record: local.record,
+            warning: local.warning,
+            notice: "",
+            job: await this.db.get("jobs", this.route(input)),
+            metrics: await this.metrics(local.context)
+          };
+        }
         return { ...this.contextInfo(context), record: null, notice: context.notice };
       }
       const found = context.preloadedShared || await this.findRecord(context, true, preferShared);
@@ -16212,6 +17425,24 @@ Content-Type: ${safeType}\r
       this.controllers.set(route, abortController);
       await update({});
       try {
+        if (!force) {
+          const { manual, isLatest } = await this.findManualRecord(input);
+          if (manual && isLatest) {
+            const local = await this.manualResult(input, manual);
+            await update({
+              status: "done",
+              stage: "cached",
+              message: "已使用缓存结果，未消耗额度"
+            });
+            return {
+              ...this.contextInfo(local.context),
+              record: local.record,
+              warning: local.warning,
+              job,
+              metrics: await this.metrics(local.context)
+            };
+          }
+        }
         let context = await this.load(input, true, true, automatic, false, {
           checkNoSubtitleShared: !force,
           signal: abortController.signal
@@ -16380,6 +17611,10 @@ Content-Type: ${safeType}\r
           usage: analysis.usage
         });
         const record = this.makeRecord(context, analysis.labels, { ...analysis, gateway });
+        const priorManual = await this.db.get("records", this.manualRecordKey(context.video));
+        if (priorManual) {
+          record.savedAt = Math.max(record.savedAt, this.recordTimestamp(priorManual) + 1);
+        }
         await this.db.put("records", record);
         await this.db.log({
           type: "analysis-done",
@@ -16514,20 +17749,28 @@ Content-Type: ${safeType}\r
     }
     async updateSegments(ref, { key, action, index, start: start2, end, brand, duration, title } = {}) {
       assert(
-        ["dismiss", "restore", "edit", "add"].includes(action),
+        ["dismiss", "restore", "edit", "add", "delete"].includes(action),
         "MESSAGE",
         "广告区间更新类型异常。"
       );
+      const id = identity(ref);
+      const normalizeBrand = (value) => String(value ?? "").trim().slice(0, 40);
       let record = key ? await this.db.get("records", key) : null;
       if (record) {
         assert(
-          record.video?.bvid === ref.bvid && record.video?.page === ref.page,
+          record.video?.bvid === id.bvid && record.video?.page === id.page,
           "CACHE",
           "广告记录与当前视频不匹配。"
         );
       }
       const now = Date.now();
       if (action === "add") {
+        if (!record) {
+          const existingManual = await this.db.get("records", this.manualRecordKey(id));
+          if (existingManual && existingManual.source === "manual" && existingManual.video?.bvid === id.bvid && existingManual.video?.page === id.page) {
+            record = existingManual;
+          }
+        }
         const videoDuration = Number(record?.video?.duration || duration);
         assert(Number.isFinite(videoDuration) && videoDuration > 1, "VIDEO", "视频时长未就绪。");
         const nextStart = Math.round(Math.max(0, Number(start2)) * 10) / 10;
@@ -16537,30 +17780,30 @@ Content-Type: ${safeType}\r
           "SEGMENT",
           "手动标记区间至少为 1 秒且需在视频时长内。"
         );
-        const label = String(brand || "手动标记").trim().slice(0, 80);
         const nextSegment = {
           start: nextStart,
           end: nextEnd,
-          brand: label || "手动标记",
-          reason: "用户手动标记的广告区间",
+          brand: normalizeBrand(brand),
+          reason: "用户手动标记",
           confidence: 1,
           decisionSource: "first-pass",
           manual: true,
           dismissed: false
         };
         if (!record) {
-          const route = this.route(ref);
+          const route = this.route(id);
           record = {
-            key: `manual:${route}`,
+            key: this.manualRecordKey(id),
             video_key: `${route}:manual`,
             transcript_sha256: "",
             video: {
-              ...ref,
+              ...id,
               cid: 0,
               duration: videoDuration,
               title: String(title || "").slice(0, 500),
               part: ""
             },
+            summary: "",
             source: "manual",
             model: "manual",
             promptVersion: this.promptVersion,
@@ -16571,7 +17814,14 @@ Content-Type: ${safeType}\r
           };
         }
         const segments2 = [...record.segments || [], nextSegment].sort((a4, b) => a4.start - b.start);
-        const updated2 = { ...record, segments: segments2, localOnly: true, updatedAt: now };
+        assert(segments2.length <= 50, "SEGMENT", "单视频最多保存 50 段广告标记。");
+        const updated2 = {
+          ...record,
+          segments: segments2,
+          localOnly: true,
+          userModified: true,
+          updatedAt: now
+        };
         await this.db.put("records", updated2);
         return { record: publicRecord(updated2) };
       }
@@ -16582,6 +17832,22 @@ Content-Type: ${safeType}\r
         "广告区间编号异常。"
       );
       const segments = record.segments.map((item) => ({ ...item }));
+      if (action === "delete") {
+        segments.splice(index, 1);
+        if (record.source === "manual" && segments.length === 0) {
+          await this.db.remove("records", record.key);
+          return { record: null };
+        }
+        const updated2 = {
+          ...record,
+          segments,
+          localOnly: true,
+          userModified: true,
+          updatedAt: now
+        };
+        await this.db.put("records", updated2);
+        return { record: publicRecord(updated2) };
+      }
       const target = segments[index];
       const shouldReportFeedback = action === "dismiss" && !target.dismissed && Boolean(record.skipSetId) && !record.feedbackSent;
       if (action === "dismiss") {
@@ -16590,8 +17856,10 @@ Content-Type: ${safeType}\r
         target.dismissed = false;
       } else if (action === "edit") {
         const videoDuration = Number(record.video.duration);
-        const nextStart = Math.round(Math.max(0, Number(start2)) * 10) / 10;
-        const nextEnd = Math.round(Math.min(videoDuration, Number(end)) * 10) / 10;
+        const rawStart = start2 !== void 0 ? start2 : target.start;
+        const rawEnd = end !== void 0 ? end : target.end;
+        const nextStart = Math.round(Math.max(0, Number(rawStart)) * 10) / 10;
+        const nextEnd = Math.round(Math.min(videoDuration, Number(rawEnd)) * 10) / 10;
         assert(
           Number.isFinite(nextStart) && Number.isFinite(nextEnd) && nextStart >= 0 && nextEnd - nextStart >= 1 && nextEnd <= videoDuration,
           "SEGMENT",
@@ -16599,10 +17867,19 @@ Content-Type: ${safeType}\r
         );
         target.start = nextStart;
         target.end = nextEnd;
+        if (typeof brand === "string") {
+          target.brand = normalizeBrand(brand);
+        }
         target.edited = true;
         target.dismissed = false;
       }
-      const updated = { ...record, segments, localOnly: true, updatedAt: now };
+      const updated = {
+        ...record,
+        segments,
+        localOnly: true,
+        userModified: true,
+        updatedAt: now
+      };
       await this.db.put("records", updated);
       if (shouldReportFeedback && !this.localOnly && this.shared?.feedback) {
         try {
@@ -17520,7 +18797,16 @@ Content-Type: ${safeType}\r
       }
       if (message.type === "UPDATE_RECORD_SEGMENTS") {
         return {
-          ...await this.service.updateSegments(ref, message),
+          ...await this.service.updateSegments(ref, {
+            key: message.key,
+            action: message.action,
+            index: message.index,
+            start: message.start,
+            end: message.end,
+            brand: message.brand,
+            duration: message.duration,
+            title: message.title
+          }),
           settings: publicSettings(await this.settings())
         };
       }
