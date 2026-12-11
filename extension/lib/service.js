@@ -100,6 +100,74 @@ export class AnalysisService {
       transcript_sha256: "",
     };
   }
+  manualRecordKey(input) {
+    return `manual:${this.route(input)}`;
+  }
+  manualContext(record) {
+    return {
+      version: 1,
+      video: record.video,
+      cues: [],
+      source: "",
+      video_key: record.video_key || `${this.route(record.video)}:manual`,
+      transcript_sha256: "",
+    };
+  }
+  recordTimestamp(record) {
+    return record?.updatedAt || record?.savedAt || record?.createdAt || 0;
+  }
+  validateManualRecord(ref, cached, expectedDuration = null) {
+    const id = identity(ref);
+    assert(
+      cached &&
+        cached.source === "manual" &&
+        cached.video?.bvid === id.bvid &&
+        cached.video?.page === id.page &&
+        isNumber(cached.video?.duration) &&
+        cached.video.duration > 1 &&
+        (expectedDuration === null || Math.abs(cached.video.duration - expectedDuration) <= 2),
+      "CACHE",
+      "本地手动标记与当前视频不匹配。",
+    );
+    const duration = expectedDuration ?? cached.video.duration;
+    const video = { ...cached.video, ...id, duration };
+    const segments = this.validateConfirmedSegments(video, cached.segments);
+    return {
+      ...cached,
+      video,
+      video_key: cached.video_key || `${this.route(id)}:manual`,
+      segments,
+    };
+  }
+  async findManualRecord(input) {
+    const id = identity(input);
+    const key = this.manualRecordKey(id);
+    const manual = await this.db.get("records", key);
+    if (!manual || manual.source !== "manual") {
+      return { manual: null, isLatest: false };
+    }
+    const manualTs = this.recordTimestamp(manual);
+    const rows = typeof this.db.all === "function" ? await this.db.all("records") : [];
+    const hasNewer = rows.some(
+      (row) =>
+        row &&
+        row.key !== key &&
+        row.video?.bvid === id.bvid &&
+        row.video?.page === id.page &&
+        this.recordTimestamp(row) > manualTs,
+    );
+    return { manual, isLatest: !hasNewer };
+  }
+  async manualResult(ref, cached, warning = "", expectedDuration = null) {
+    const validated = this.validateManualRecord(ref, cached, expectedDuration);
+    const context = this.manualContext(validated);
+    await this.db.log({ type: "cache-hit", route: context.video_key });
+    return {
+      context,
+      record: publicRecord(validated, "manual"),
+      warning,
+    };
+  }
   sharedRecordKey(context, tsha = null) {
     return `v2:shared:${context.video_key}:${tsha || "bsbsb"}`;
   }
@@ -421,6 +489,7 @@ export class AnalysisService {
       keys.push(this.sharedRecordKey(context, context.transcript_sha256));
     }
     keys.push(this.sharedRecordKey(context, null));
+    keys.push(this.manualRecordKey(context.video));
     const found = [];
     for (const key of keys) {
       const row = await this.db.get("records", key);
@@ -431,11 +500,7 @@ export class AnalysisService {
     if (!found.length) {
       return null;
     }
-    found.sort(
-      (a, b) =>
-        (b.updatedAt || b.savedAt || b.createdAt || 0) -
-        (a.updatedAt || a.savedAt || a.createdAt || 0),
-    );
+    found.sort((a, b) => this.recordTimestamp(b) - this.recordTimestamp(a));
     return found[0];
   }
   async findRecord(context, allowShared = true, preferShared = false) {
@@ -445,6 +510,22 @@ export class AnalysisService {
     const cached = await this.findLocalRecord(context, gateway, ns);
     let warning = "";
     const localResult = async () => {
+      if (cached.source === "manual") {
+        const validated = this.validateManualRecord(context.video, cached, context.video.duration);
+        await this.db.log({ type: "cache-hit", route: context.video_key });
+        return {
+          record: publicRecord(
+            {
+              ...validated,
+              video: context.video,
+              video_key: context.video_key,
+              cueCount: context.cues.length,
+            },
+            "manual",
+          ),
+          warning,
+        };
+      }
       if (cached.decisionMode === "confirmed") {
         assert(
           cached.video?.bvid === context.video.bvid &&
@@ -479,12 +560,16 @@ export class AnalysisService {
         "CACHE",
         "本地标记版本异常，请重新分析。",
       );
+      const segments = cached.userModified
+        ? this.validateConfirmedSegments(context.video, cached.segments)
+        : validated.segments;
       await this.db.log({ type: "cache-hit", route: context.video_key });
       return {
         record: publicRecord(
           {
             ...cached,
             ...validated,
+            segments,
             video: context.video,
             video_key: context.video_key,
             transcript_sha256: context.transcript_sha256,
@@ -510,6 +595,9 @@ export class AnalysisService {
             "共享数据版本与当前视频不匹配。",
           );
           const record = this.makeSharedRecord(context, matched, cached);
+          if (cached?.source === "manual") {
+            record.savedAt = Math.max(record.savedAt, this.recordTimestamp(cached) + 1);
+          }
           await this.db.put("records", record);
           await this.db.log({ type: "shared-hit", route: context.video_key });
           return { record: publicRecord(record), warning: "" };
@@ -530,12 +618,58 @@ export class AnalysisService {
     return cached ? localResult() : { record: null, warning };
   }
   async prepare(input, { preferShared = false, transcribeForCache = false } = {}) {
-    // Explicit cache-only transcription can prepare an input fingerprint without model authorization.
-    const context = await this.load(input, false, transcribeForCache, false, transcribeForCache, {
-      checkNoSubtitleShared: !transcribeForCache,
-      preferShared,
-    });
+    const { manual, isLatest } = await this.findManualRecord(input);
+    if (manual && isLatest && !preferShared && !transcribeForCache) {
+      const local = await this.manualResult(input, manual);
+      return {
+        ...this.contextInfo(local.context),
+        record: local.record,
+        warning: local.warning,
+        notice: "",
+        job: await this.db.get("jobs", this.route(input)),
+        metrics: await this.metrics(local.context),
+      };
+    }
+    let context;
+    try {
+      // Explicit cache-only transcription can prepare an input fingerprint without model authorization.
+      context = await this.load(input, false, transcribeForCache, false, transcribeForCache, {
+        checkNoSubtitleShared: !transcribeForCache,
+        preferShared,
+      });
+    } catch (error) {
+      if (manual && !transcribeForCache) {
+        const warning = preferShared ? safeError(error).message : "";
+        const local = await this.manualResult(input, manual, warning);
+        return {
+          ...this.contextInfo(local.context),
+          record: local.record,
+          warning: local.warning,
+          notice: "",
+          job: await this.db.get("jobs", this.route(input)),
+          metrics: await this.metrics(local.context),
+        };
+      }
+      throw error;
+    }
     if (context.exempt || context.asrRequired) {
+      if (manual && !transcribeForCache) {
+        const warning = preferShared ? context.notice || "" : "";
+        const local = await this.manualResult(
+          input,
+          manual,
+          warning,
+          context.video?.duration ?? null,
+        );
+        return {
+          ...this.contextInfo(local.context),
+          record: local.record,
+          warning: local.warning,
+          notice: "",
+          job: await this.db.get("jobs", this.route(input)),
+          metrics: await this.metrics(local.context),
+        };
+      }
       return { ...this.contextInfo(context), record: null, notice: context.notice };
     }
     const found = context.preloadedShared || (await this.findRecord(context, true, preferShared));
@@ -588,6 +722,24 @@ export class AnalysisService {
     this.controllers.set(route, abortController);
     await update({});
     try {
+      if (!force) {
+        const { manual, isLatest } = await this.findManualRecord(input);
+        if (manual && isLatest) {
+          const local = await this.manualResult(input, manual);
+          await update({
+            status: "done",
+            stage: "cached",
+            message: "已使用缓存结果，未消耗额度",
+          });
+          return {
+            ...this.contextInfo(local.context),
+            record: local.record,
+            warning: local.warning,
+            job,
+            metrics: await this.metrics(local.context),
+          };
+        }
+      }
       let context = await this.load(input, true, true, automatic, false, {
         checkNoSubtitleShared: !force,
         signal: abortController.signal,
@@ -765,6 +917,10 @@ export class AnalysisService {
         usage: analysis.usage,
       });
       const record = this.makeRecord(context, analysis.labels, { ...analysis, gateway });
+      const priorManual = await this.db.get("records", this.manualRecordKey(context.video));
+      if (priorManual) {
+        record.savedAt = Math.max(record.savedAt, this.recordTimestamp(priorManual) + 1);
+      }
       await this.db.put("records", record);
       await this.db.log({
         type: "analysis-done",
@@ -906,20 +1062,36 @@ export class AnalysisService {
   }
   async updateSegments(ref, { key, action, index, start, end, brand, duration, title } = {}) {
     assert(
-      ["dismiss", "restore", "edit", "add"].includes(action),
+      ["dismiss", "restore", "edit", "add", "delete"].includes(action),
       "MESSAGE",
       "广告区间更新类型异常。",
     );
+    const id = identity(ref);
+    const normalizeBrand = (value) =>
+      String(value ?? "")
+        .trim()
+        .slice(0, 40);
     let record = key ? await this.db.get("records", key) : null;
     if (record) {
       assert(
-        record.video?.bvid === ref.bvid && record.video?.page === ref.page,
+        record.video?.bvid === id.bvid && record.video?.page === id.page,
         "CACHE",
         "广告记录与当前视频不匹配。",
       );
     }
     const now = Date.now();
     if (action === "add") {
+      if (!record) {
+        const existingManual = await this.db.get("records", this.manualRecordKey(id));
+        if (
+          existingManual &&
+          existingManual.source === "manual" &&
+          existingManual.video?.bvid === id.bvid &&
+          existingManual.video?.page === id.page
+        ) {
+          record = existingManual;
+        }
+      }
       const videoDuration = Number(record?.video?.duration || duration);
       assert(Number.isFinite(videoDuration) && videoDuration > 1, "VIDEO", "视频时长未就绪。");
       const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
@@ -933,32 +1105,30 @@ export class AnalysisService {
         "SEGMENT",
         "手动标记区间至少为 1 秒且需在视频时长内。",
       );
-      const label = String(brand || "手动标记")
-        .trim()
-        .slice(0, 80);
       const nextSegment = {
         start: nextStart,
         end: nextEnd,
-        brand: label || "手动标记",
-        reason: "用户手动标记的广告区间",
+        brand: normalizeBrand(brand),
+        reason: "用户手动标记",
         confidence: 1,
         decisionSource: "first-pass",
         manual: true,
         dismissed: false,
       };
       if (!record) {
-        const route = this.route(ref);
+        const route = this.route(id);
         record = {
-          key: `manual:${route}`,
+          key: this.manualRecordKey(id),
           video_key: `${route}:manual`,
           transcript_sha256: "",
           video: {
-            ...ref,
+            ...id,
             cid: 0,
             duration: videoDuration,
             title: String(title || "").slice(0, 500),
             part: "",
           },
+          summary: "",
           source: "manual",
           model: "manual",
           promptVersion: this.promptVersion,
@@ -969,7 +1139,14 @@ export class AnalysisService {
         };
       }
       const segments = [...(record.segments || []), nextSegment].sort((a, b) => a.start - b.start);
-      const updated = { ...record, segments, localOnly: true, updatedAt: now };
+      assert(segments.length <= 50, "SEGMENT", "单视频最多保存 50 段广告标记。");
+      const updated = {
+        ...record,
+        segments,
+        localOnly: true,
+        userModified: true,
+        updatedAt: now,
+      };
       await this.db.put("records", updated);
       return { record: publicRecord(updated) };
     }
@@ -980,6 +1157,22 @@ export class AnalysisService {
       "广告区间编号异常。",
     );
     const segments = record.segments.map((item) => ({ ...item }));
+    if (action === "delete") {
+      segments.splice(index, 1);
+      if (record.source === "manual" && segments.length === 0) {
+        await this.db.remove("records", record.key);
+        return { record: null };
+      }
+      const updated = {
+        ...record,
+        segments,
+        localOnly: true,
+        userModified: true,
+        updatedAt: now,
+      };
+      await this.db.put("records", updated);
+      return { record: publicRecord(updated) };
+    }
     const target = segments[index];
     const shouldReportFeedback =
       action === "dismiss" &&
@@ -992,8 +1185,10 @@ export class AnalysisService {
       target.dismissed = false;
     } else if (action === "edit") {
       const videoDuration = Number(record.video.duration);
-      const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
-      const nextEnd = Math.round(Math.min(videoDuration, Number(end)) * 10) / 10;
+      const rawStart = start !== undefined ? start : target.start;
+      const rawEnd = end !== undefined ? end : target.end;
+      const nextStart = Math.round(Math.max(0, Number(rawStart)) * 10) / 10;
+      const nextEnd = Math.round(Math.min(videoDuration, Number(rawEnd)) * 10) / 10;
       assert(
         Number.isFinite(nextStart) &&
           Number.isFinite(nextEnd) &&
@@ -1005,10 +1200,19 @@ export class AnalysisService {
       );
       target.start = nextStart;
       target.end = nextEnd;
+      if (typeof brand === "string") {
+        target.brand = normalizeBrand(brand);
+      }
       target.edited = true;
       target.dismissed = false;
     }
-    const updated = { ...record, segments, localOnly: true, updatedAt: now };
+    const updated = {
+      ...record,
+      segments,
+      localOnly: true,
+      userModified: true,
+      updatedAt: now,
+    };
     await this.db.put("records", updated);
     if (shouldReportFeedback && !this.localOnly && this.shared?.feedback) {
       try {

@@ -83,8 +83,8 @@ test("native popup renders markers, language, metrics and all playback/cache act
   assert.equal(segment.children[0].className, "segment-head");
   assert.equal(segment.children[0].children[0].textContent, "1");
   assert.equal(segment.children[0].children[2].textContent, "00:10–00:20");
-  assert.equal(segment.children[2].children[0].textContent, "试听");
-  assert.equal(segment.children[2].children[0]["aria-label"], "试听第 1 段边界");
+  assert.equal(segment.children[2].children[0].textContent, "试听跳过");
+  assert.equal(segment.children[2].children[0]["aria-label"], "试听跳过第 1 段广告");
   assert.equal(segment.children[2].children[1].textContent, "跳至结束");
   assert.equal(segment.children[2].children[1]["aria-label"], "跳至第 1 段结束");
   assert.equal(segment.children[2].children[3].textContent, "不是广告");
@@ -392,4 +392,96 @@ test("popup authorizes asrApiUrl inline on GATEWAY_PERMISSION when model gateway
   ]);
   assert.equal(actions2.at(-1).action, "analyze");
   f2.close();
+});
+
+test("rapid -2s fine-tune clicks coalesce in-flight saves, clamp cleanly and never shift status bar", async (t) => {
+  const firstGate = deferred();
+  const editCalls = [];
+  const state = sample();
+  state.record.key = "rec-rapid";
+  state.recordToken = "rec-rapid:1";
+  state.record.segments = [
+    { start: 10, end: 20, brand: "测试品牌", reason: "测试广告", confidence: 0.98 },
+  ];
+  let version = 1;
+  const f = await setup({
+    handler: async (message) => {
+      if (message.action === "edit") {
+        editCalls.push({ start: message.start, end: message.end, token: message.recordToken });
+        const callIndex = editCalls.length;
+        const reply = structuredClone(state);
+        reply.record.segments[0].start = message.start;
+        reply.record.segments[0].end = message.end;
+        reply.record.segments[0].edited = true;
+        version += 10;
+        reply.record.updatedAt = version;
+        reply.recordToken = `rec-rapid:${version}`;
+        if (callIndex === 1) {
+          await firstGate.promise;
+        }
+        return { ok: true, data: reply };
+      }
+      return { ok: true, data: state };
+    },
+  });
+  t.after(() => f.close());
+
+  // Open fine-tune editor on segment #1
+  const editToggle = f.all().find((el) => el["aria-label"] === "微调第 1 段起止边界");
+  assert.ok(editToggle);
+  await editToggle.emit("click");
+  assert.equal(f.get("status-bar").hidden, true);
+  assert.equal(f.get("playback-bar").hidden, true, "playback bar stays hidden while fine-tuning");
+  assert.equal(f.get("problem-layer").hidden, true);
+  assert.equal(f.get("problem").textContent, "");
+
+  // Click -2s seven times rapidly while the first async save is still in flight (10 -> 8 -> 6 -> 4 -> 2 -> 0 -> 0)
+  for (let i = 0; i < 7; i++) {
+    const minus2 = f.all().find((el) => el.dataset.editBoundary === "start:-2");
+    assert.ok(minus2, `start:-2 button remains mounted on rapid click #${i + 1}`);
+    assert.equal(minus2.disabled, false, "rapid edit never disables fine-tune controls");
+    await minus2.emit("click");
+  }
+  // Optimistic UI already clamped cleanly at 00:00.0 with zero errors and only 1 IPC started so far
+  assert.equal(f.all().find((el) => el.dataset.editInput === "start").value, "00:00.0");
+  assert.equal(f.get("problem-layer").hidden, true);
+  assert.equal(f.get("problem").textContent, "");
+  assert.equal(f.get("status-bar").hidden, true);
+  assert.equal(editCalls.length, 1);
+  assert.equal(editCalls[0].start, 8);
+
+  // Resolve the first (stale) IPC; coalesced second IPC should persist final start=0 without reverting to 8
+  firstGate.resolve();
+  await flush();
+  await flush();
+  assert.equal(editCalls.length, 2);
+  assert.equal(editCalls[1].start, 0);
+  assert.equal(editCalls[1].end, 20);
+  assert.equal(f.all().find((el) => el.dataset.editInput === "start").value, "00:00.0");
+  assert.equal(f.get("problem").textContent, "");
+  assert.equal(f.get("status-bar").hidden, true);
+});
+
+test("transient validation errors show in floating #problem toast without unhiding #status-bar", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+
+  const editToggle = f.all().find((el) => el["aria-label"] === "微调第 1 段起止边界");
+  await editToggle.emit("click");
+  assert.equal(f.get("status-bar").hidden, true);
+  assert.equal(f.get("problem-layer").hidden, true);
+
+  const startInput = f.all().find((el) => el.dataset.editInput === "start");
+  startInput.value = "not-a-time";
+  await startInput.emit("blur");
+
+  assert.equal(f.get("status-bar").hidden, true, "inline status-bar must stay hidden (0px shift)");
+  assert.equal(f.get("problem-layer").hidden, false);
+  assert.equal(f.get("problem").hidden, false);
+  assert.match(f.get("problem").textContent, /时间格式无效/);
+
+  await f.get("problem-close").emit("click");
+  assert.equal(f.get("problem-layer").hidden, true);
+  assert.equal(f.get("problem").hidden, true);
+  assert.equal(f.get("problem").textContent, "");
 });

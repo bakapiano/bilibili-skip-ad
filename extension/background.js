@@ -374,7 +374,16 @@ async function handle(message, sender) {
   if (message.type === "UPDATE_RECORD_SEGMENTS") {
     const ref = await pageIdentity(sender, message.video);
     return {
-      ...(await service.updateSegments(ref, message)),
+      ...(await service.updateSegments(ref, {
+        key: message.key,
+        action: message.action,
+        index: message.index,
+        start: message.start,
+        end: message.end,
+        brand: message.brand,
+        duration: message.duration,
+        title: message.title,
+      })),
       settings: publicSettings(await fullSettings()),
     };
   }

@@ -81,7 +81,8 @@
         }
         const P = globalThis.BiliSkipPlayer;
         const range = P ? `${P.stamp(hit.start)}–${P.stamp(hit.end)}` : "";
-        tip.textContent = `恰饭 · ${hit.brand || "广告"} ${range}`.trim();
+        const label = hit.brand && hit.brand !== "手动标记" ? hit.brand : "广告";
+        tip.textContent = `恰饭 ${label} ${range}`.trim();
         const clampedX = Math.max(56, Math.min(rect.width - 56, event.clientX - rect.left));
         tip.style.left = `${clampedX}px`;
         tip.style.display = "block";
@@ -120,12 +121,19 @@
         this.netEl.title = `跳过 ${Math.round(netInfo.skipped)} 秒恰饭后的净时长`;
       }
     }
-    sync(record, video, segments = record?.segments || [], netInfo = null) {
+    sync(record, video, segments = record?.segments || [], netInfo = null, pendingStart = null) {
       const player = video?.closest(".bpx-player-container");
-      this.activeRecord = record && segments.length ? record : null;
-      this.activeSegments = record && segments.length ? segments : [];
+      const duration = Number(record?.video?.duration || video?.duration || 0);
+      const hasPending =
+        Number.isFinite(pendingStart) &&
+        pendingStart >= 0 &&
+        Number.isFinite(duration) &&
+        duration > 0;
+      const hasSegments = Boolean(record && segments.length);
+      this.activeRecord = hasSegments ? record : null;
+      this.activeSegments = hasSegments ? segments : [];
       const targets =
-        record && segments.length && player
+        (hasSegments || hasPending) && player
           ? Array.from(
               player.querySelectorAll(
                 ".bpx-player-progress-schedule-wrap,.bpx-player-shadow-progress-schedule-wrap",
@@ -155,24 +163,41 @@
           entry = { layer, previousPosition, positionChanged, token: "" };
           this.layers.set(wrap, entry);
         }
-        // A settings/preview change can alter the visible subset of the same record.
-        const token = JSON.stringify([record.key, record.updatedAt || record.createdAt, segments]);
+        // A settings/preview/pending-mark change can alter the visible subset of the same record.
+        const token = JSON.stringify([
+          record?.key || "",
+          record?.updatedAt || record?.createdAt || 0,
+          hasSegments ? segments : [],
+          hasPending ? [pendingStart, duration] : null,
+        ]);
         if (entry.token === token) {
           continue;
         }
         entry.token = token;
         entry.layer.replaceChildren();
-        for (const segment of segments) {
-          const marker = this.document.createElement("span");
-          marker.className = "biliskip-native-marker";
-          marker.dataset.start = String(segment.start);
-          marker.dataset.end = String(segment.end);
-          marker.dataset.brand = segment.brand;
-          marker.style.cssText =
-            "position:absolute;top:0;height:100%;display:block;pointer-events:none;background:#ffb547;box-shadow:inset 0 0 0 1px #8b580044";
-          marker.style.left = `${(segment.start / record.video.duration) * 100}%`;
-          marker.style.width = `${((segment.end - segment.start) / record.video.duration) * 100}%`;
-          entry.layer.append(marker);
+        if (hasSegments) {
+          for (const segment of segments) {
+            const marker = this.document.createElement("span");
+            marker.className = "biliskip-native-marker";
+            marker.dataset.start = String(segment.start);
+            marker.dataset.end = String(segment.end);
+            marker.dataset.brand = segment.brand || "";
+            marker.style.cssText =
+              "position:absolute;top:0;height:100%;display:block;pointer-events:none;background:#ffb547;box-shadow:inset 0 0 0 1px #8b580044";
+            marker.style.left = `${(segment.start / record.video.duration) * 100}%`;
+            marker.style.width = `${((segment.end - segment.start) / record.video.duration) * 100}%`;
+            entry.layer.append(marker);
+          }
+        }
+        if (hasPending) {
+          const pin = this.document.createElement("span");
+          pin.className = "biliskip-pending-marker";
+          pin.dataset.start = String(pendingStart);
+          const pct = Math.max(0, Math.min(100, (pendingStart / duration) * 100));
+          pin.style.cssText =
+            "position:absolute;top:0;height:100%;width:4px;min-width:4px;transform:translateX(-50%);display:block;pointer-events:none;background:#ffd166;box-shadow:0 0 0 1px rgba(24,25,28,0.85),0 0 6px rgba(255,181,71,0.95);z-index:3";
+          pin.style.left = `${pct}%`;
+          entry.layer.append(pin);
         }
       }
       this.syncTooltip(player);

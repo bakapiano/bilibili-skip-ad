@@ -58,8 +58,11 @@
         </div>
         <div id="segments"></div>
         <div id="manual-mark" class="manual-mark" hidden>
-          <button id="mark-range" class="mark-btn" type="button">手动标记漏标广告</button>
-          <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          <div class="manual-mark-row">
+            <button id="mark-range" class="mark-btn" type="button">手动标记广告</button>
+            <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          </div>
+          <p id="mark-hint" class="mark-hint">快捷键 ; 开始或结束打点</p>
         </div>
       </section>
 
@@ -94,6 +97,15 @@
         </div>
         <p id="upload-status" class="hint"></p>
       </section>
+
+      <div id="problem-layer" class="problem-layer" hidden>
+        <div class="problem-pill">
+          <span id="problem" class="problem-text" role="alert" aria-live="polite" hidden></span>
+          <button id="problem-close" class="problem-close" type="button" aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      </div>
     </main>
     <script src="player-core.js"></script>
     <script src="popup-view.js"></script>

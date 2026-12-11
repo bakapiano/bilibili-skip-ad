@@ -830,3 +830,248 @@ test("content controller resolves watchlater, playlist and av URLs to canonical 
     assert.equal(f.host.dataset.video, `${bvid}:p${page}`);
   }
 });
+
+test("player-core formats 0.1s precision and parses flexible timestamp inputs", async () => {
+  const f = await ready();
+  const P = f.sandbox.BiliSkipPlayer;
+  assert.equal(P.formatClockPrecise(0), "00:00.0");
+  assert.equal(P.formatClockPrecise(63.54), "01:03.5");
+  assert.equal(P.formatClockPrecise(3665.2), "1:01:05.2");
+  assert.equal(P.parseClockInput("65"), 65);
+  assert.equal(P.parseClockInput("63.54"), 63.5);
+  assert.equal(P.parseClockInput("01:05"), 65);
+  assert.equal(P.parseClockInput("01:05.5"), 65.5);
+  assert.equal(P.parseClockInput("1：01：05。2"), 3665.2);
+  assert.equal(P.parseClockInput(""), null);
+  assert.equal(P.parseClockInput("01:75"), null);
+  assert.equal(P.parseClockInput("-5"), null);
+  assert.equal(P.parseClockInput("abc"), null);
+});
+
+test("controller owns live manual mark draft, swaps backward ranges, clears errors and handles delete", async () => {
+  const storage = new Map();
+  let storedRecord = null;
+  const f = await ready({
+    record: null,
+    handler: async (message) => {
+      if (message.type === "GET_PAGE_STATE") {
+        return {
+          ok: true,
+          data: {
+            record: null,
+            cueCount: 0,
+            error: { code: "TOO_LONG", message: "本版单次字幕上限为 12 万字符，请选择较短视频。" },
+            settings: { autoSkip: true, shortVideoExempt: true, shortVideoMinutes: 5 },
+          },
+        };
+      }
+      if (message.type === "UPDATE_RECORD_SEGMENTS") {
+        if (message.action === "add") {
+          storedRecord = {
+            key: `manual:${ref.bvid}:p1`,
+            source: "manual",
+            createdAt: 100,
+            updatedAt: 101,
+            localOnly: true,
+            video: { ...ref, cid: 0, duration: 100, title: "手动测试" },
+            segments: [
+              {
+                start: message.start,
+                end: message.end,
+                brand: message.brand || "",
+                reason: "用户手动标记",
+                manual: true,
+                dismissed: false,
+              },
+            ],
+          };
+          return { ok: true, data: { record: storedRecord } };
+        }
+        if (message.action === "edit") {
+          storedRecord = {
+            ...storedRecord,
+            updatedAt: 102,
+            segments: [
+              {
+                ...storedRecord.segments[0],
+                start: message.start,
+                end: message.end,
+                ...(typeof message.brand === "string" ? { brand: message.brand } : {}),
+                edited: true,
+              },
+            ],
+          };
+          return { ok: true, data: { record: storedRecord } };
+        }
+        if (message.action === "delete") {
+          storedRecord = null;
+          return { ok: true, data: { record: null } };
+        }
+      }
+    },
+  });
+  f.sandbox.sessionStorage = {
+    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => storage.set(key, String(value)),
+    removeItem: (key) => storage.delete(key),
+  };
+  assert.equal(f.host.dataset.errorCode, "TOO_LONG");
+
+  // Live capture at t=40.3s, then reject <1s span at t=40.8s, then backward end at t=25.1s swaps cleanly
+  f.video.currentTime = 40.3;
+  const started = f.control({ action: "MARK_TOGGLE", route: `${ref.bvid}:p1` });
+  assert.equal(started.ok, true);
+  assert.equal(started.data.pendingMarkStart, 40.3);
+  assert.equal(started.data.player.pendingMarkStart, 40.3);
+  assert.equal(storage.get(`biliskip:pending-mark:${ref.bvid}:p1`), "40.3");
+  assert.equal(f.markerCalls.at(-1)[4], 40.3, "timeline receives pending start pin");
+
+  f.video.currentTime = 40.8;
+  const tooShort = f.control({ action: "MARK_TOGGLE", route: `${ref.bvid}:p1` });
+  assert.equal(tooShort.ok, false);
+  assert.equal(tooShort.error.code, "SEGMENT");
+  assert.equal(f.snapshot().pendingMarkStart, 40.3);
+
+  f.video.currentTime = 25.1;
+  const saved = f.control({ action: "MARK_TOGGLE", route: `${ref.bvid}:p1` });
+  assert.equal(saved.ok, true);
+  await flush();
+  assert.equal(f.snapshot().pendingMarkStart, null);
+  assert.equal(storage.has(`biliskip:pending-mark:${ref.bvid}:p1`), false);
+  assert.equal(f.host.dataset.errorCode, "", "manual add clears stale TOO_LONG errorCode");
+  assert.equal(f.host.dataset.state, "ready");
+  assert.deepEqual(
+    [f.snapshot().record.segments[0].start, f.snapshot().record.segments[0].end],
+    [25.1, 40.3],
+  );
+  // Manual record bypasses shortVideoExempt (duration=100 < 5min) and exposes markers/skip
+  assert.equal(f.markerCalls.at(-1)[2].length, 1);
+
+  // captureEdge reads live video.currentTime
+  f.video.currentTime = 27.6;
+  const captured = f.control({
+    action: "captureEdge",
+    route: `${ref.bvid}:p1`,
+    recordToken: f.snapshot().recordToken,
+    index: 0,
+    edge: "start",
+    brand: "测试品牌",
+  });
+  assert.equal(captured.ok, true);
+  await flush();
+  assert.equal(f.snapshot().record.segments[0].start, 27.6);
+  assert.equal(f.snapshot().record.segments[0].brand, "测试品牌");
+
+  // delete last manual segment clears record and timeline cleanly
+  const deleted = f.control({
+    action: "delete",
+    route: `${ref.bvid}:p1`,
+    recordToken: f.snapshot().recordToken,
+    index: 0,
+  });
+  assert.equal(deleted.ok, true);
+  await flush();
+  assert.equal(f.snapshot().record, null);
+  assert.equal(f.markerCalls.at(-1)[2].length, 0);
+});
+
+test("PREVIEW_SKIP unpauses and executes a real skip even with autoSkip off; INSPECT_EDGE pauses at edge", async () => {
+  const f = await ready({ settings: { autoSkip: false } });
+  let played = 0;
+  let paused = 0;
+  f.video.paused = true;
+  f.video.play = () => {
+    played++;
+    f.video.paused = false;
+    return Promise.resolve();
+  };
+  f.video.pause = () => {
+    paused++;
+    f.video.paused = true;
+  };
+  const state = f.snapshot();
+  const res = f.control({
+    action: "PREVIEW_SKIP",
+    route: state.video.route,
+    recordToken: state.recordToken,
+    index: 0,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(f.video.currentTime, 8);
+  assert.equal(played, 1);
+  assert.equal(f.video.paused, false);
+  // Crossing segment start executes skip even though settings.autoSkip is false
+  f.video.currentTime = 10.2;
+  f.tick();
+  assert.equal(f.video.currentTime, 20.05);
+
+  // INSPECT_EDGE pauses and lands on end without bouncing
+  const inspectRes = f.control({
+    action: "INSPECT_EDGE",
+    route: state.video.route,
+    recordToken: f.snapshot().recordToken,
+    index: 0,
+    edge: "end",
+  });
+  assert.equal(inspectRes.ok, true);
+  assert.equal(paused, 1);
+  assert.equal(f.video.paused, true);
+  assert.equal(f.video.currentTime, 20);
+});
+
+test("rapid edit commands serialize & coalesce IPC writes without stale token or response clobbering", async () => {
+  const firstGate = deferred();
+  const writes = [];
+  const f = await ready({
+    handler: async (message) => {
+      if (message.type === "UPDATE_RECORD_SEGMENTS") {
+        writes.push({ start: message.start, end: message.end });
+        const call = writes.length;
+        if (call === 1) {
+          await firstGate.promise;
+        }
+        return {
+          ok: true,
+          data: {
+            record: {
+              ...sample(),
+              updatedAt: 5000 + call,
+              localOnly: true,
+              segments: [
+                {
+                  start: message.start,
+                  end: message.end,
+                  confidence: 0.98,
+                  brand: "测试",
+                  reason: "测试赞助",
+                  edited: true,
+                },
+              ],
+            },
+          },
+        };
+      }
+    },
+  });
+  const initialToken = f.snapshot().recordToken;
+  for (const nextStart of [8, 6, 4, 2, 0]) {
+    const res = f.control({
+      action: "edit",
+      route: `${ref.bvid}:p1`,
+      recordToken: initialToken,
+      index: 0,
+      start: nextStart,
+      end: 20,
+    });
+    assert.equal(res.ok, true, `rapid edit start=${nextStart} must succeed without CACHE error`);
+    assert.equal(res.data.record.segments[0].start, nextStart);
+  }
+  assert.equal(writes.length, 1, "only one IPC in flight while rapid edits coalesce");
+  assert.equal(writes[0].start, 8);
+  firstGate.resolve();
+  await flush();
+  await flush();
+  assert.equal(writes.length, 2, "remaining rapid edits coalesced into a single trailing write");
+  assert.equal(writes[1].start, 0);
+  assert.equal(f.snapshot().record.segments[0].start, 0);
+});

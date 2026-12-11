@@ -369,7 +369,16 @@ export class UserscriptRuntime {
     }
     if (message.type === "UPDATE_RECORD_SEGMENTS") {
       return {
-        ...(await this.service.updateSegments(ref, message)),
+        ...(await this.service.updateSegments(ref, {
+          key: message.key,
+          action: message.action,
+          index: message.index,
+          start: message.start,
+          end: message.end,
+          brand: message.brand,
+          duration: message.duration,
+          title: message.title,
+        })),
         settings: publicSettings(await this.settings()),
       };
     }

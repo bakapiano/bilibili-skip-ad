@@ -34,6 +34,12 @@ globalThis.BiliSkipContent = function startContent(transport) {
   const autoAttempted = new Set();
   let seekIntent = null;
   let externalSeek = false;
+  let pendingMarkStart = null;
+  let previewSkipIndex = -1;
+  let markButton = null;
+  let cancelMarkButton = null;
+  let markToast = null;
+  let markToastTimer = null;
   // Platforms provide transport and controls; playback stays in this shared controller.
   const host = document.createElement("div");
   host.id = hostId;
@@ -41,6 +47,267 @@ globalThis.BiliSkipContent = function startContent(transport) {
   document.body.append(host);
   let uploading = false;
   let displayedMessage = "";
+  let mutationSeq = 0;
+  let mutationFlushing = false;
+  let mutationQueue = [];
+
+  const MARK_START_SVG =
+    '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none">' +
+    '<path fill="currentColor" d="M5.5 4h2v14h-2V4zm3.5 1.5h7.8l-1.9 3.5 1.9 3.5H9V5.5z"/>' +
+    "</svg>";
+  const MARK_END_SVG =
+    '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none">' +
+    '<rect x="5" y="5" width="12" height="12" rx="2.5" fill="currentColor"/>' +
+    "</svg>";
+  const MARK_CANCEL_SVG =
+    '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none">' +
+    '<path d="M7 7l8 8M15 7l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+    "</svg>";
+
+  function pendingStorageKey(route) {
+    return route ? `biliskip:pending-mark:${route}` : "";
+  }
+  function loadPendingMark(route) {
+    const key = pendingStorageKey(route);
+    if (!key) {
+      return null;
+    }
+    try {
+      const raw = globalThis.sessionStorage?.getItem(key);
+      if (raw === null || raw === undefined || raw === "") {
+        return null;
+      }
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 10) / 10 : null;
+    } catch {
+      return null;
+    }
+  }
+  function clearPendingStorage(route) {
+    const key = pendingStorageKey(route);
+    if (!key) {
+      return;
+    }
+    try {
+      globalThis.sessionStorage?.removeItem(key);
+    } catch {
+      // Ignore storage access restrictions.
+    }
+  }
+  function setPendingMark(value) {
+    const normalized =
+      Number.isFinite(value) && value >= 0 ? Math.round(Number(value) * 10) / 10 : null;
+    pendingMarkStart = normalized;
+    const key = pendingStorageKey(ref?.route);
+    if (!key) {
+      return;
+    }
+    try {
+      if (normalized === null) {
+        globalThis.sessionStorage?.removeItem(key);
+      } else {
+        globalThis.sessionStorage?.setItem(key, String(normalized));
+      }
+    } catch {
+      // Ignore storage access restrictions.
+    }
+  }
+  function clearMarkToast() {
+    if (markToastTimer) {
+      clearTimeout(markToastTimer);
+      markToastTimer = null;
+    }
+    markToast?.remove();
+    markToast = null;
+  }
+  function showMarkToast(text, isError = false) {
+    const area =
+      video?.closest?.(".bpx-player-video-area") ||
+      video?.closest?.(".bpx-player-container") ||
+      null;
+    if (!area || !text) {
+      return;
+    }
+    clearMarkToast();
+    const toast = document.createElement("div");
+    toast.className = "biliskip-mark-toast";
+    toast.setAttribute("role", "status");
+    toast.textContent = text;
+    toast.style.cssText =
+      "position:absolute;right:12px;bottom:84px;z-index:76;pointer-events:none;padding:6px 10px;border-radius:6px;font:600 12px/1.35 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 4px 14px rgba(0,0,0,0.35);white-space:nowrap;" +
+      (isError
+        ? "background:rgba(127,29,29,0.94);border:1px solid rgba(248,113,113,0.65);color:#fecaca;"
+        : "background:rgba(20,21,24,0.92);border:1px solid rgba(255,181,71,0.55);color:#ffd166;");
+    if (
+      typeof globalThis.getComputedStyle === "function" &&
+      globalThis.getComputedStyle(area).position === "static"
+    ) {
+      area.style.position = "relative";
+    }
+    area.append(toast);
+    markToast = toast;
+    markToastTimer = setTimeout(() => {
+      clearMarkToast();
+    }, 2800);
+  }
+  function removeMarkButtons() {
+    markButton?.remove();
+    markButton = null;
+    cancelMarkButton?.remove();
+    cancelMarkButton = null;
+  }
+  function syncMarkButtons() {
+    const player = video?.closest?.(".bpx-player-container");
+    const controls = player?.querySelector?.(
+      ".bpx-player-control-bottom-right, .bilibili-player-video-btn-right",
+    );
+    if (!ref || !controls) {
+      removeMarkButtons();
+      return;
+    }
+    const capturing = pendingMarkStart !== null;
+    if (!markButton) {
+      markButton = document.createElement("button");
+      markButton.type = "button";
+      markButton.className = "bpx-player-ctrl-btn biliskip-mark-button";
+      Object.assign(markButton.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flex: "0 0 34px",
+        width: "34px",
+        height: "22px",
+        boxSizing: "border-box",
+        lineHeight: "0",
+        padding: "0",
+        margin: "0 4px 0 0",
+        border: "0",
+        borderRadius: "4px",
+        background: "transparent",
+        color: "#fff",
+        cursor: "pointer",
+        verticalAlign: "middle",
+      });
+      markButton.addEventListener("mousedown", (event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+      });
+      markButton.addEventListener("click", (event) => {
+        if (!event.isTrusted || !ref) {
+          return;
+        }
+        event.stopPropagation();
+        event.preventDefault();
+        markButton.blur?.();
+        try {
+          control({ action: "MARK_TOGGLE", route: ref.route, fromPlayer: true });
+        } catch (error) {
+          showMarkToast(error.message || "打点未完成", true);
+        }
+      });
+    }
+    if (!cancelMarkButton) {
+      cancelMarkButton = document.createElement("button");
+      cancelMarkButton.type = "button";
+      cancelMarkButton.className = "bpx-player-ctrl-btn biliskip-mark-cancel-button";
+      cancelMarkButton.title = "取消当前打点 (Esc)";
+      cancelMarkButton.setAttribute("aria-label", "取消当前打点");
+      Object.assign(cancelMarkButton.style, {
+        display: "none",
+        alignItems: "center",
+        justifyContent: "center",
+        flex: "0 0 28px",
+        width: "28px",
+        height: "22px",
+        boxSizing: "border-box",
+        lineHeight: "0",
+        padding: "0",
+        margin: "0 2px 0 0",
+        border: "0",
+        borderRadius: "4px",
+        background: "transparent",
+        color: "rgba(255,255,255,0.78)",
+        cursor: "pointer",
+        verticalAlign: "middle",
+      });
+      cancelMarkButton.innerHTML = MARK_CANCEL_SVG;
+      cancelMarkButton.addEventListener("mousedown", (event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+      });
+      cancelMarkButton.addEventListener("click", (event) => {
+        if (!event.isTrusted || !ref) {
+          return;
+        }
+        event.stopPropagation();
+        event.preventDefault();
+        cancelMarkButton.blur?.();
+        try {
+          control({ action: "MARK_CANCEL", route: ref.route, fromPlayer: true });
+        } catch {
+          // Ignore stale clicks.
+        }
+      });
+    }
+    const nextSig = capturing ? "end" : "start";
+    if (markButton.dataset.markState !== nextSig) {
+      markButton.dataset.markState = nextSig;
+      markButton.dataset.capturing = String(capturing);
+      markButton.innerHTML = capturing ? MARK_END_SVG : MARK_START_SVG;
+      markButton.title = capturing ? "标记广告终点并保存 (;)" : "标记广告起点 (;)";
+      markButton.setAttribute("aria-label", capturing ? "标记广告终点" : "标记广告起点");
+      markButton.style.color = capturing ? "#ffb547" : "#fff";
+      markButton.style.background = capturing ? "rgba(255,181,71,0.18)" : "transparent";
+    }
+    cancelMarkButton.hidden = !capturing;
+    cancelMarkButton.style.display = capturing ? "inline-flex" : "none";
+    const panelBtn = controls.querySelector?.(".biliskip-player-button");
+    if (markButton.parentElement !== controls) {
+      if (panelBtn && panelBtn.parentElement === controls) {
+        panelBtn.before(markButton);
+      } else {
+        controls.prepend(markButton);
+      }
+    }
+    if (cancelMarkButton.parentElement !== controls) {
+      markButton.before(cancelMarkButton);
+    }
+    const reference = controls.querySelector?.(
+      ".bpx-player-ctrl-quality, .bpx-player-ctrl-setting, .bilibili-player-video-btn-quality",
+    );
+    const nativeLineHeight =
+      reference && typeof globalThis.getComputedStyle === "function"
+        ? Number.parseFloat(globalThis.getComputedStyle(reference).lineHeight)
+        : NaN;
+    const rowHeight =
+      Number.isFinite(nativeLineHeight) && nativeLineHeight >= 16 && nativeLineHeight <= 48
+        ? nativeLineHeight
+        : 22;
+    const height = `${rowHeight}px`;
+    if (markButton.style.height !== height) {
+      markButton.style.height = height;
+    }
+    if (cancelMarkButton.style.height !== height) {
+      cancelMarkButton.style.height = height;
+    }
+  }
+  function isEditableTarget(target) {
+    if (!target || target.nodeType !== 1) {
+      return false;
+    }
+    return Boolean(
+      target.isContentEditable ||
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.closest?.("input, textarea, select") ||
+      String(target.id || "")
+        .toLowerCase()
+        .includes("editable"),
+    );
+  }
 
   async function send(payload) {
     try {
@@ -70,7 +337,11 @@ globalThis.BiliSkipContent = function startContent(transport) {
       P.parse(location.href)?.route === ref.route &&
       state.record &&
       !state.exempt &&
-      !(settings.shortVideoExempt && video?.duration < settings.shortVideoMinutes * 60) &&
+      !(
+        settings.shortVideoExempt &&
+        state.record.source !== "manual" &&
+        video?.duration < settings.shortVideoMinutes * 60
+      ) &&
       video &&
       !awaitMedia &&
       video.readyState >= 1 &&
@@ -98,6 +369,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
     if (!isOwnSeek()) {
       seekIntent = null;
       externalSeek = true;
+      previewSkipIndex = -1;
       ignored.clear();
       completed.clear();
       manualVisit.clear();
@@ -112,6 +384,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
     seekIntent = null;
     externalSeek = false;
     if (explicit) {
+      previewSkipIndex = -1;
       ignored.clear();
       completed.clear();
       manualVisit.clear();
@@ -361,16 +634,115 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
     }
   }
-  async function mutateSegment(payload) {
+  function flushMutationQueue(epoch) {
+    if (mutationFlushing || epoch !== generation) {
+      return;
+    }
+    mutationFlushing = true;
+    (async () => {
+      try {
+        while (mutationQueue.length && epoch === generation) {
+          const item = mutationQueue.shift();
+          const sentSeq = mutationSeq;
+          const keyForSend = state.record?.key || item.fallbackKey || "";
+          try {
+            const response = await send({
+              type: "UPDATE_RECORD_SEGMENTS",
+              video: ref,
+              key: keyForSend,
+              action: item.action,
+              index: item.index,
+              start: item.start,
+              end: item.end,
+              ...(typeof item.brand === "string" ? { brand: item.brand } : {}),
+              duration: video?.duration || item.duration || 0,
+              title: document.title || state.video?.title || "",
+            });
+            if (epoch !== generation) {
+              return;
+            }
+            if (response && Object.prototype.hasOwnProperty.call(response, "record")) {
+              const nextRecord = response.record || null;
+              // If newer optimistic edits arrived while this IPC was in flight, do not clobber them
+              // with stale intermediate boundaries; wait for the final queued write to settle.
+              if (mutationSeq !== sentSeq || mutationQueue.length > 0) {
+                if (nextRecord && state.record && !state.record.key) {
+                  state = { ...state, record: { ...state.record, key: nextRecord.key } };
+                }
+                continue;
+              }
+              const mergedRecord =
+                nextRecord && state.record && nextRecord.key === state.record.key
+                  ? {
+                      ...nextRecord,
+                      updatedAt: Math.max(nextRecord.updatedAt || 0, state.record.updatedAt || 0),
+                    }
+                  : nextRecord;
+              state = {
+                ...state,
+                record: mergedRecord,
+                ...(item.action === "add" ? { error: null } : {}),
+                ...(response.settings ? { settings: response.settings } : {}),
+              };
+              if (item.action === "add" && mergedRecord) {
+                host.dataset.lastAction = "add";
+                host.dataset.errorCode = "";
+                stage = "ready";
+                message = "已保存手动标记的广告区间。";
+                if (item.fromPlayer) {
+                  const fmt = P.formatClockPrecise || P.formatClock;
+                  showMarkToast(`已保存广告 ${fmt(item.start)}–${fmt(item.end)}`);
+                }
+              } else if (item.action === "delete" && !mergedRecord) {
+                host.dataset.lastAction = "delete";
+                host.dataset.errorCode = "";
+                stage = "idle";
+                message = "已删除手动标记。";
+                ignored.clear();
+                completed.clear();
+                manualVisit.clear();
+                previewSkipIndex = -1;
+                lastSkip = null;
+              }
+              render();
+            }
+          } catch (error) {
+            if (epoch === generation) {
+              mutationQueue = [];
+              state = { ...state, record: item.previousRecord, error: item.previousError };
+              stage = item.previousStage;
+              host.dataset.errorCode = item.previousErrorCode;
+              showError(error);
+              if (item.fromPlayer) {
+                showMarkToast(error.message || "保存失败", true);
+              }
+            }
+            return;
+          }
+        }
+      } finally {
+        mutationFlushing = false;
+        if (mutationQueue.length && epoch === generation) {
+          flushMutationQueue(epoch);
+        }
+      }
+    })();
+  }
+  function mutateSegment(payload) {
     if (!ref) {
       return;
     }
     const epoch = generation;
     const previousRecord = state.record;
-    const { action, index, start, end, brand, seekBack } = payload;
-    const now = Date.now();
+    const previousStage = stage;
+    const previousError = state.error;
+    const previousErrorCode = host.dataset.errorCode || "";
+    const { action, index, start, end, brand, seekBack, fromPlayer } = payload;
+    const now = Math.max(Date.now(), (state.record?.updatedAt || state.record?.createdAt || 0) + 1);
+    let resolvedStart = start;
+    let resolvedEnd = end;
     // Apply optimistic local update immediately so timeline and playback react without waiting on IPC.
-    if (state.record && ["dismiss", "restore", "edit"].includes(action)) {
+    if (state.record && ["dismiss", "restore", "edit", "delete"].includes(action)) {
       const segments = state.record.segments.map((item) => ({ ...item }));
       const target = segments[index];
       if (!target) {
@@ -396,67 +768,89 @@ globalThis.BiliSkipContent = function startContent(transport) {
         host.dataset.lastAction = "restore";
       } else if (action === "edit") {
         const duration = Number(state.record.video?.duration || video?.duration || 0);
-        const nextStart = Math.round(Math.max(0, Number(start)) * 10) / 10;
-        const nextEnd = Math.round(Math.min(duration, Number(end)) * 10) / 10;
+        const rawStart = start !== undefined ? Number(start) : target.start;
+        const rawEnd = end !== undefined ? Number(end) : target.end;
+        const nextStart = Math.round(Math.max(0, Math.min(duration - 1, rawStart)) * 10) / 10;
+        const nextEnd = Math.round(Math.max(nextStart + 1, Math.min(duration, rawEnd)) * 10) / 10;
         if (!Number.isFinite(nextStart) || !Number.isFinite(nextEnd) || nextEnd - nextStart < 1) {
           return;
         }
+        resolvedStart = nextStart;
+        resolvedEnd = nextEnd;
         target.start = nextStart;
         target.end = nextEnd;
+        if (typeof brand === "string") {
+          target.brand = brand.trim().slice(0, 40);
+        }
         target.edited = true;
         target.dismissed = false;
         ignored.delete(index);
         completed.delete(index);
         host.dataset.lastAction = "edit";
+      } else if (action === "delete") {
+        segments.splice(index, 1);
+        ignored.clear();
+        completed.clear();
+        manualVisit.clear();
+        previewSkipIndex = -1;
+        lastSkip = null;
+        host.dataset.lastAction = "delete";
       }
-      state = {
-        ...state,
-        record: { ...state.record, segments, localOnly: true, updatedAt: now },
-      };
-      const activeCount = segments.filter((item) => !item.dismissed).length;
-      message =
-        action === "dismiss"
-          ? "已取消该误标广告区间（本地已保存）。"
-          : action === "restore"
-            ? `已恢复该广告区间，共 ${activeCount} 段生效。`
-            : "已微调广告区间边界（本地已保存）。";
-      render();
-    }
-    try {
-      const response = await send({
-        type: "UPDATE_RECORD_SEGMENTS",
-        video: ref,
-        key: previousRecord?.key || "",
-        action,
-        index,
-        start,
-        end,
-        brand,
-        duration: video?.duration || previousRecord?.video?.duration || 0,
-        title: document.title || state.video?.title || "",
-      });
-      if (epoch !== generation) {
-        return;
-      }
-      if (response?.record) {
+      mutationSeq++;
+      if (action === "delete" && state.record.source === "manual" && segments.length === 0) {
+        state = { ...state, record: null };
+        stage = "idle";
+        message = "已删除手动标记。";
+      } else {
         state = {
           ...state,
-          record: response.record,
-          ...(response.settings ? { settings: response.settings } : {}),
+          record: { ...state.record, segments, localOnly: true, updatedAt: now },
         };
-        if (action === "add") {
-          host.dataset.lastAction = "add";
-          stage = "ready";
-          message = "已保存手动标记的广告区间。";
-        }
-        render();
+        const activeCount = segments.filter((item) => !item.dismissed).length;
+        message =
+          action === "dismiss"
+            ? "已取消该误标广告区间（本地已保存）。"
+            : action === "restore"
+              ? `已恢复该广告区间，共 ${activeCount} 段生效。`
+              : action === "delete"
+                ? `已删除广告区间，剩余 ${activeCount} 段生效。`
+                : "已微调广告区间边界（本地已保存）。";
       }
-    } catch (error) {
-      if (epoch === generation) {
-        state = { ...state, record: previousRecord };
-        showError(error);
-      }
+      render();
+    } else {
+      mutationSeq++;
     }
+    const job = {
+      action,
+      index,
+      start: resolvedStart,
+      end: resolvedEnd,
+      ...(typeof brand === "string" ? { brand } : {}),
+      fromPlayer: Boolean(fromPlayer),
+      fallbackKey: previousRecord?.key || "",
+      duration: video?.duration || previousRecord?.video?.duration || 0,
+      previousRecord,
+      previousStage,
+      previousError,
+      previousErrorCode,
+    };
+    // Coalesce back-to-back queued edits on the same segment index before sending IPC.
+    const lastQueued = mutationQueue.at(-1);
+    if (
+      action === "edit" &&
+      lastQueued &&
+      lastQueued.action === "edit" &&
+      lastQueued.index === index
+    ) {
+      lastQueued.start = job.start;
+      lastQueued.end = job.end;
+      if (typeof job.brand === "string") {
+        lastQueued.brand = job.brand;
+      }
+    } else {
+      mutationQueue.push(job);
+    }
+    flushMutationQueue(epoch);
   }
   function render() {
     if (valid() && manualVisit.size && state.record?.segments) {
@@ -470,9 +864,10 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     const segment = currentSegment();
     const segmentIndex = segment && state.record ? state.record.segments.indexOf(segment) : -1;
+    const forcePreviewSkip = previewSkipIndex >= 0 && previewSkipIndex === segmentIndex;
     if (
       segment &&
-      settings.autoSkip &&
+      (settings.autoSkip || forcePreviewSkip) &&
       valid() &&
       !video.paused &&
       !video.seeking &&
@@ -481,6 +876,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
       !manualVisit.has(segmentIndex) &&
       P.automatic(state.record, segment, settings.confidenceThreshold)
     ) {
+      if (forcePreviewSkip) {
+        previewSkipIndex = -1;
+      }
       jump(segment, true);
       return;
     }
@@ -489,7 +887,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
     host.dataset.subtitleSource = state.subtitleSource || "";
     host.dataset.video = ref?.route || "";
     const playback = segment
-      ? `当前广告：${segment.brand} ${P.formatClock(segment.start)}–${P.formatClock(segment.end)}`
+      ? `当前广告：${segment.brand || "广告"} ${P.formatClock(segment.start)}–${P.formatClock(segment.end)}`
       : lastSkip
         ? `已跳过 ${state.record?.segments[lastSkip.index]?.brand || "广告"}，可随时撤销`
         : "";
@@ -511,7 +909,8 @@ globalThis.BiliSkipContent = function startContent(transport) {
     const netInfo = markerRecord
       ? P.netDuration?.(markerRecord, settings.confidenceThreshold) || null
       : null;
-    timeline.sync(markerRecord, video, markerSegments, netInfo);
+    timeline.sync(markerRecord, video, markerSegments, netInfo, pendingMarkStart);
+    syncMarkButtons();
     if (state.metrics) {
       host.dataset.apiCalls = String(state.metrics.apiCalls);
       host.dataset.cacheHits = String(state.metrics.cacheHits);
@@ -565,6 +964,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       recordToken: state.record
         ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}`
         : "",
+      pendingMarkStart,
       player: {
         ready: valid() && !video.seeking,
         canSkip: Boolean(currentSegment() && !video?.seeking),
@@ -574,6 +974,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
         currentTime: video?.currentTime || 0,
         duration: Number.isFinite(video?.duration) ? video.duration : 0,
         paused: video?.paused ?? true,
+        pendingMarkStart,
       },
     };
   }
@@ -593,29 +994,58 @@ globalThis.BiliSkipContent = function startContent(transport) {
       cancelAnalysis();
       return snapshot();
     }
-    if (loading || analyzing || uploading) {
+    if (
+      (loading || analyzing || uploading) &&
+      !["MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(data.action) &&
+      !(["MARK_TOGGLE", "markToggle"].includes(data.action) && pendingMarkStart === null)
+    ) {
       fail("BUSY", "当前任务正在进行，请稍后操作。");
     }
     if (state.exempt && ["analyze", "skip", "preview", "jump", "upload"].includes(data.action)) {
       fail("EXEMPT", "视频短于设定时长，已按设置跳过识别");
     }
+    const currentToken = snapshot().recordToken;
+    const isRapidEditAction = ["edit", "captureEdge"].includes(data.action);
+    const sameRecordKey =
+      Boolean(state.record?.key) &&
+      typeof data.recordToken === "string" &&
+      data.recordToken.startsWith(`${state.record.key}:`);
     if (
       [
         "analyze",
         "skip",
         "undo",
         "preview",
+        "previewSkip",
+        "PREVIEW_SKIP",
+        "inspectEdge",
+        "INSPECT_EDGE",
+        "captureEdge",
         "jump",
         "upload",
         "dismiss",
         "restore",
         "edit",
+        "delete",
       ].includes(data.action) &&
-      data.recordToken !== snapshot().recordToken
+      data.recordToken !== currentToken &&
+      !(isRapidEditAction && sameRecordKey)
     ) {
       fail("CACHE", "广告标记已更新，请等待面板刷新后重试");
     }
-    if (["skip", "undo", "preview", "jump"].includes(data.action) && (!valid() || video.seeking)) {
+    if (
+      [
+        "skip",
+        "undo",
+        "preview",
+        "previewSkip",
+        "PREVIEW_SKIP",
+        "inspectEdge",
+        "INSPECT_EDGE",
+        "jump",
+      ].includes(data.action) &&
+      (!valid() || video.seeking)
+    ) {
       fail("PLAYER", "视频正在加载，请稍候…");
     }
     switch (data.action) {
@@ -667,9 +1097,137 @@ globalThis.BiliSkipContent = function startContent(transport) {
         }
         break;
       }
+      case "previewSkip":
+      case "PREVIEW_SKIP": {
+        const index = data.index;
+        if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+          fail("MESSAGE", "广告区间编号异常。");
+        }
+        const seg = state.record.segments[index];
+        ignored.delete(index);
+        completed.delete(index);
+        manualVisit.delete(index);
+        previewSkipIndex = index;
+        lastSkip = null;
+        const preTarget = seg.start < 0.2 ? seg.start : Math.max(0, seg.start - 2);
+        seekTo(preTarget, "previewSkip");
+        if (typeof video.play === "function") {
+          Promise.resolve(video.play()).catch(() => {});
+        }
+        host.dataset.lastAction = "previewSkip";
+        render();
+        break;
+      }
+      case "inspectEdge":
+      case "INSPECT_EDGE": {
+        const index = data.index;
+        if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+          fail("MESSAGE", "广告区间编号异常。");
+        }
+        const seg = state.record.segments[index];
+        const edge = data.edge === "end" ? "end" : "start";
+        if (typeof video.pause === "function") {
+          video.pause();
+        }
+        previewSkipIndex = -1;
+        manualVisit.add(index);
+        lastSkip = null;
+        const target =
+          edge === "end" ? Math.min(video.duration, Math.max(0, seg.end)) : Math.max(0, seg.start);
+        seekTo(target, "inspect");
+        host.dataset.lastAction = "inspect";
+        render();
+        break;
+      }
+      case "captureEdge": {
+        const index = data.index;
+        if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
+          fail("MESSAGE", "广告区间编号异常。");
+        }
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+          fail("PLAYER", "请等待当前视频媒体就绪。");
+        }
+        const seg = state.record.segments[index];
+        const edge = data.edge === "end" ? "end" : "start";
+        const liveNow =
+          Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+        const nextStart = edge === "start" ? liveNow : seg.start;
+        const nextEnd = edge === "end" ? liveNow : seg.end;
+        if (nextEnd - nextStart < 1) {
+          fail("SEGMENT", "区间长度至少需要 1 秒。");
+        }
+        mutateSegment({
+          action: "edit",
+          index,
+          start: nextStart,
+          end: nextEnd,
+          brand: typeof data.brand === "string" ? data.brand : undefined,
+        });
+        break;
+      }
+      case "MARK_START":
+      case "markStart": {
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+          fail("PLAYER", "请等待当前视频媒体就绪。");
+        }
+        const liveNow =
+          Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+        setPendingMark(liveNow);
+        if (data.fromPlayer) {
+          const fmt = P.formatClockPrecise || P.formatClock;
+          showMarkToast(`已标记起点 ${fmt(liveNow)}`);
+        }
+        render();
+        break;
+      }
+      case "MARK_END":
+      case "markEnd": {
+        if (pendingMarkStart === null) {
+          fail("SEGMENT", "请先标记广告起点。");
+        }
+        if (!video || !Number.isFinite(video.duration) || video.duration <= 1) {
+          fail("PLAYER", "请等待当前视频媒体就绪。");
+        }
+        const liveNow =
+          Math.round(Math.max(0, Math.min(video.duration, video.currentTime || 0)) * 10) / 10;
+        const start = Math.min(pendingMarkStart, liveNow);
+        const end = Math.max(pendingMarkStart, liveNow);
+        if (end - start < 1) {
+          if (data.fromPlayer) {
+            showMarkToast("标记区间至少需要 1 秒", true);
+          }
+          fail("SEGMENT", "手动标记起点与终点间隔至少 1 秒。");
+        }
+        setPendingMark(null);
+        mutateSegment({
+          action: "add",
+          start,
+          end,
+          brand: typeof data.brand === "string" ? data.brand : undefined,
+          fromPlayer: Boolean(data.fromPlayer),
+        });
+        break;
+      }
+      case "MARK_TOGGLE":
+      case "markToggle": {
+        if (pendingMarkStart === null) {
+          return control({ ...data, action: "MARK_START" });
+        }
+        return control({ ...data, action: "MARK_END" });
+      }
+      case "MARK_CANCEL":
+      case "markCancel": {
+        setPendingMark(null);
+        if (data.fromPlayer) {
+          showMarkToast("已取消当前打点");
+        }
+        render();
+        break;
+      }
       case "dismiss":
       case "restore":
-      case "edit": {
+      case "edit":
+      case "delete": {
         const index = data.index;
         if (!Number.isInteger(index) || index < 0 || !state.record?.segments?.[index]) {
           fail("MESSAGE", "广告区间编号异常。");
@@ -679,6 +1237,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
           index,
           start: data.start,
           end: data.end,
+          brand: typeof data.brand === "string" ? data.brand : undefined,
           seekBack: data.seekBack === true,
         });
         break;
@@ -737,6 +1296,16 @@ globalThis.BiliSkipContent = function startContent(transport) {
       if (analyzing && ref) {
         send({ type: "ABORT_ANALYZE", video: ref }).catch(() => {});
       }
+      if (ref?.route) {
+        clearPendingStorage(ref.route);
+        pendingMarkStart = null;
+      } else {
+        pendingMarkStart = next?.route ? loadPendingMark(next.route) : null;
+      }
+      previewSkipIndex = -1;
+      mutationQueue = [];
+      mutationSeq++;
+      clearMarkToast();
       awaitMedia = Boolean(
         ref &&
         candidate &&
@@ -752,6 +1321,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
       seekIntent = null;
       externalSeek = false;
       timeline.clear();
+      if (!ref) {
+        removeMarkButtons();
+      }
       delete host.dataset.lastJump;
       delete host.dataset.lastAction;
       loading = false;
@@ -831,6 +1403,43 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
   };
   const unsubscribe = subscribe(onMessage);
+  function onKeyDown(event) {
+    if (
+      !ref ||
+      !event.isTrusted ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+      return;
+    }
+    if (event.key === ";") {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        control({ action: "MARK_TOGGLE", route: ref.route, fromPlayer: true });
+      } catch (error) {
+        showMarkToast(error.message || "打点未完成", true);
+      }
+      return;
+    }
+    if (event.key === "Escape" && pendingMarkStart !== null) {
+      const drawerOpen = Boolean(
+        document.getElementById?.("biliskip-extension-panel") ||
+        document.getElementById?.("biliskip-userscript-panel"),
+      );
+      if (!drawerOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        control({ action: "MARK_CANCEL", route: ref.route, fromPlayer: true });
+      }
+    }
+  }
+  document.addEventListener("keydown", onKeyDown, { signal: abort.signal });
   document.addEventListener("visibilitychange", maybeAuto, { signal: abort.signal });
   const interval = setInterval(tick, 400);
   tick();
@@ -844,7 +1453,13 @@ globalThis.BiliSkipContent = function startContent(transport) {
     destroy() {
       generation++;
       ref = null;
+      pendingMarkStart = null;
+      previewSkipIndex = -1;
+      mutationQueue = [];
+      mutationSeq++;
       clearInterval(interval);
+      clearMarkToast();
+      removeMarkButtons();
       abort.abort();
       unsubscribe();
       observers.clear();

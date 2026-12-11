@@ -640,3 +640,226 @@ test("changing shared servers keeps separate receipts and stable per-payload HTT
   assert.equal((await service.upload(result.record.key)).submission_id, "https://a.example.com");
   assert.equal(calls.length, 2);
 });
+
+test("manual record on TOO_LONG video survives refresh with zero subtitle or model calls", async () => {
+  const longRef = { bvid: "BV1ZKWg6HEVv", page: 1 };
+  let biliCalls = 0;
+  let modelCalls = 0;
+  const f = await fixture({
+    bili: {
+      metadata: async () => ({ video: { ...longRef, cid: 999, duration: 3600, title: "长视频" } }),
+      load: async () => {
+        biliCalls++;
+        throw new AppError("TOO_LONG", "本版单次字幕上限为 12 万字符，请选择较短视频。");
+      },
+    },
+    model: {
+      analyze: async () => {
+        modelCalls++;
+        return { labels: labels(f.ctx) };
+      },
+    },
+    settings: async () => ({
+      ...defaults,
+      autoAnalyze: true,
+      sharedRead: true,
+    }),
+  });
+
+  await assert.rejects(f.service.prepare(longRef), { code: "TOO_LONG" });
+  assert.equal(biliCalls, 1);
+
+  const created = await f.service.updateSegments(longRef, {
+    key: "",
+    action: "add",
+    start: 60.4,
+    end: 120.6,
+    brand: "赞助品牌",
+    duration: 3600,
+    title: "长视频",
+  });
+  assert.equal(created.record.key, "manual:BV1ZKWg6HEVv:p1");
+  assert.equal(created.record.source, "manual");
+  assert.equal(created.record.segments[0].brand, "赞助品牌");
+
+  // Refresh hits local manual record directly without loading subtitles or calling the model.
+  const reloaded = await f.service.prepare(longRef);
+  assert.equal(reloaded.record.source, "manual");
+  assert.equal(reloaded.record.key, "manual:BV1ZKWg6HEVv:p1");
+  assert.equal(reloaded.record.segments.length, 1);
+  assert.equal(reloaded.record.segments[0].start, 60.4);
+  assert.equal(reloaded.record.segments[0].end, 120.6);
+  assert.equal(reloaded.warning, "");
+  assert.equal(biliCalls, 1);
+  assert.equal(modelCalls, 0);
+
+  // Non-forced analyze also reuses the manual record with zero extra work.
+  const cachedAnalyze = await f.service.analyze(longRef, { force: false, automatic: true });
+  assert.equal(cachedAnalyze.job.stage, "cached");
+  assert.equal(cachedAnalyze.record.source, "manual");
+  assert.equal(biliCalls, 1);
+  assert.equal(modelCalls, 0);
+
+  // Explicit online refresh attempts load, falls back to manual record with warning.
+  const online = await f.service.prepare(longRef, { preferShared: true });
+  assert.equal(online.record.source, "manual");
+  assert.match(online.warning, /12 万字符/);
+  assert.equal(biliCalls, 2);
+
+  // Forced re-analysis still surfaces TOO_LONG without destroying the saved manual record.
+  await assert.rejects(f.service.analyze(longRef, { force: true, automatic: false }), {
+    code: "TOO_LONG",
+  });
+  assert.ok(await f.db.get("records", "manual:BV1ZKWg6HEVv:p1"));
+  assert.equal((await f.service.prepare(longRef)).record.source, "manual");
+  assert.equal(modelCalls, 0);
+});
+
+test("normal video manual mark bypasses auto-analyze and yields to newer forced or shared results", async () => {
+  const ctx = await context();
+  let remote = null;
+  const f = await fixture({
+    settings: async () => ({ ...defaults, autoAnalyze: true, sharedRead: true }),
+    shared: { lookup: async () => remote },
+  });
+
+  await f.service.updateSegments(ref, {
+    action: "add",
+    start: 30,
+    end: 50,
+    duration: ctx.video.duration,
+    title: ctx.video.title,
+  });
+  const reloaded = await f.service.prepare(ref);
+  assert.equal(reloaded.record.source, "manual");
+  assert.equal(reloaded.record.segments[0].brand, "");
+  assert.equal(reloaded.record.segments[0].reason, "用户手动标记");
+  assert.equal(f.count.bili, 0);
+  assert.equal(f.count.model, 0);
+
+  const nonForced = await f.service.analyze(ref, { force: false, automatic: true });
+  assert.equal(nonForced.record.source, "manual");
+  assert.equal(f.count.bili, 0);
+  assert.equal(f.count.model, 0);
+
+  // Explicit online refresh upgrades when a shared match exists.
+  remote = sharedMatch(ctx);
+  const upgraded = await f.service.prepare(ref, { preferShared: true });
+  assert.equal(upgraded.record.source, "shared");
+  assert.equal((await f.service.prepare(ref)).record.source, "local-cache");
+
+  // Forced re-analysis supersedes manual record on subsequent reload.
+  const f2 = await fixture({ settings: async () => ({ ...defaults, autoAnalyze: true }) });
+  await f2.service.updateSegments(ref, {
+    action: "add",
+    start: 30,
+    end: 50,
+    duration: ctx.video.duration,
+  });
+  const forced = await f2.service.analyze(ref, { force: true, automatic: false });
+  assert.equal(forced.record.source, "deepseek");
+  assert.equal(f2.count.model, 1);
+  const afterForced = await f2.service.prepare(ref);
+  assert.equal(afterForced.record.source, "local-cache");
+  assert.equal(afterForced.record.key, forced.record.key);
+});
+
+test("manual edits, dismissals, additions and deletions on AI records survive page refresh", async () => {
+  const f = await fixture();
+  const analyzed = await f.service.analyze(ref);
+  assert.equal(analyzed.record.segments.length, 1);
+
+  await f.service.updateSegments(ref, {
+    key: analyzed.record.key,
+    action: "dismiss",
+    index: 0,
+  });
+  await f.service.updateSegments(ref, {
+    key: analyzed.record.key,
+    action: "add",
+    start: 50.2,
+    end: 70.8,
+    brand: "新增赞助",
+  });
+  await f.service.updateSegments(ref, {
+    key: analyzed.record.key,
+    action: "edit",
+    index: 1,
+    start: 51.5,
+    end: 72.1,
+    brand: "微调后品牌",
+  });
+
+  const reloaded = await f.service.prepare(ref);
+  assert.equal(reloaded.record.source, "local-cache");
+  assert.equal(reloaded.record.segments.length, 2);
+  assert.equal(reloaded.record.segments[0].dismissed, true);
+  assert.equal(reloaded.record.segments[1].start, 51.5);
+  assert.equal(reloaded.record.segments[1].end, 72.1);
+  assert.equal(reloaded.record.segments[1].brand, "微调后品牌");
+  assert.equal(reloaded.record.segments[1].manual, true);
+
+  // Deleting a segment on an AI record persists across reload.
+  await f.service.updateSegments(ref, {
+    key: analyzed.record.key,
+    action: "delete",
+    index: 0,
+  });
+  const afterDelete = await f.service.prepare(ref);
+  assert.equal(afterDelete.record.segments.length, 1);
+  assert.equal(afterDelete.record.segments[0].brand, "微调后品牌");
+});
+
+test("manual records survive NO_SUBTITLE (ASR on/off), SHORT_VIDEO and isolate multi-P routes", async () => {
+  for (const mode of ["NO_SUBTITLE_ASR_OFF", "NO_SUBTITLE_ASR_ON", "SHORT_VIDEO"]) {
+    const v = {
+      bvid: "BV1pFUDBKE8Y",
+      page: 1,
+      cid: 222,
+      duration: mode === "SHORT_VIDEO" ? 60 : 300,
+      title: mode,
+      part: "P1",
+    };
+    let biliLoads = 0;
+    const f = await fixture({
+      bili: {
+        metadata: async (input) => ({
+          video: { ...v, page: input.page, cid: 222 + input.page, part: `P${input.page}` },
+        }),
+        load: async () => {
+          biliLoads++;
+          throw new AppError("NO_SUBTITLE", "未获取到字幕");
+        },
+      },
+      asr: mode === "NO_SUBTITLE_ASR_ON" ? { transcribe: async () => ({ cues: [] }) } : null,
+      settings: async () => ({
+        ...defaults,
+        asrEnabled: mode === "NO_SUBTITLE_ASR_ON",
+        shortVideoExempt: mode === "SHORT_VIDEO",
+        shortVideoMinutes: 2,
+      }),
+    });
+    const p1 = { bvid: v.bvid, page: 1 };
+    const p2 = { bvid: v.bvid, page: 2 };
+    await f.service.updateSegments(p1, {
+      action: "add",
+      start: 10,
+      end: 25,
+      duration: v.duration,
+      title: mode,
+    });
+    const r1 = await f.service.prepare(p1);
+    assert.equal(r1.record.source, "manual", mode);
+    assert.equal(r1.exempt, false, mode);
+    assert.equal(r1.asrRequired, false, mode);
+    assert.equal(biliLoads, 0, mode);
+
+    // Multi-P isolation: p2 does not inherit p1's manual record.
+    if (mode === "NO_SUBTITLE_ASR_OFF") {
+      await assert.rejects(f.service.prepare(p2), { code: "NO_SUBTITLE" });
+    } else {
+      const r2 = await f.service.prepare(p2);
+      assert.equal(r2.record, null, mode);
+    }
+  }
+});

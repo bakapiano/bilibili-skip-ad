@@ -16,6 +16,9 @@ function memoryDb() {
       const idKey = store === "records" ? "key" : "id";
       stores[store].set(value[idKey], structuredClone(value));
     },
+    async remove(store, key) {
+      stores[store]?.delete(key);
+    },
     async all(store) {
       return [...(stores[store]?.values() || [])];
     },
@@ -100,17 +103,20 @@ test("AnalysisService.updateSegments persists dismiss, restore, edit and manual 
   const restored = await service.updateSegments(ref, { key: "k1", action: "restore", index: 0 });
   assert.equal(restored.record.segments[0].dismissed, false);
 
-  // 3. Edit boundaries
+  // 3. Edit boundaries and optional brand
   const edited = await service.updateSegments(ref, {
     key: "k1",
     action: "edit",
     index: 0,
     start: 22.5,
     end: 44.2,
+    brand: "  更正品牌  ",
   });
   assert.equal(edited.record.segments[0].start, 22.5);
   assert.equal(edited.record.segments[0].end, 44.2);
+  assert.equal(edited.record.segments[0].brand, "更正品牌");
   assert.equal(edited.record.segments[0].edited, true);
+  assert.equal((await db.get("records", "k1")).userModified, true);
 
   // 4. Add manual segment on an existing record
   const added = await service.updateSegments(ref, {
@@ -136,6 +142,38 @@ test("AnalysisService.updateSegments persists dismiss, restore, edit and manual 
   assert.equal(created.record.source, "manual");
   assert.equal(created.record.localOnly, true);
   assert.equal(created.record.segments.length, 1);
+  assert.equal(created.record.segments[0].brand, "");
+  assert.equal(created.record.segments[0].reason, "用户手动标记");
+
+  // 6. Second add with omitted key appends to existing manual record rather than clobbering
+  const longBrand = "A".repeat(60);
+  const appended = await service.updateSegments(freshRef, {
+    key: "",
+    action: "add",
+    start: 40.3,
+    end: 55.7,
+    brand: `  ${longBrand}  `,
+    duration: 120,
+  });
+  assert.equal(appended.record.segments.length, 2);
+  assert.equal(appended.record.segments[1].brand.length, 40);
+
+  // 7. Delete single segment then delete last manual segment (removes record from storage)
+  const afterOneDelete = await service.updateSegments(freshRef, {
+    key: appended.record.key,
+    action: "delete",
+    index: 0,
+  });
+  assert.equal(afterOneDelete.record.segments.length, 1);
+  assert.equal(afterOneDelete.record.segments[0].start, 40.3);
+
+  const afterLastDelete = await service.updateSegments(freshRef, {
+    key: appended.record.key,
+    action: "delete",
+    index: 0,
+  });
+  assert.equal(afterLastDelete.record, null);
+  assert.equal(await db.get("records", appended.record.key), null);
 });
 
 test("Timeline renders hover tooltip and net duration alongside native Bilibili controls", () => {

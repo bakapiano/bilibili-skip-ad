@@ -21,6 +21,8 @@ globalThis.BiliSkipPopup = function mountPopup({
     restore: "M6.5 4.5 3 8l3.5 3.5V9.2c2.8 0 4.6.9 5.9 2.8-.4-2.8-2.1-5.2-5.9-5.6V4.5z",
     plus: "M7.25 3h1.5v4.25H13v1.5H8.75V13h-1.5V8.75H3v-1.5h4.25V3z",
     check: "M6.4 11.7 3.2 8.5l1.1-1.1 2.1 2.1 5.3-5.3 1.1 1.1-6.4 6.4z",
+    trash:
+      "M5.5 2.5h5l.5 1H14V5H2V3.5h3l.5-1zM3.5 6h9l-.7 7.6a1 1 0 0 1-1 .9H5.2a1 1 0 0 1-1-.9L3.5 6z",
   };
   let active;
   let current;
@@ -28,7 +30,8 @@ globalThis.BiliSkipPopup = function mountPopup({
   let polling = false;
   let epoch = 0;
   let recordRendered = "";
-  let editButtons = [];
+  let renderedRoute = "";
+  let editControls = [];
   let segRows = [];
   let segBars = [];
   let segFlags = [];
@@ -37,9 +40,35 @@ globalThis.BiliSkipPopup = function mountPopup({
   let openEditIndex = -1;
   let detailsOpen = false;
   let problem = "";
+  let problemUntil = 0;
+  let problemTimer = null;
+  let editSeq = 0;
+  let editFlushing = false;
+  let queuedEdit = null;
   let disposed = false;
-  let pendingMarkStart = null;
-  let pendingMarkRoute = "";
+
+  function clearProblemTimer() {
+    if (problemTimer) {
+      globalThis.clearTimeout?.(problemTimer);
+      problemTimer = null;
+    }
+  }
+
+  function setProblem(text, ttlMs = 4000) {
+    clearProblemTimer();
+    problem = text || "";
+    problemUntil = problem && ttlMs > 0 ? Date.now() + ttlMs : 0;
+    if (problem && ttlMs > 0 && !disposed && typeof globalThis.setTimeout === "function") {
+      problemTimer = globalThis.setTimeout(() => {
+        problemTimer = null;
+        if (!disposed && problem && problemUntil > 0 && Date.now() >= problemUntil) {
+          problem = "";
+          problemUntil = 0;
+          render();
+        }
+      }, ttlMs + 20);
+    }
+  }
 
   function makeIcon(pathD) {
     if (typeof document.createElementNS !== "function") {
@@ -78,9 +107,36 @@ globalThis.BiliSkipPopup = function mountPopup({
     }
   }
 
-  function formatRange(start, end) {
-    const fmt = P.formatClock || P.stamp;
+  function hasSubsecond(value) {
+    const n = Number(value) || 0;
+    return Math.abs(n - Math.round(n)) > 0.01;
+  }
+
+  function formatRange(start, end, precise = false) {
+    const usePrecise = precise || hasSubsecond(start) || hasSubsecond(end);
+    const fmt = (usePrecise ? P.formatClockPrecise : P.formatClock) || P.stamp;
     return `${fmt(start)}–${fmt(end)}`;
+  }
+
+  function isManualSegment(record, segment) {
+    return Boolean(
+      segment?.manual || segment?.decision === "manual" || record?.source === "manual",
+    );
+  }
+
+  function displayBrand(segment) {
+    const raw = String(segment?.brand || "").trim();
+    return raw && raw !== "手动标记" ? raw : "广告片段";
+  }
+
+  function displayDecisionBadge(record, segment) {
+    if (segment.dismissed) {
+      return "已取消";
+    }
+    if (record?.source === "manual" && isManualSegment(record, segment)) {
+      return segment.edited ? "已微调" : "";
+    }
+    return P.decisionLabel(segment);
   }
 
   function formatDurationCompact(seconds) {
@@ -142,7 +198,7 @@ globalThis.BiliSkipPopup = function mountPopup({
     const summaryEl = $("summary");
     if (hoveredIndex >= 0 && record?.segments[hoveredIndex]) {
       const seg = record.segments[hoveredIndex];
-      summaryEl.textContent = `#${hoveredIndex + 1} ${seg.brand || "广告"} ${formatRange(seg.start, seg.end)}`;
+      summaryEl.textContent = `#${hoveredIndex + 1} ${displayBrand(seg)} ${formatRange(seg.start, seg.end)}`;
       summaryEl.classList.toggle("is-hover", true);
     } else {
       summaryEl.textContent = defaultSummaryText();
@@ -169,19 +225,34 @@ globalThis.BiliSkipPopup = function mountPopup({
   }
 
   function renderRecords(force = false) {
-    const token =
-      current?.recordToken ||
-      `none:${Boolean(current?.video)}:${Boolean(current?.busy)}:${current?.stage || ""}`;
+    const route = current?.video?.route || "";
+    const segSig = current?.record?.segments
+      ? JSON.stringify(
+          current.record.segments.map((s) => [
+            s.start,
+            s.end,
+            s.brand || "",
+            Boolean(s.dismissed),
+            Boolean(s.edited),
+          ]),
+        )
+      : "";
+    const token = current?.recordToken
+      ? `${current.recordToken}:${segSig}`
+      : `none:${Boolean(current?.video)}:${Boolean(current?.busy)}:${current?.stage || ""}`;
     if (!force && token === recordRendered) {
       syncPlaybackHighlight();
       return;
     }
-    if (token !== recordRendered) {
+    if (route !== renderedRoute || !current?.record) {
       openEditIndex = -1;
       hoveredIndex = -1;
+    } else if (openEditIndex >= current.record.segments.length) {
+      openEditIndex = -1;
     }
+    renderedRoute = route;
     recordRendered = token;
-    editButtons = [];
+    editControls = [];
     segRows = [];
     segBars = [];
     segFlags = [];
@@ -235,7 +306,8 @@ globalThis.BiliSkipPopup = function mountPopup({
     }
     let lastFlagPct = -100;
     for (const [index, segment] of record.segments.entries()) {
-      const rangeText = formatRange(segment.start, segment.end);
+      const segBrand = displayBrand(segment);
+      const rangeText = formatRange(segment.start, segment.end, openEditIndex === index);
       if (!segment.dismissed) {
         const startPct = (segment.start / record.video.duration) * 100;
         const widthPct = ((segment.end - segment.start) / record.video.duration) * 100;
@@ -243,7 +315,7 @@ globalThis.BiliSkipPopup = function mountPopup({
         mark.className = "mark";
         mark.style.left = `${startPct}%`;
         mark.style.width = `${widthPct}%`;
-        mark.title = `#${index + 1} ${segment.brand} ${rangeText}`;
+        mark.title = `#${index + 1} ${segBrand} ${rangeText}`;
         mark.addEventListener("pointerenter", () => {
           hoveredIndex = index;
           syncHoverState();
@@ -254,7 +326,7 @@ globalThis.BiliSkipPopup = function mountPopup({
         });
         mark.addEventListener("click", (event) => {
           if (event.isTrusted) {
-            run("preview", index);
+            run("previewSkip", index);
           }
         });
         $("meter").append(mark);
@@ -269,7 +341,7 @@ globalThis.BiliSkipPopup = function mountPopup({
           flag.className = "meter-flag";
           flag.style.left = `${flagPct.toFixed(2)}%`;
           flag.textContent = String(index + 1);
-          flag.title = `#${index + 1} ${segment.brand} ${rangeText}`;
+          flag.title = `#${index + 1} ${segBrand} ${rangeText}`;
           flag.setAttribute("aria-label", `跳转到第 ${index + 1} 段广告`);
           flag.addEventListener("pointerenter", () => {
             hoveredIndex = index;
@@ -281,7 +353,7 @@ globalThis.BiliSkipPopup = function mountPopup({
           });
           flag.addEventListener("click", (event) => {
             if (event.isTrusted) {
-              run("preview", index);
+              run("previewSkip", index);
             }
           });
           meterFlags.append(flag);
@@ -304,8 +376,8 @@ globalThis.BiliSkipPopup = function mountPopup({
       idxBadge.className = "seg-idx";
       idxBadge.textContent = String(index + 1);
       const brand = document.createElement("strong");
-      brand.textContent = segment.brand;
-      const decisionText = P.decisionLabel(segment);
+      brand.textContent = segBrand;
+      const decisionText = displayDecisionBadge(record, segment);
       const time = document.createElement("span");
       time.className = "segment-time";
       time.textContent = rangeText;
@@ -319,11 +391,12 @@ globalThis.BiliSkipPopup = function mountPopup({
       }
       const reason = document.createElement("p");
       reason.className = "reason";
-      reason.textContent = segment.reason;
+      reason.textContent =
+        segment.reason === "用户手动标记的广告区间" ? "用户手动标记" : segment.reason || "";
       const actions = document.createElement("div");
       actions.className = "segment-actions";
       const segmentButtons = [
-        ["preview", "试听", `试听第 ${index + 1} 段边界`, "", "play"],
+        ["previewSkip", "试听跳过", `试听跳过第 ${index + 1} 段广告`, "", "play"],
         ["jump", "跳至结束", `跳至第 ${index + 1} 段结束`, "", "jump"],
       ];
       for (const [action, label, accessibleLabel, cls, iconKey] of segmentButtons) {
@@ -350,70 +423,200 @@ globalThis.BiliSkipPopup = function mountPopup({
         if (event.isTrusted) {
           openEditIndex = openEditIndex === index ? -1 : index;
           renderRecords(true);
+          render();
         }
       });
       actions.append(editToggle);
 
-      const dismissAction = segment.dismissed
-        ? ["restore", "恢复标记", `恢复第 ${index + 1} 段广告标记`, "restore-btn", "restore"]
-        : ["dismiss", "不是广告", `取消第 ${index + 1} 段误标广告`, "dismiss-btn", "dismiss"];
-      const dismissBtn = document.createElement("button");
-      dismissBtn.type = "button";
-      dismissBtn.className = dismissAction[3];
-      setButtonIconLabel(dismissBtn, dismissAction[4], dismissAction[1]);
-      dismissBtn.setAttribute("aria-label", dismissAction[2]);
-      dismissBtn.dataset.segmentAction = dismissAction[0];
-      dismissBtn.addEventListener("click", (event) => {
+      const isManual = isManualSegment(record, segment);
+      const trailingAction = isManual
+        ? ["delete", "删除", `删除第 ${index + 1} 段手动标记`, "dismiss-btn", "trash"]
+        : segment.dismissed
+          ? ["restore", "恢复标记", `恢复第 ${index + 1} 段广告标记`, "restore-btn", "restore"]
+          : ["dismiss", "不是广告", `取消第 ${index + 1} 段误标广告`, "dismiss-btn", "dismiss"];
+      const trailingBtn = document.createElement("button");
+      trailingBtn.type = "button";
+      trailingBtn.className = trailingAction[3];
+      setButtonIconLabel(trailingBtn, trailingAction[4], trailingAction[1]);
+      trailingBtn.setAttribute("aria-label", trailingAction[2]);
+      trailingBtn.dataset.segmentAction = trailingAction[0];
+      trailingBtn.addEventListener("click", (event) => {
         if (event.isTrusted) {
-          run(dismissAction[0], index);
+          run(trailingAction[0], index);
         }
       });
-      actions.append(dismissBtn);
+      actions.append(trailingBtn);
 
       row.append(head, reason, actions);
       if (openEditIndex === index) {
         const editBox = document.createElement("div");
         editBox.className = "segment-edit";
-        for (const [edge, edgeLabel] of [
-          ["start", "起点"],
-          ["end", "终点"],
+        const duration = Number(record.video?.duration || current?.player?.duration || 0);
+        const rawBrand = String(segment.brand || "").trim();
+        const initialBrand = rawBrand === "手动标记" ? "" : rawBrand;
+        const brandRow = document.createElement("div");
+        brandRow.className = "segment-edit-brand";
+        const brandLabel = document.createElement("span");
+        brandLabel.textContent = "品牌";
+        const brandInput = document.createElement("input");
+        brandInput.type = "text";
+        brandInput.className = "edit-brand-input";
+        brandInput.maxLength = 40;
+        brandInput.placeholder = "品牌或备注，可选";
+        brandInput.value = initialBrand;
+        brandInput.setAttribute("aria-label", "品牌或备注");
+        brandInput.dataset.editBrand = "true";
+        editControls.push(brandInput);
+        const commitBrandIfDirty = () => {
+          const trimmed = brandInput.value.trim().slice(0, 40);
+          if (trimmed !== initialBrand) {
+            queueRapidEdit(index, segment.start, segment.end, trimmed);
+          }
+        };
+        brandInput.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            commitBrandIfDirty();
+          }
+        });
+        brandInput.addEventListener("blur", () => {
+          commitBrandIfDirty();
+        });
+        brandRow.append(brandLabel, brandInput);
+        editBox.append(brandRow);
+
+        for (const [edge, edgeLabel, inspectLabel] of [
+          ["start", "起点", "跳起点"],
+          ["end", "终点", "跳终点"],
         ]) {
-          const editRow = document.createElement("div");
-          editRow.className = "segment-edit-row";
+          const edgeHead = document.createElement("div");
+          edgeHead.className = "segment-edit-head";
           const labelEl = document.createElement("span");
           labelEl.textContent = edgeLabel;
-          editRow.append(labelEl);
+          const timeInput = document.createElement("input");
+          timeInput.type = "text";
+          timeInput.className = "edit-time-input";
+          timeInput.dataset.editInput = edge;
+          timeInput.setAttribute("aria-label", `${edgeLabel}时间`);
+          timeInput.title = "可直接输入或滚轮微调（滚轮 ±0.5s，Shift ±2s，Alt ±0.1s）";
+          const initialTimeText = (P.formatClockPrecise || P.formatClock)(segment[edge]);
+          timeInput.value = initialTimeText;
+          editControls.push(timeInput);
+
+          const applyEdgeValue = (rawValue, { clampBoundary = false } = {}) => {
+            const liveSeg = current?.record?.segments?.[index] || segment;
+            const liveStart = liveSeg.start;
+            const liveEnd = liveSeg.end;
+            let nextStart = liveStart;
+            let nextEnd = liveEnd;
+            if (clampBoundary) {
+              if (edge === "start") {
+                nextStart = Math.round(Math.max(0, Math.min(liveEnd - 1, rawValue)) * 10) / 10;
+              } else {
+                nextEnd =
+                  Math.round(Math.max(liveStart + 1, Math.min(duration, rawValue)) * 10) / 10;
+              }
+              if (nextStart === liveStart && nextEnd === liveEnd) {
+                return;
+              }
+            } else {
+              const clamped = Math.round(Math.max(0, Math.min(duration, rawValue)) * 10) / 10;
+              nextStart = edge === "start" ? clamped : liveStart;
+              nextEnd = edge === "end" ? clamped : liveEnd;
+            }
+            if (nextEnd - nextStart >= 1) {
+              const trimmedBrand = brandInput.value.trim().slice(0, 40);
+              queueRapidEdit(
+                index,
+                nextStart,
+                nextEnd,
+                trimmedBrand !== initialBrand ? trimmedBrand : undefined,
+              );
+            } else {
+              timeInput.value = initialTimeText;
+              setProblem("区间长度至少需要 1 秒。");
+              render();
+            }
+          };
+
+          const commitTimeInput = () => {
+            if (timeInput.value.trim() === initialTimeText) {
+              return;
+            }
+            const parsed = P.parseClockInput?.(timeInput.value);
+            if (parsed === null || parsed === undefined) {
+              timeInput.value = initialTimeText;
+              setProblem("时间格式无效，请输入如 01:05.5 或秒数。");
+              render();
+              return;
+            }
+            applyEdgeValue(parsed, { clampBoundary: false });
+          };
+
+          timeInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commitTimeInput();
+            }
+          });
+          timeInput.addEventListener("blur", () => {
+            commitTimeInput();
+          });
+          timeInput.addEventListener(
+            "wheel",
+            (event) => {
+              event.preventDefault();
+              const liveSeg = current?.record?.segments?.[index] || segment;
+              const step = event.shiftKey ? 2 : event.altKey ? 0.1 : 0.5;
+              const delta = event.deltaY < 0 ? step : -step;
+              applyEdgeValue(liveSeg[edge] + delta, { clampBoundary: true });
+            },
+            { passive: false },
+          );
+
+          const inspectBtn = document.createElement("button");
+          inspectBtn.type = "button";
+          inspectBtn.className = "edit-inspect-btn";
+          inspectBtn.textContent = inspectLabel;
+          inspectBtn.dataset.inspectEdge = edge;
+          inspectBtn.title = "暂停并定位到该边界画面";
+          editControls.push(inspectBtn);
+          inspectBtn.addEventListener("click", (event) => {
+            if (event.isTrusted) {
+              run("inspectEdge", index, { edge });
+            }
+          });
+          edgeHead.append(labelEl, timeInput, inspectBtn);
+          editBox.append(edgeHead);
+
+          const editRow = document.createElement("div");
+          editRow.className = "segment-edit-row";
           for (const [delta, text] of [
             [-2, "-2s"],
             [-0.5, "-0.5s"],
+            ["now", "设为当前"],
             [0.5, "+0.5s"],
             [2, "+2s"],
-            ["now", "当前"],
           ]) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = text;
             btn.dataset.editBoundary = `${edge}:${delta}`;
-            editButtons.push(btn);
+            editControls.push(btn);
             btn.addEventListener("click", (event) => {
               if (!event.isTrusted) {
                 return;
               }
-              const curTime = current?.player?.currentTime ?? 0;
-              const nextStart =
-                edge === "start"
-                  ? delta === "now"
-                    ? curTime
-                    : segment.start + delta
-                  : segment.start;
-              const nextEnd =
-                edge === "end" ? (delta === "now" ? curTime : segment.end + delta) : segment.end;
-              if (nextEnd - nextStart >= 1) {
-                run("edit", index, { start: nextStart, end: nextEnd });
-              } else {
-                problem = "区间长度至少需要 1 秒。";
-                render();
+              const liveSeg = current?.record?.segments?.[index] || segment;
+              const trimmedBrand = brandInput.value.trim().slice(0, 40);
+              if (delta === "now") {
+                run("captureEdge", index, {
+                  edge,
+                  ...(trimmedBrand !== initialBrand ? { brand: trimmedBrand } : {}),
+                });
+                return;
               }
+              applyEdgeValue(liveSeg[edge] + delta, { clampBoundary: true });
             });
             editRow.append(btn);
           }
@@ -490,9 +693,11 @@ globalThis.BiliSkipPopup = function mountPopup({
               if (granted) {
                 await run("analyze");
               } else {
-                problem = asrOnly
-                  ? "未授予转写接口访问权限，请重新允许或前往设置页授权。"
-                  : "未授予网关访问权限，请重新允许或前往设置页授权。";
+                setProblem(
+                  asrOnly
+                    ? "未授予转写接口访问权限，请重新允许或前往设置页授权。"
+                    : "未授予网关访问权限，请重新允许或前往设置页授权。",
+                );
                 render();
               }
             } catch {
@@ -567,30 +772,32 @@ globalThis.BiliSkipPopup = function mountPopup({
     const box = $("manual-mark");
     const markBtn = $("mark-range");
     const cancelBtn = $("mark-cancel");
+    const hintEl = $("mark-hint");
     if (!box || !markBtn || !cancelBtn) {
       return;
     }
-    const route = current?.video?.route || "";
-    if (pendingMarkRoute && pendingMarkRoute !== route) {
-      pendingMarkStart = null;
-      pendingMarkRoute = "";
-    }
+    const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+    const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
     const canMark = available && (current?.player?.duration || 0) > 1;
     box.hidden = !canMark;
     markBtn.disabled = busy || !canMark;
     cancelBtn.disabled = busy;
-    if (pendingMarkStart !== null) {
-      setButtonIconLabel(
-        markBtn,
-        "check",
-        `设为终点并保存（起点 ${P.formatClock(pendingMarkStart)}）`,
-      );
+    if (hasPending) {
+      const fmt = P.formatClockPrecise || P.formatClock;
+      setButtonIconLabel(markBtn, "check", `设为终点并保存（起点 ${fmt(pendingStart)}）`);
       markBtn.classList.toggle("capturing", true);
       cancelBtn.hidden = false;
+      if (hintEl) {
+        hintEl.textContent = "已标记起点，播放或拖动进度条后按 ; 或点击上方保存";
+      }
     } else {
-      setButtonIconLabel(markBtn, "plus", "手动标记漏标广告");
+      const hasSegments = Boolean(current?.record?.segments?.length);
+      setButtonIconLabel(markBtn, "plus", hasSegments ? "标记漏标广告" : "手动标记广告");
       markBtn.classList.toggle("capturing", false);
       cancelBtn.hidden = true;
+      if (hintEl) {
+        hintEl.textContent = "快捷键 ; 开始或结束打点";
+      }
     }
   }
 
@@ -623,7 +830,9 @@ globalThis.BiliSkipPopup = function mountPopup({
     const record = current?.record;
     const busy = sending || current?.busy;
     const available = Boolean(current?.video);
-    const hasError = Boolean(problem) || current?.stage === "error";
+    const hasStageError = current?.stage === "error";
+    const hasInlineError = !available && Boolean(problem);
+    const hasError = hasStageError || hasInlineError;
     const hasWarning = !current?.busy && Boolean(current?.warning);
     const isWorking = Boolean(current?.busy);
     $("video-title").textContent =
@@ -637,7 +846,7 @@ globalThis.BiliSkipPopup = function mountPopup({
           : "本地优先";
     $("source").textContent = sourceText;
     $("status").textContent =
-      problem ||
+      (hasInlineError ? problem : "") ||
       (!current?.busy && current?.warning) ||
       current?.message ||
       (active?.video ? "正在连接视频页…" : "打开 B站视频后，点击图标即可操作。");
@@ -649,6 +858,16 @@ globalThis.BiliSkipPopup = function mountPopup({
       statusBar.hidden = !showStatus;
       statusBar.classList.toggle("is-error", hasError);
       statusBar.classList.toggle("is-working", isWorking);
+    }
+    const problemLayer = $("problem-layer");
+    const problemEl = $("problem");
+    const showFloatingProblem = available && Boolean(problem);
+    if (problemLayer) {
+      problemLayer.hidden = !showFloatingProblem;
+    }
+    if (problemEl) {
+      problemEl.hidden = !showFloatingProblem;
+      problemEl.textContent = showFloatingProblem ? problem : "";
     }
     for (const name of actionNames) {
       $(name).disabled = !available || busy;
@@ -686,7 +905,7 @@ globalThis.BiliSkipPopup = function mountPopup({
     $("undo").hidden = !canUndo;
     const playbackBar = $("playback-bar");
     if (playbackBar) {
-      playbackBar.hidden = !canSkip && !canUndo;
+      playbackBar.hidden = openEditIndex >= 0 || (!canSkip && !canUndo);
       const hint = $("playback-hint");
       if (hint) {
         const activeSeg = current?.player?.activeSegment;
@@ -718,10 +937,10 @@ globalThis.BiliSkipPopup = function mountPopup({
     for (const button of root.querySelectorAll("[data-segment-action]")) {
       const action = button.dataset.segmentAction;
       button.disabled =
-        busy || (!["dismiss", "restore"].includes(action) && !current?.player?.ready);
+        busy || (!["dismiss", "restore", "delete"].includes(action) && !current?.player?.ready);
     }
-    for (const button of editButtons) {
-      button.disabled = busy;
+    for (const control of editControls) {
+      control.disabled = Boolean(current?.busy);
     }
     const lines = [];
     if (cacheOnly) {
@@ -760,26 +979,106 @@ globalThis.BiliSkipPopup = function mountPopup({
   }
 
   async function poll() {
-    if (disposed || !active?.video || polling || sending) {
+    if (disposed || !active?.video || polling || sending || editFlushing || queuedEdit) {
       return;
     }
     polling = true;
     const started = epoch;
     try {
       const result = await page("state");
-      if (started === epoch) {
+      if (started === epoch && !editFlushing && !queuedEdit) {
         current = result;
-        problem = "";
+        if (problem && (problemUntil === 0 || Date.now() >= problemUntil)) {
+          setProblem("");
+        }
       }
     } catch (error) {
       if (started === epoch) {
         current = null;
-        problem = error.message;
+        setProblem(error.message, 0);
       }
     } finally {
       polling = false;
       render();
     }
+  }
+
+  function flushEditQueue() {
+    if (disposed || editFlushing || !queuedEdit || !current?.video) {
+      return;
+    }
+    editFlushing = true;
+    (async () => {
+      try {
+        while (!disposed && queuedEdit && current?.video) {
+          const item = queuedEdit;
+          queuedEdit = null;
+          const sentSeq = editSeq;
+          epoch++;
+          try {
+            const result = await page("edit", item.index, {
+              start: item.start,
+              end: item.end,
+              ...(typeof item.brand === "string" ? { brand: item.brand } : {}),
+            });
+            if (disposed) {
+              return;
+            }
+            if (!queuedEdit && editSeq === sentSeq) {
+              current = result;
+              render();
+            }
+          } catch (error) {
+            if (!disposed) {
+              queuedEdit = null;
+              setProblem(error.message);
+              render();
+            }
+            return;
+          }
+        }
+      } finally {
+        editFlushing = false;
+        if (!disposed && queuedEdit && current?.video) {
+          flushEditQueue();
+        }
+      }
+    })();
+  }
+
+  function queueRapidEdit(index, nextStart, nextEnd, brand) {
+    if (disposed || !current?.video || !current?.record?.segments?.[index]) {
+      return;
+    }
+    const segments = current.record.segments.map((item, idx) =>
+      idx === index
+        ? {
+            ...item,
+            start: nextStart,
+            end: nextEnd,
+            ...(typeof brand === "string" ? { brand } : {}),
+            edited: true,
+            dismissed: false,
+          }
+        : item,
+    );
+    const prevUpdated = current.record.updatedAt || current.record.createdAt || 0;
+    const nextUpdated = Math.max(Date.now(), prevUpdated + 1);
+    current = {
+      ...current,
+      record: { ...current.record, segments, localOnly: true, updatedAt: nextUpdated },
+    };
+    editSeq++;
+    epoch++;
+    setProblem("");
+    queuedEdit = {
+      index,
+      start: nextStart,
+      end: nextEnd,
+      ...(typeof brand === "string" ? { brand } : {}),
+    };
+    render();
+    flushEditQueue();
   }
 
   async function run(action, index, extra) {
@@ -788,12 +1087,12 @@ globalThis.BiliSkipPopup = function mountPopup({
     }
     sending = true;
     epoch++;
-    problem = "";
+    setProblem("");
     render();
     try {
       current = await page(action, index, extra);
     } catch (error) {
-      problem = error.message;
+      setProblem(error.message);
     } finally {
       sending = false;
       render();
@@ -822,28 +1121,16 @@ globalThis.BiliSkipPopup = function mountPopup({
     if (!event.isTrusted || !current?.video) {
       return;
     }
-    const now = current?.player?.currentTime ?? 0;
-    if (pendingMarkStart === null) {
-      pendingMarkStart = now;
-      pendingMarkRoute = current.video.route;
-      render();
-      return;
-    }
-    const start = Math.min(pendingMarkStart, now);
-    const end = Math.max(pendingMarkStart, now);
-    if (end - start < 1) {
-      problem = "手动标记起点与终点间隔至少 1 秒。";
-      render();
-      return;
-    }
-    pendingMarkStart = null;
-    pendingMarkRoute = "";
-    run("add", undefined, { start, end });
+    run("markToggle");
   });
   $("mark-cancel")?.addEventListener("click", (event) => {
+    if (event.isTrusted && current?.video) {
+      run("markCancel");
+    }
+  });
+  $("problem-close")?.addEventListener("click", (event) => {
     if (event.isTrusted) {
-      pendingMarkStart = null;
-      pendingMarkRoute = "";
+      setProblem("");
       render();
     }
   });
@@ -857,7 +1144,7 @@ globalThis.BiliSkipPopup = function mountPopup({
       await poll();
     })
     .catch((error) => {
-      problem = error.message;
+      setProblem(error.message, 0);
       render();
     });
   // Both platforms stop UI polling when the panel closes; the controller stays alive.
@@ -865,6 +1152,8 @@ globalThis.BiliSkipPopup = function mountPopup({
   return () => {
     disposed = true;
     epoch++;
+    queuedEdit = null;
+    clearProblemTimer();
     clearInterval(interval);
   };
 };

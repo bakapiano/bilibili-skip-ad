@@ -16,6 +16,22 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
   let opener;
   const lifetime = new AbortController();
   const parent = () => document.fullscreenElement || document.body;
+  const PASSTHROUGH_KEYS = new Set([" ", "Spacebar", "ArrowLeft", "ArrowRight", ";", "'"]);
+  function isEditable(target) {
+    if (!target || target.nodeType !== 1) {
+      return false;
+    }
+    return Boolean(
+      target.isContentEditable ||
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.closest?.("input, textarea, select") ||
+      String(target.id || "")
+        .toLowerCase()
+        .includes("editable"),
+    );
+  }
   function close() {
     if (!host) {
       return;
@@ -60,18 +76,53 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
       }
     });
     root.addEventListener("keydown", (event) => {
-      // Keep typing/Space from reaching the site's player keyboard shortcuts.
-      event.stopPropagation();
+      if (isEditable(event.target)) {
+        event.stopPropagation();
+        if (event.isTrusted && event.key === "Escape") {
+          event.preventDefault();
+          event.target.blur?.();
+        }
+        return;
+      }
       if (event.isTrusted && event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         close();
+        return;
       }
+      if (!event.ctrlKey && !event.altKey && !event.metaKey && PASSTHROUGH_KEYS.has(event.key)) {
+        // Allow playback (Space/Arrows) and global marking shortcuts (;/') to pass through.
+        if ((event.key === " " || event.key === "Spacebar") && event.target?.tagName === "BUTTON") {
+          event.target.blur?.();
+        }
+        return;
+      }
+      event.stopPropagation();
     });
-    root.addEventListener("keyup", (event) => event.stopPropagation());
-    for (const type of ["pointerdown", "mousedown", "click"]) {
+    root.addEventListener("keyup", (event) => {
+      if (isEditable(event.target)) {
+        event.stopPropagation();
+        return;
+      }
+      if (!event.ctrlKey && !event.altKey && !event.metaKey && PASSTHROUGH_KEYS.has(event.key)) {
+        return;
+      }
+      event.stopPropagation();
+    });
+    root.addEventListener(
+      "mousedown",
+      (event) => {
+        // Keep button clicks inside the drawer from stealing Space/Arrow focus from the player.
+        if (event.button === 0 && event.target?.closest?.("button") && !isEditable(event.target)) {
+          event.preventDefault();
+        }
+        event.stopPropagation();
+      },
+      true,
+    );
+    for (const type of ["pointerdown", "click"]) {
       root.addEventListener(type, (event) => event.stopPropagation());
     }
-    closeButton.focus({ preventScroll: true });
     try {
       const mounted = mount(root);
       cleanup = mounted?.destroy;
@@ -118,8 +169,8 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
       button = document.createElement("button");
       button.type = "button";
       button.className = "biliskip-player-button";
-      button.title = "BiliSkip · 广告跳过";
-      button.setAttribute("aria-label", "BiliSkip · 广告跳过");
+      button.title = "BiliSkip 广告跳过 (')";
+      button.setAttribute("aria-label", "BiliSkip 广告跳过");
       button.setAttribute("aria-haspopup", "dialog");
       button.setAttribute("aria-expanded", String(Boolean(host)));
       // Native controls use a 22px row inside a taller bottom bar. Match that row,
@@ -145,6 +196,11 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
       button.innerHTML = assets.playerIcon;
       button.firstElementChild.style.cssText =
         "display:block;flex:none;width:22px;height:22px;pointer-events:none";
+      button.addEventListener("mousedown", (event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+      });
       button.addEventListener("click", (event) => {
         if (event.isTrusted) {
           event.stopPropagation();
@@ -153,7 +209,12 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
       });
     }
     if (button.parentElement !== controls) {
-      controls.prepend(button);
+      const markBtn = controls.querySelector?.(".biliskip-mark-button");
+      if (markBtn && markBtn.parentElement === controls) {
+        markBtn.after(button);
+      } else {
+        controls.prepend(button);
+      }
     }
     // Fullscreen adds bottom hit-area padding to native buttons. Their text/icon
     // line box remains the alignment target (22px normally, 32px in fullscreen).
@@ -176,13 +237,34 @@ globalThis.BiliSkipPlayerPanel = function createPlayerPanel({
   document.addEventListener(
     "keydown",
     (event) => {
-      if (host && event.isTrusted && event.key === "Escape") {
+      if (
+        !event.isTrusted ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey
+      ) {
+        return;
+      }
+      if (host && event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         close();
+        return;
+      }
+      if (
+        event.key === "'" &&
+        enabled() &&
+        globalThis.BiliSkipPlayer.parse(location.href) &&
+        !isEditable(event.target) &&
+        !isEditable(document.activeElement)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
       }
     },
-    { capture: true, signal: lifetime.signal },
+    { signal: lifetime.signal },
   );
   const timer = setInterval(sync, 600);
   sync();

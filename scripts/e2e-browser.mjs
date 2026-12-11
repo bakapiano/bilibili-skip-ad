@@ -2310,6 +2310,7 @@ async function runTargetVerification(
             extId,
             rootId,
             panelId,
+            targetOut,
             mockServer,
             waitForBiliSkipReady,
             applySettings,

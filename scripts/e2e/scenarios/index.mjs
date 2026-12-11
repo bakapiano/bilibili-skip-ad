@@ -1,6 +1,7 @@
 import { asrApiScenario } from "./asr-api.mjs";
 import { llmGatewayScenario } from "./llm-gateway.mjs";
 import { longVideoAsrScenario } from "./long-video-asr.mjs";
+import { manualMarkScenario } from "./manual-mark.mjs";
 import { playbackUrlsScenario } from "./playback-urls.mjs";
 import { settingsPresetsScenario } from "./settings-presets.mjs";
 
@@ -20,6 +21,7 @@ export const LOCAL_SCENARIOS = Object.freeze([
 export const PLAYER_SCENARIOS = Object.freeze([
   PLAYER_SKIP_SCENARIO,
   playbackUrlsScenario,
+  manualMarkScenario,
   longVideoAsrScenario,
 ]);
 

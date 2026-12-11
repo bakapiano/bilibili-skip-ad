@@ -169,8 +169,11 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
         </div>
         <div id="segments"></div>
         <div id="manual-mark" class="manual-mark" hidden>
-          <button id="mark-range" class="mark-btn" type="button">手动标记漏标广告</button>
-          <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          <div class="manual-mark-row">
+            <button id="mark-range" class="mark-btn" type="button">手动标记广告</button>
+            <button id="mark-cancel" class="icon-ghost" type="button" hidden>取消</button>
+          </div>
+          <p id="mark-hint" class="mark-hint">快捷键 ; 开始或结束打点</p>
         </div>
       </section>
 
@@ -205,6 +208,15 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
         </div>
         <p id="upload-status" class="hint"></p>
       </section>
+
+      <div id="problem-layer" class="problem-layer" hidden>
+        <div class="problem-pill">
+          <span id="problem" class="problem-text" role="alert" aria-live="polite" hidden></span>
+          <button id="problem-close" class="problem-close" type="button" aria-label="关闭提示">
+            ×
+          </button>
+        </div>
+      </div>
     </main>`,
   css: `:root {
   --bg: #18191c;
@@ -283,6 +295,7 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
   box-sizing: border-box;
 }
 body {
+  position: relative;
   width: 368px;
   margin: 0;
   background: var(--bg);
@@ -699,7 +712,9 @@ a:focus-visible {
 .segment-head {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
+  min-height: 20px;
   color: var(--ink);
   font-size: 12.5px;
 }
@@ -738,10 +753,13 @@ a:focus-visible {
   white-space: nowrap;
 }
 .segment-decision {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
   padding: 0 5px;
   border-radius: 3px;
   font-size: 10.5px;
-  line-height: 1.5;
+  line-height: 1;
   background: var(--inset);
   color: var(--secondary);
   white-space: nowrap;
@@ -802,38 +820,84 @@ a:focus-visible {
 }
 .segment-edit {
   margin: 8px 0 0 24px;
-  padding-top: 7px;
+  padding-top: 8px;
   border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.segment-edit-brand,
+.segment-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--secondary);
+}
+.segment-edit-brand span,
+.segment-edit-head span {
+  flex: none;
+  width: 26px;
+  color: var(--muted);
+}
+.edit-brand-input,
+.edit-time-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--btn-border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11.5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.edit-time-input {
+  font-variant-numeric: tabular-nums;
+}
+.edit-brand-input:focus,
+.edit-time-input:focus {
+  outline: 2px solid var(--focus-ring);
+  border-color: var(--accent);
+}
+.edit-inspect-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 .segment-edit-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 5px;
+  padding-left: 31px;
   font-size: 11px;
   color: var(--secondary);
-}
-.segment-edit-row:first-child {
-  margin-top: 0;
-}
-.segment-edit-row span {
-  flex: none;
-  width: 26px;
-  color: var(--muted);
 }
 .segment-edit-row button {
   flex: 1;
   height: 22px;
-  padding: 0 4px;
-  font-size: 11px;
+  padding: 0 3px;
+  font-size: 10.5px;
   border-radius: 4px;
+  white-space: nowrap;
 }
 .manual-mark {
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 12px 8px;
+  border-bottom: 1px solid var(--divider);
+}
+.manual-mark-row {
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--divider);
 }
 .mark-btn {
   flex: 1;
@@ -854,11 +918,22 @@ a:focus-visible {
   border-color: transparent;
   color: var(--ink);
 }
-.mark-btn.capturing {
+.mark-btn.capturing,
+.mark-btn.capturing:hover:enabled {
   color: var(--amber-text);
   background: var(--amber-soft);
   border: 1px solid var(--amber-border);
   font-weight: 500;
+}
+.mark-btn.capturing:hover:enabled {
+  filter: brightness(1.06);
+}
+.mark-hint {
+  margin: 0;
+  padding-left: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
 }
 .panel-footer {
   display: flex;
@@ -918,6 +993,70 @@ a:focus-visible {
   flex-wrap: wrap;
   gap: 6px;
   margin: 8px 0 6px;
+}
+.problem-layer {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+.problem-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 6px 6px 10px;
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.95);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fef2f2;
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+:root[data-theme="light"] .problem-pill,
+:host([data-theme="light"]) .problem-pill {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+.problem-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.problem-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.78;
+}
+.problem-close:hover:enabled {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: transparent;
+  color: inherit;
+  opacity: 1;
+}
+:root[data-theme="light"] .problem-close:hover:enabled,
+:host([data-theme="light"]) .problem-close:hover:enabled {
+  background: rgba(153, 27, 27, 0.1);
 }
 [hidden] {
   display: none !important;

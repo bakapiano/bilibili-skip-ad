@@ -181,6 +181,69 @@
       }
       return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
     },
+    formatClockPrecise(seconds) {
+      const totalTenths = Math.max(0, Math.round((Number(seconds) || 0) * 10));
+      const whole = Math.floor(totalTenths / 10);
+      const tenths = totalTenths % 10;
+      const h = Math.floor(whole / 3600);
+      const m = Math.floor((whole % 3600) / 60);
+      const s = whole % 60;
+      if (h > 0) {
+        return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${tenths}`;
+      }
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${tenths}`;
+    },
+    parseClockInput(raw) {
+      if (typeof raw !== "string" && typeof raw !== "number") {
+        return null;
+      }
+      const cleaned = String(raw).trim().replaceAll("：", ":").replaceAll("。", ".");
+      if (!cleaned) {
+        return null;
+      }
+      let total;
+      if (!cleaned.includes(":")) {
+        if (!/^\d+(?:\.\d+)?$/.test(cleaned)) {
+          return null;
+        }
+        total = Number(cleaned);
+      } else {
+        const parts = cleaned.split(":");
+        if (parts.length !== 2 && parts.length !== 3) {
+          return null;
+        }
+        if (parts.length === 2) {
+          if (!/^\d+$/.test(parts[0]) || !/^\d+(?:\.\d+)?$/.test(parts[1])) {
+            return null;
+          }
+          const minutes = Number(parts[0]);
+          const seconds = Number(parts[1]);
+          if (seconds >= 60) {
+            return null;
+          }
+          total = minutes * 60 + seconds;
+        } else {
+          if (
+            !/^\d+$/.test(parts[0]) ||
+            !/^\d+$/.test(parts[1]) ||
+            !/^\d+(?:\.\d+)?$/.test(parts[2])
+          ) {
+            return null;
+          }
+          const hours = Number(parts[0]);
+          const minutes = Number(parts[1]);
+          const seconds = Number(parts[2]);
+          if (minutes >= 60 || seconds >= 60) {
+            return null;
+          }
+          total = hours * 3600 + minutes * 60 + seconds;
+        }
+      }
+      if (!Number.isFinite(total) || total < 0) {
+        return null;
+      }
+      return Math.round(total * 10) / 10;
+    },
     matches(record, ref, duration) {
       return Boolean(
         record &&

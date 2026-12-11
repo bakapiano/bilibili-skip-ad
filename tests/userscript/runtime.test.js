@@ -801,3 +801,146 @@ test("userscript runtime verifies watchlater, playlist and av playback URLs", ()
     assert.deepEqual(f.runtime.verify(expected), expected);
   }
 });
+
+test("userscript manual record on TOO_LONG video persists across reload and deletes cleanly", async () => {
+  const longRef = { bvid: "BV1ZKWg6HEVv", page: 1 };
+  const longBody = Array.from({ length: 1800 }, (_, i) => ({
+    from: i * 2,
+    to: i * 2 + 1.8,
+    content: "这是一段超长视频测试字幕内容用于触发十二万字符限制" + String(i).padStart(4, "0"),
+  }));
+  const longHandler = (details) => {
+    const url = new URL(details.url);
+    if (url.pathname === "/x/web-interface/view") {
+      return {
+        status: 200,
+        response: new TextEncoder().encode(
+          JSON.stringify({
+            code: 0,
+            data: {
+              bvid: longRef.bvid,
+              aid: 123456,
+              title: "超长测试视频",
+              pages: [{ cid: 999001, part: "P1", duration: 3600 }],
+            },
+          }),
+        ).buffer,
+      };
+    }
+    if (url.pathname === "/x/player/wbi/v2") {
+      return {
+        status: 200,
+        response: new TextEncoder().encode(
+          JSON.stringify({
+            code: 0,
+            data: {
+              subtitle: {
+                subtitles: [
+                  {
+                    lan: "ai-zh",
+                    subtitle_url: "https://aisubtitle.hdslb.com/bfs/ai_subtitle/long.json",
+                  },
+                ],
+              },
+            },
+          }),
+        ).buffer,
+      };
+    }
+    if (url.hostname.endsWith(".hdslb.com")) {
+      return {
+        status: 200,
+        response: new TextEncoder().encode(JSON.stringify({ body: longBody })).buffer,
+      };
+    }
+    return undefined;
+  };
+
+  const f = setup({ ref: longRef, handler: longHandler });
+  const initial = await f.runtime.handle({ type: "GET_PAGE_STATE", video: longRef });
+  assert.equal(initial.record, null);
+  assert.equal(initial.error.code, "TOO_LONG");
+
+  const added = await f.runtime.handle({
+    type: "UPDATE_RECORD_SEGMENTS",
+    video: longRef,
+    key: "",
+    action: "add",
+    start: 60.5,
+    end: 120.5,
+    brand: "护腰椅",
+    duration: 3600,
+    title: "超长测试视频",
+  });
+  assert.equal(added.record.key, "manual:BV1ZKWg6HEVv:p1");
+  assert.equal(added.record.segments[0].brand, "护腰椅");
+
+  const edited = await f.runtime.handle({
+    type: "UPDATE_RECORD_SEGMENTS",
+    video: longRef,
+    key: added.record.key,
+    action: "edit",
+    index: 0,
+    start: 61.2,
+    end: 121.8,
+    brand: "妙界护腰椅",
+  });
+  assert.equal(edited.record.segments[0].start, 61.2);
+  assert.equal(edited.record.segments[0].end, 121.8);
+  assert.equal(edited.record.segments[0].brand, "妙界护腰椅");
+
+  // Simulate full page reload with shared GM values.
+  const reloaded = setup({ ref: longRef, values: f.values, handler: longHandler });
+  const state = await reloaded.runtime.handle({ type: "GET_PAGE_STATE", video: longRef });
+  assert.equal(state.error, undefined);
+  assert.equal(state.record.source, "manual");
+  assert.equal(state.record.segments.length, 1);
+  assert.equal(state.record.segments[0].brand, "妙界护腰椅");
+  assert.equal(reloaded.requests.length, 0);
+
+  // Deleting the last manual segment clears the GM record and returns record: null.
+  const deleted = await reloaded.runtime.request({
+    type: "UPDATE_RECORD_SEGMENTS",
+    video: longRef,
+    key: state.record.key,
+    action: "delete",
+    index: 0,
+  });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.data.record, null);
+  assert.equal(f.values.has(`biliskip:v1:records:${state.record.key}`), false);
+
+  const afterDelete = await reloaded.runtime.handle({ type: "GET_PAGE_STATE", video: longRef });
+  assert.equal(afterDelete.record, null);
+  assert.equal(afterDelete.error.code, "TOO_LONG");
+});
+
+test("userscript preserves manual edits on AI records across page reload", async () => {
+  const f = setup();
+  await authorize(f);
+  const first = await analyze(f.runtime);
+  await f.runtime.handle({
+    type: "UPDATE_RECORD_SEGMENTS",
+    video: ref,
+    key: first.record.key,
+    action: "dismiss",
+    index: 0,
+  });
+  await f.runtime.handle({
+    type: "UPDATE_RECORD_SEGMENTS",
+    video: ref,
+    key: first.record.key,
+    action: "add",
+    start: 40.5,
+    end: 55.5,
+    brand: "补充广告",
+  });
+
+  const reloaded = setup({ values: f.values });
+  const state = await reloaded.runtime.handle({ type: "GET_PAGE_STATE", video: ref });
+  assert.equal(state.record.source, "local-cache");
+  assert.equal(state.record.segments.length, 2);
+  assert.equal(state.record.segments[0].dismissed, true);
+  assert.equal(state.record.segments[1].brand, "补充广告");
+  assert.equal(calls(reloaded, "/chat/completions").length, 0);
+});

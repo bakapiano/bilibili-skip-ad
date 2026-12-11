@@ -383,7 +383,7 @@ test("bundled userscript: subtitles/model/upload -> markers -> manual seek & nat
   assert.equal(f.video.currentTime, 12);
   f.tick();
   assert.equal(f.video.currentTime, 12);
-  f.click(root.querySelector('[data-segment-action="preview"]'));
+  f.click(root.querySelector('[data-segment-action="previewSkip"]'));
   await flush();
   assert.equal(f.video.currentTime, 8);
   f.click(root.getElementById("close-panel"));
@@ -925,4 +925,72 @@ test("userscript bundle main entry routes both gateway and asrApi targets throug
   const source = await readFile(new URL("../../userscript/main.js", import.meta.url), "utf8");
   assert.match(source, /asrApi:\s*asrApiConfig\(saved\)/);
   assert.match(source, /gateway:\s*gatewayConfig\(saved\)/);
+});
+
+test("userscript player bar manual mark renders live timeline pin, keeps fine-tune open and passes playback keys through drawer", async (t) => {
+  const f = browserFixture({ settings: { autoAnalyze: false, autoSkip: false } });
+  t.after(() => f.close());
+  await settle(
+    () =>
+      Boolean(f.document.querySelector(".biliskip-mark-button")) &&
+      f.document.getElementById("biliskip-userscript-root")?.dataset.state !== "loading",
+  );
+  f.tick();
+  const markBtn = f.document.querySelector(".biliskip-mark-button");
+  const cancelBtn = f.document.querySelector(".biliskip-mark-cancel-button");
+  assert.equal(cancelBtn.hidden, true);
+
+  // Click start on player bar -> live pending pin appears and cancel button reveals
+  f.video.currentTime = 20;
+  f.click(markBtn);
+  await flush();
+  assert.equal(markBtn.dataset.capturing, "true");
+  assert.equal(cancelBtn.hidden, false);
+  const pin = f.document.querySelector(".biliskip-pending-marker");
+  assert.ok(pin, "pending start pin rendered on native timeline");
+  assert.equal(pin.style.left, "20%");
+
+  // Click end on player bar -> golden native marker replaces pin
+  f.video.currentTime = 35;
+  f.click(markBtn);
+  await settle(() => f.document.querySelectorAll(".biliskip-native-marker").length >= 1);
+  assert.equal(f.document.querySelector(".biliskip-pending-marker"), null);
+  assert.equal(cancelBtn.hidden, true);
+
+  // Open drawer -> expand 微调 -> click -0.5s -> editor stays open and displays 0.1s precision
+  f.click(f.document.querySelector(".biliskip-player-button"));
+  await settle(() => Boolean(f.panel()?.querySelector('[aria-label="微调第 1 段起止边界"]')));
+  const root = f.panel();
+  f.click(root.querySelector('[aria-label="微调第 1 段起止边界"]'));
+  await flush();
+  assert.ok(root.querySelector(".segment-edit"), "fine-tune editor opened");
+  assert.equal(root.querySelector('[data-edit-input="start"]').value, "00:20.0");
+
+  f.click(root.querySelector('[data-edit-boundary="start:-0.5"]'));
+  await settle(() => root.querySelector('[data-edit-input="start"]')?.value === "00:19.5");
+  assert.ok(root.querySelector(".segment-edit"), "fine-tune editor stays open after edit");
+  assert.equal(root.querySelector(".segment-time").textContent, "00:19.5–00:35.0");
+  assert.equal(root.querySelector('[data-segment-action="delete"]')?.textContent, "删除");
+
+  // Verify keyboard pass-through on closed Shadow DOM drawer: Space/ArrowRight pass when not in input, stop when in input
+  let docReceivedSpace = 0;
+  let docReceivedInInput = 0;
+  f.document.addEventListener("keydown", (event) => {
+    if (event.key === " ") {
+      docReceivedSpace++;
+    }
+    if (event.key === "ArrowRight") {
+      docReceivedInInput++;
+    }
+  });
+  const drawerEl = root.querySelector(".biliskip-drawer");
+  drawerEl.dispatchEvent(
+    new f.window.KeyboardEvent("keydown", { key: " ", bubbles: true, composed: true }),
+  );
+  assert.equal(docReceivedSpace, 1, "Space passes out of drawer when not editing an input");
+  const brandInput = root.querySelector('[data-edit-brand="true"]');
+  brandInput.dispatchEvent(
+    new f.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }),
+  );
+  assert.equal(docReceivedInInput, 0, "Keys stay inside drawer when focused on an input");
 });
