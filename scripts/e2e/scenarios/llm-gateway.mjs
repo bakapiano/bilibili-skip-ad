@@ -11,7 +11,6 @@ export const llmGatewayScenario = {
 
     mockServer.reset();
     await ui.openTab("model");
-    await ui.clickProvider("compatible");
     await ui.click("#preset-custom");
     await ui.click("#gateway-protocol-openai");
     await ui.setToggle("#gateway-no-key", true);
@@ -126,6 +125,15 @@ export const llmGatewayScenario = {
     assert.ok(badResult.text.trim().length > 0, "Expected visible error text for invalid JSON");
     assert.doesNotMatch(badResult.text, /操作暂未完成/);
     assertions.push("invalid-json-error-surface");
+
+    // 5. Switch back to DeepSeek directly from unified provider grid
+    await ui.clickProvider("deepseek");
+    await ui.waitFor(async () => !(await ui.query("#deepseek-fields")).hidden, {
+      label: "Return to DeepSeek from gateway scenario",
+    });
+    assert.equal((await ui.query("#preset-deepseek")).ariaPressed, "true");
+    assert.equal((await ui.query("#gateway-fields")).hidden, true);
+    assertions.push("return-to-deepseek-chip");
 
     return { assertions };
   },

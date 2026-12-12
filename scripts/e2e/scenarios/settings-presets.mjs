@@ -10,9 +10,9 @@ export const settingsPresetsScenario = {
     const assertions = [];
 
     await ui.openTab("model");
-    await ui.clickProvider("compatible");
 
     const logos = await Promise.all([
+      ui.query("#preset-deepseek"),
       ui.query("#preset-openai"),
       ui.query("#preset-ollama"),
       ui.query("#preset-custom"),
@@ -20,27 +20,53 @@ export const settingsPresetsScenario = {
     assert.equal(
       logos.every((item) => item.exists && item.hasSvg),
       true,
-      "Expected inline SVG logos inside provider preset chips",
+      "Expected inline SVG logos inside unified provider preset chips",
     );
     assertions.push("preset-svg-logos");
 
-    // 1. OpenAI preset (HTTPS, requires key, hides HTTP warning)
+    // 0. Unified provider grid defaults to DeepSeek (or switches cleanly to DeepSeek)
+    await ui.click("#preset-deepseek");
+    await ui.waitFor(async () => !(await ui.query("#deepseek-fields")).hidden, {
+      label: "DeepSeek fields visible",
+    });
+    assert.equal((await ui.query("#preset-deepseek")).ariaPressed, "true");
+    assert.equal((await ui.query("#preset-openai")).ariaPressed, "false");
+    assert.equal((await ui.query("#preset-custom")).ariaPressed, "false");
+    assert.equal((await ui.query("#gateway-fields")).hidden, true);
+    assertions.push("preset-deepseek-unified");
+
+    // 1. OpenAI cloud preset directly from DeepSeek (endpoint/protocol collapsed by default; expandable)
     await ui.click("#preset-openai");
     await ui.waitFor(
       async () => (await ui.query("#gateway-url")).value === "https://api.openai.com/v1",
       { label: "OpenAI URL" },
     );
     const openaiState = {
+      deepseekPressed: (await ui.query("#preset-deepseek")).ariaPressed,
       pressed: (await ui.query("#preset-openai")).ariaPressed,
       noKey: (await ui.query("#gateway-no-key")).checked,
       httpHintHidden: (await ui.query("#gateway-http-hint")).hidden,
+      toggleHidden: (await ui.query("#gateway-endpoint-toggle")).hidden,
+      toggleExpanded: (await ui.query("#gateway-endpoint-toggle")).ariaExpanded,
+      endpointFieldsHidden: (await ui.query("#gateway-endpoint-fields")).hidden,
     };
+    assert.equal(openaiState.deepseekPressed, "false");
     assert.equal(openaiState.pressed, "true");
     assert.equal(openaiState.noKey, false);
     assert.equal(openaiState.httpHintHidden, true);
+    assert.equal(openaiState.toggleHidden, false);
+    assert.equal(openaiState.toggleExpanded, "false");
+    assert.equal(openaiState.endpointFieldsHidden, true);
+
+    await ui.click("#gateway-endpoint-toggle");
+    await ui.waitFor(async () => !(await ui.query("#gateway-endpoint-fields")).hidden, {
+      label: "OpenAI endpoint fields expanded",
+    });
+    assert.equal((await ui.query("#gateway-endpoint-toggle")).ariaExpanded, "true");
+    assert.equal((await ui.query("#gateway-protocol-openai")).ariaPressed, "true");
     assertions.push("preset-openai");
 
-    // 2. Ollama preset (HTTP loopback, noKey=true, shows non-key HTTP hint)
+    // 2. Ollama preset (HTTP loopback, noKey=true, endpoint/protocol shown directly without toggle)
     await ui.click("#preset-ollama");
     await ui.waitFor(
       async () => (await ui.query("#gateway-url")).value === "http://127.0.0.1:11434/v1",
@@ -49,16 +75,20 @@ export const settingsPresetsScenario = {
     const ollamaHttpHint = await ui.query("#gateway-http-hint");
     assert.equal((await ui.query("#preset-ollama")).ariaPressed, "true");
     assert.equal((await ui.query("#gateway-no-key")).checked, true);
+    assert.equal((await ui.query("#gateway-endpoint-toggle")).hidden, true);
+    assert.equal((await ui.query("#gateway-endpoint-fields")).hidden, false);
     assert.equal(ollamaHttpHint.hidden, false);
     assert.doesNotMatch(ollamaHttpHint.text, /API Key 会明文传输/);
     assertions.push("preset-ollama");
 
-    // 3. Custom preset clears built-in URL and preserves custom HTTP URL + manual model across reload
+    // 3. Custom preset clears built-in URL, shows endpoint/protocol directly, and persists across reload
     await ui.click("#preset-custom");
     await ui.waitFor(async () => (await ui.query("#gateway-url")).value === "", {
       label: "Custom URL cleared",
     });
     assert.equal((await ui.query("#preset-custom")).ariaPressed, "true");
+    assert.equal((await ui.query("#gateway-endpoint-toggle")).hidden, true);
+    assert.equal((await ui.query("#gateway-endpoint-fields")).hidden, false);
 
     await ui.setToggle("#gateway-no-key", false);
     const customUrl = "http://127.0.0.1:19876/v1";
@@ -88,8 +118,20 @@ export const settingsPresetsScenario = {
       label: "persisted custom HTTP URL after reload",
     });
     assert.equal((await ui.query("#preset-custom")).ariaPressed, "true");
+    assert.equal((await ui.query("#preset-deepseek")).ariaPressed, "false");
     assert.equal((await ui.query("#gateway-http-hint")).hidden, false);
     assertions.push("reload-persists-custom-http-url");
+
+    // Switch back to DeepSeek via unified provider chip and verify persistence across reload
+    await ui.click("#preset-deepseek");
+    await ui.waitFor(async () => !(await ui.query("#deepseek-fields")).hidden, {
+      label: "Switch back to DeepSeek fields",
+    });
+    await ui.waitForSaved();
+    assert.equal((await ui.query("#preset-deepseek")).ariaPressed, "true");
+    assert.equal((await ui.query("#preset-custom")).ariaPressed, "false");
+    assert.equal((await ui.query("#gateway-fields")).hidden, true);
+    assertions.push("switch-back-deepseek");
 
     return { assertions };
   },

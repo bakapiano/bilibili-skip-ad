@@ -702,13 +702,58 @@ for (const provider of ["deepseek", "compatible"]) {
     const assertFields = (selected) => {
       assert.equal(root.getElementById("deepseek-fields").hidden, selected === "compatible");
       assert.equal(root.getElementById("gateway-fields").hidden, selected !== "compatible");
+      assert.equal(
+        root.getElementById("preset-deepseek").getAttribute("aria-pressed"),
+        selected === "deepseek" ? "true" : "false",
+      );
     };
+    assert.equal(root.querySelectorAll("#model-section .bs-seg").length, 0);
+    assert.equal(
+      root.querySelectorAll("#gateway-fields .bs-row, #asr-api-fields .bs-row").length,
+      0,
+    );
+    assert.doesNotMatch(root.getElementById("model-section").textContent, /DeepSeek 官方/);
     assertFields(provider);
     for (const selected of ["compatible", "deepseek", "compatible"]) {
       root.getElementById("provider").value = selected;
       await fixture.change(root.getElementById("provider"));
       assertFields(selected);
     }
+    fixture.click(root.getElementById("preset-deepseek"));
+    await settle(() => root.getElementById("provider").value === "deepseek");
+    assertFields("deepseek");
+    assert.equal(root.getElementById("preset-custom").getAttribute("aria-pressed"), "false");
+
+    fixture.click(root.getElementById("preset-openai"));
+    await settle(
+      () =>
+        root.getElementById("provider").value === "compatible" &&
+        root.getElementById("preset-openai").getAttribute("aria-pressed") === "true",
+    );
+    assertFields("compatible");
+    assert.equal(root.getElementById("preset-custom").getAttribute("aria-pressed"), "false");
+    assert.equal(root.getElementById("gateway-endpoint-toggle").hidden, false);
+    assert.equal(
+      root.getElementById("gateway-endpoint-toggle").getAttribute("aria-expanded"),
+      "false",
+    );
+    assert.equal(root.getElementById("gateway-endpoint-fields").hidden, true);
+
+    fixture.click(root.getElementById("gateway-endpoint-toggle"));
+    await settle(() => root.getElementById("gateway-endpoint-fields").hidden === false);
+    assert.equal(
+      root.getElementById("gateway-endpoint-toggle").getAttribute("aria-expanded"),
+      "true",
+    );
+
+    fixture.click(root.getElementById("preset-custom"));
+    await settle(
+      () => root.getElementById("preset-custom").getAttribute("aria-pressed") === "true",
+    );
+    assertFields("compatible");
+    assert.equal(root.getElementById("preset-openai").getAttribute("aria-pressed"), "false");
+    assert.equal(root.getElementById("gateway-endpoint-toggle").hidden, true);
+    assert.equal(root.getElementById("gateway-endpoint-fields").hidden, false);
     fixture.click(root.getElementById("close-panel"));
     await fixture.menu("BiliSkip · 设置");
     await settle(() => fixture.panel().getElementById("provider").value === "compatible");

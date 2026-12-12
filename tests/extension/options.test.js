@@ -177,9 +177,19 @@ for (const provider of ["deepseek", "compatible"]) {
     const assertFields = (selected) => {
       assert.equal(fixture.get("deepseek-fields").hidden, selected === "compatible");
       assert.equal(fixture.get("gateway-fields").hidden, selected !== "compatible");
+      assert.equal(
+        fixture.get("preset-deepseek").getAttribute("aria-pressed"),
+        selected === "deepseek" ? "true" : "false",
+      );
       assert.equal(fixture.get("key-status").hidden, false);
       assert.ok(fixture.get("key-status").textContent);
     };
+    assert.equal(fixture.document.querySelectorAll("#model-section .bs-seg").length, 0);
+    assert.equal(
+      fixture.document.querySelectorAll("#gateway-fields .bs-row, #asr-api-fields .bs-row").length,
+      0,
+    );
+    assert.doesNotMatch(fixture.get("model-section").textContent, /DeepSeek 官方/);
     assertFields(provider);
     fixture.get("gateway-url").value = "http://127.0.0.1:7654/v1";
     for (const selected of ["compatible", "deepseek", "compatible"]) {
@@ -187,6 +197,40 @@ for (const provider of ["deepseek", "compatible"]) {
       await fixture.get("provider").emit("change");
       assertFields(selected);
     }
+    // Switching directly via unified provider chips maintains strict aria-pressed exclusivity.
+    await fixture.get("preset-deepseek").emit("click");
+    assertFields("deepseek");
+    assert.equal(fixture.get("preset-openai").getAttribute("aria-pressed"), "false");
+    assert.equal(fixture.get("preset-custom").getAttribute("aria-pressed"), "false");
+
+    await fixture.get("preset-openai").emit("click");
+    assertFields("compatible");
+    assert.equal(fixture.get("preset-openai").getAttribute("aria-pressed"), "true");
+    assert.equal(fixture.get("preset-custom").getAttribute("aria-pressed"), "false");
+    assert.equal(fixture.get("gateway-endpoint-toggle").hidden, false);
+    assert.equal(fixture.get("gateway-endpoint-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(fixture.get("gateway-endpoint-fields").hidden, true);
+
+    await fixture.get("gateway-endpoint-toggle").emit("click");
+    assert.equal(fixture.get("gateway-endpoint-toggle").getAttribute("aria-expanded"), "true");
+    assert.equal(fixture.get("gateway-endpoint-fields").hidden, false);
+
+    // Switching to another cloud preset resets endpoint collapse.
+    await fixture.get("preset-volcengine").emit("click");
+    assert.equal(fixture.get("gateway-endpoint-toggle").hidden, false);
+    assert.equal(fixture.get("gateway-endpoint-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(fixture.get("gateway-endpoint-fields").hidden, true);
+
+    await fixture.get("preset-custom").emit("click");
+    assertFields("compatible");
+    assert.equal(fixture.get("preset-openai").getAttribute("aria-pressed"), "false");
+    assert.equal(fixture.get("preset-custom").getAttribute("aria-pressed"), "true");
+    assert.equal(fixture.get("gateway-endpoint-toggle").hidden, true);
+    assert.equal(fixture.get("gateway-endpoint-fields").hidden, false);
+
+    await fixture.get("preset-deepseek").emit("click");
+    assertFields("deepseek");
+    assert.equal(fixture.get("preset-custom").getAttribute("aria-pressed"), "false");
     fixture.get("short-exempt").checked = false;
     await fixture.get("short-exempt").emit("change");
     assert.equal(fixture.get("short-minutes-row").dataset.muted, "true");
@@ -658,8 +702,10 @@ test("gateway preset chips, protocol switch, no-key switch and responses endpoin
   f.get("provider").value = "compatible";
   await f.get("provider").emit("change");
 
-  // Click Ollama preset -> sets URL, openai, noKey=true, hides key input row, shows hint.
+  // Click Ollama preset -> sets URL, openai, noKey=true, hides key input row, shows hint, expands endpoint fields directly.
   await f.get("preset-ollama").emit("click");
+  assert.equal(f.get("gateway-endpoint-toggle").hidden, true);
+  assert.equal(f.get("gateway-endpoint-fields").hidden, false);
   assert.equal(f.get("gateway-url").value, "http://127.0.0.1:11434/v1");
   assert.equal(f.get("gateway-no-key").checked, true);
   assert.equal(f.get("gateway-key").parentElement.hidden, true);
@@ -682,8 +728,11 @@ test("gateway preset chips, protocol switch, no-key switch and responses endpoin
   assert.equal(lastSave.settings.gatewayEndpoint, "responses");
   assert.equal(f.get("auto-analyze").disabled, false);
 
-  // Click Claude preset -> switches to anthropic protocol & noKey=false.
+  // Click Claude preset -> switches to anthropic protocol & noKey=false, collapses endpoint details by default.
   await f.get("preset-claude").emit("click");
+  assert.equal(f.get("gateway-endpoint-toggle").hidden, false);
+  assert.equal(f.get("gateway-endpoint-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(f.get("gateway-endpoint-fields").hidden, true);
   assert.equal(f.get("gateway-url").value, "https://api.anthropic.com/v1");
   assert.equal(f.get("gateway-protocol-anthropic").getAttribute("aria-pressed"), "true");
   assert.equal(f.get("gateway-no-key").checked, false);
@@ -764,6 +813,27 @@ test("preset switch flow OpenAI -> Ollama -> Custom -> custom URL -> Ollama pers
 
   await f.get("preset-openai").emit("click");
   assert.equal(f.get("gateway-http-hint").hidden, true);
+
+  // Switch back to DeepSeek then return to Custom with a saved custom URL:
+  // persists modelProvider="compatible" and keeps custom URL intact.
+  await f.get("preset-custom").emit("click");
+  f.get("gateway-url").value = "http://127.0.0.1:4141/v1";
+  await f.get("gateway-url").emit("input");
+  await f.get("gateway-url").emit("change");
+  await f.get("preset-deepseek").emit("click");
+  assert.equal(f.settings().modelProvider, "deepseek");
+  assert.equal(f.get("preset-deepseek").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "false");
+  assert.equal(f.get("deepseek-fields").hidden, false);
+  assert.equal(f.get("gateway-fields").hidden, true);
+
+  await f.get("preset-custom").emit("click");
+  assert.equal(f.settings().modelProvider, "compatible");
+  assert.equal(f.settings().gatewayUrl, "http://127.0.0.1:4141/v1");
+  assert.equal(f.get("preset-deepseek").getAttribute("aria-pressed"), "false");
+  assert.equal(f.get("preset-custom").getAttribute("aria-pressed"), "true");
+  assert.equal(f.get("deepseek-fields").hidden, true);
+  assert.equal(f.get("gateway-fields").hidden, false);
 });
 
 test("ASR API settings switch mode, apply presets, list models, support manual model and HTTP hint", async (t) => {

@@ -1825,6 +1825,7 @@ function a3(t3, e3, n2, u3, a4, i3) {
 
 // ui/provider-icons.jsx
 var PROVIDER_ICON_IDS = Object.freeze([
+  "deepseek",
   "openai",
   "claude",
   "zhipu",
@@ -1852,6 +1853,8 @@ var BASE_PROPS = {
 function ProviderIcon({ id }) {
   const gradId = `bs-pi-${j2()}`;
   switch (id) {
+    case "deepseek":
+      return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "var(--bs-logo-deepseek, #4d6bfe)", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M2.2 8.2c1.6.4 3.1 1.4 4.1 2.9 1.6-3.3 5.2-5.4 9.2-5.1 3.7.3 6.3 2.9 6.5 6.3.1 3.5-2.3 6.1-6.2 6.4-1.3.1-2.5-.1-3.6-.5.2.8.1 1.5-.3 2-1.1-.4-2-1.3-2.5-2.4-1.2-.8-2.2-1.9-3-3.2-1.2.4-2.8.2-4.2-.6 1.1-.9 2-1.9 2.6-2.8-.9-.8-1.8-1.9-2.6-3zm15.2 2.2a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3z" }) });
     case "openai":
       return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "currentColor", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z" }) });
     case "claude":
@@ -2375,6 +2378,7 @@ function SettingsApp({ adapter, controllerRef }) {
   const [deepseekTestResult, setDeepseekTestResult] = s2(IDLE_TEST_RESULT);
   const [gatewayTesting, setGatewayTesting] = s2(false);
   const [gatewayTestResult, setGatewayTestResult] = s2(IDLE_TEST_RESULT);
+  const [gatewayEndpointOpen, setGatewayEndpointOpen] = s2(false);
   const [asrTesting, setAsrTesting] = s2(false);
   const [asrTestResult, setAsrTestResult] = s2(IDLE_TEST_RESULT);
   const gatewayListingRef = _2(false);
@@ -2424,6 +2428,7 @@ function SettingsApp({ adapter, controllerRef }) {
     setSettings(next);
     setProviderDraft(next.modelProvider || "deepseek");
     setGatewayCustomActive(false);
+    setGatewayEndpointOpen(false);
     setGatewayUrlInput(next.gatewayUrl || "");
     setGatewayProtocolDraft(next.gatewayProtocol === "anthropic" ? "anthropic" : "openai");
     setGatewayNoKeyDraft(Boolean(next.gatewayNoKey));
@@ -2791,8 +2796,10 @@ function SettingsApp({ adapter, controllerRef }) {
       }
     }
     if (!preset) {
+      const wasDeepSeek = providerDraft !== "compatible";
       const currentMatchesPreset = GATEWAY_PRESETS.some((item) => item.url === normalizedCurrent);
       setGatewayCustomActive(true);
+      setGatewayEndpointOpen(false);
       setProviderDraft("compatible");
       setNoticeState({ text: "", error: false });
       if (currentMatchesPreset) {
@@ -2809,12 +2816,32 @@ function SettingsApp({ adapter, controllerRef }) {
             gatewayEndpoint: ""
           }
         }));
+      } else if (wasDeepSeek && rawUrl) {
+        try {
+          const base = gatewayBase(rawUrl);
+          const model = gatewayModelInput.trim();
+          void savePatch("gateway", async () => ({
+            settings: {
+              modelProvider: "compatible",
+              gatewayUrl: base,
+              gatewayModel: model,
+              gatewayProtocol: gatewayProtocolDraft,
+              gatewayNoKey: gatewayNoKeyDraft
+            }
+          }));
+        } catch {
+        }
       }
-      gatewayUrlRef.current?.focus();
+      if (wasDeepSeek) {
+        setTimeout(() => gatewayUrlRef.current?.focus?.(), 0);
+      } else {
+        gatewayUrlRef.current?.focus?.();
+      }
       return;
     }
     const urlChanged = normalizedCurrent !== preset.url || gatewayProtocolDraft !== preset.protocol;
     setGatewayCustomActive(false);
+    setGatewayEndpointOpen(false);
     setProviderDraft("compatible");
     setGatewayUrlInput(preset.url);
     setGatewayProtocolDraft(preset.protocol);
@@ -3533,6 +3560,8 @@ function SettingsApp({ adapter, controllerRef }) {
     );
     return matched ? matched.id : "";
   }, [gatewayCustomActive, gatewayUrlInput, gatewayProtocolDraft]);
+  const isCloudPreset = compatibleSelected && Boolean(activePresetId) && activePresetId !== "ollama";
+  const endpointFieldsExpanded = !isCloudPreset || gatewayEndpointOpen;
   const totalPages = Math.ceil(cacheData.records.length / cachePageSize);
   const clampedPage = Math.max(1, Math.min(cachePage, totalPages || 1));
   const visibleRecords = cacheData.records.slice(
@@ -3871,38 +3900,57 @@ function SettingsApp({ adapter, controllerRef }) {
                   ] })
                 ] }),
                 /* @__PURE__ */ a3("section", { id: "model-section", hidden: activeTab !== "model", children: [
-                  /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                  /* @__PURE__ */ a3("div", { class: "bs-field-stack", children: [
                     /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口来源" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "AI 服务商" }),
                       /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "识别时发送视频标题与字幕，Key 仅保存在本机" })
                     ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "接口来源", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-preset-grid", role: "group", "aria-label": "AI 服务商", children: [
                       /* @__PURE__ */ a3(
                         "button",
                         {
+                          id: "preset-deepseek",
                           type: "button",
-                          class: "bs-seg-btn",
+                          class: "bs-preset-chip",
                           "aria-pressed": !compatibleSelected ? "true" : "false",
                           onClick: (e3) => {
                             if (e3.isTrusted) {
                               handleProviderSelect("deepseek");
                             }
                           },
-                          children: "DeepSeek 官方"
+                          children: [
+                            /* @__PURE__ */ a3(ProviderIcon, { id: "deepseek" }),
+                            /* @__PURE__ */ a3("span", { children: "DeepSeek" })
+                          ]
                         }
                       ),
+                      GATEWAY_PRESETS.map((preset) => /* @__PURE__ */ a3(
+                        "button",
+                        {
+                          id: `preset-${preset.id}`,
+                          type: "button",
+                          class: "bs-preset-chip",
+                          "aria-pressed": compatibleSelected && activePresetId === preset.id ? "true" : "false",
+                          onClick: handlePresetSelect(preset),
+                          children: [
+                            /* @__PURE__ */ a3(ProviderIcon, { id: preset.id }),
+                            /* @__PURE__ */ a3("span", { children: preset.label })
+                          ]
+                        },
+                        preset.id
+                      )),
                       /* @__PURE__ */ a3(
                         "button",
                         {
+                          id: "preset-custom",
                           type: "button",
-                          class: "bs-seg-btn",
-                          "aria-pressed": compatibleSelected ? "true" : "false",
-                          onClick: (e3) => {
-                            if (e3.isTrusted) {
-                              handleProviderSelect("compatible");
-                            }
-                          },
-                          children: "兼容接口"
+                          class: "bs-preset-chip",
+                          "aria-pressed": compatibleSelected && activePresetId === "" ? "true" : "false",
+                          onClick: handlePresetSelect(null),
+                          children: [
+                            /* @__PURE__ */ a3(ProviderIcon, { id: "custom" }),
+                            /* @__PURE__ */ a3("span", { children: "自定义" })
+                          ]
                         }
                       )
                     ] }),
@@ -3910,7 +3958,7 @@ function SettingsApp({ adapter, controllerRef }) {
                       "select",
                       {
                         id: "provider",
-                        "aria-label": "模型服务",
+                        "aria-label": "AI 服务商",
                         hidden: true,
                         value: providerDraft,
                         onChange: (e3) => {
@@ -3919,8 +3967,8 @@ function SettingsApp({ adapter, controllerRef }) {
                           }
                         },
                         children: [
-                          /* @__PURE__ */ a3("option", { value: "deepseek", children: "DeepSeek 官方" }),
-                          /* @__PURE__ */ a3("option", { value: "compatible", children: "OpenAI 兼容接口" })
+                          /* @__PURE__ */ a3("option", { value: "deepseek", children: "DeepSeek" }),
+                          /* @__PURE__ */ a3("option", { value: "compatible", children: "兼容接口" })
                         ]
                       }
                     )
@@ -4029,138 +4077,157 @@ function SettingsApp({ adapter, controllerRef }) {
                     /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "6px" }, children: "按 DeepSeek 官网实际用量计费，建议创建专用限额 Key" })
                   ] }) }),
                   /* @__PURE__ */ a3("div", { id: "gateway-fields", class: "bs-field-stack", hidden: !compatibleSelected, children: [
-                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                      /* @__PURE__ */ a3("label", { children: "常用服务商快捷预设" }),
-                      /* @__PURE__ */ a3("div", { class: "bs-preset-grid", role: "group", "aria-label": "常用服务商预设", children: [
-                        GATEWAY_PRESETS.map((preset) => /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: `preset-${preset.id}`,
-                            type: "button",
-                            class: "bs-preset-chip",
-                            "aria-pressed": activePresetId === preset.id ? "true" : "false",
-                            onClick: handlePresetSelect(preset),
-                            children: [
-                              /* @__PURE__ */ a3(ProviderIcon, { id: preset.id }),
-                              /* @__PURE__ */ a3("span", { children: preset.label })
-                            ]
-                          },
-                          preset.id
-                        )),
-                        /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "preset-custom",
-                            type: "button",
-                            class: "bs-preset-chip",
-                            "aria-pressed": activePresetId === "" ? "true" : "false",
-                            onClick: handlePresetSelect(null),
-                            children: [
-                              /* @__PURE__ */ a3(ProviderIcon, { id: "custom" }),
-                              /* @__PURE__ */ a3("span", { children: "自定义" })
-                            ]
-                          }
-                        )
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-row", style: { padding: "4px 0 8px" }, children: [
-                      /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                        /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口协议" }),
-                        /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口" })
-                      ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "接口协议", children: [
-                        /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "gateway-protocol-openai",
-                            type: "button",
-                            class: "bs-seg-btn",
-                            "aria-pressed": gatewayProtocolDraft === "openai" ? "true" : "false",
-                            onClick: handleProtocolSelect("openai"),
-                            children: "OpenAI 兼容"
-                          }
-                        ),
-                        /* @__PURE__ */ a3(
-                          "button",
-                          {
-                            id: "gateway-protocol-anthropic",
-                            type: "button",
-                            class: "bs-seg-btn",
-                            "aria-pressed": gatewayProtocolDraft === "anthropic" ? "true" : "false",
-                            onClick: handleProtocolSelect("anthropic"),
-                            children: "Anthropic"
-                          }
-                        )
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                      /* @__PURE__ */ a3("label", { for: "gateway-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
-                      /* @__PURE__ */ a3(
-                        "input",
-                        {
-                          id: "gateway-url",
-                          ref: gatewayUrlRef,
-                          type: "text",
-                          class: "bs-input",
-                          placeholder: "https://api.openai.com/v1 或 http://192.168.1.10:3000/v1",
-                          value: gatewayUrlInput,
-                          onInput: (e3) => {
-                            setGatewayCustomActive(false);
-                            setGatewayUrlInput(e3.currentTarget.value);
-                          },
-                          onChange: (e3) => {
-                            if (!e3.isTrusted || !readyRef.current) {
-                              return;
-                            }
-                            const raw = e3.currentTarget.value;
-                            setGatewayUrlInput(raw);
-                            if (!raw.trim()) {
-                              setGatewayCustomActive(true);
-                              setGatewayModels([]);
-                              setGatewayEndpoints({});
-                              setGatewayChoice("");
-                              setGatewayModelInput("");
-                              setNoticeState({ text: "", error: false });
-                              void savePatch("gateway", async () => ({
-                                settings: {
-                                  modelProvider: "compatible",
-                                  gatewayUrl: "",
-                                  gatewayModel: "",
-                                  gatewayEndpoint: ""
+                    /* @__PURE__ */ a3(
+                      "div",
+                      {
+                        class: isCloudPreset ? "bs-endpoint-group is-collapsed-tail" : "bs-endpoint-group",
+                        children: [
+                          /* @__PURE__ */ a3(
+                            "button",
+                            {
+                              id: "gateway-endpoint-toggle",
+                              type: "button",
+                              class: "bs-disclosure-toggle",
+                              hidden: !isCloudPreset,
+                              "aria-expanded": endpointFieldsExpanded ? "true" : "false",
+                              "aria-controls": "gateway-endpoint-fields",
+                              onClick: (e3) => {
+                                if (e3.isTrusted) {
+                                  setGatewayEndpointOpen((prev) => !prev);
                                 }
-                              }));
-                              return;
+                              },
+                              children: [
+                                /* @__PURE__ */ a3("span", { class: "bs-disclosure-left", children: [
+                                  /* @__PURE__ */ a3(
+                                    "svg",
+                                    {
+                                      class: "bs-disclosure-chevron",
+                                      viewBox: "0 0 16 16",
+                                      fill: "none",
+                                      stroke: "currentColor",
+                                      "stroke-width": "1.8",
+                                      "stroke-linecap": "round",
+                                      "stroke-linejoin": "round",
+                                      "aria-hidden": "true",
+                                      focusable: "false",
+                                      children: /* @__PURE__ */ a3("path", { d: "M6 3.5 10.5 8 6 12.5" })
+                                    }
+                                  ),
+                                  /* @__PURE__ */ a3("span", { children: "自定义接口地址与协议" })
+                                ] }),
+                                /* @__PURE__ */ a3("span", { class: "bs-disclosure-meta", children: gatewayProtocolDraft === "anthropic" ? "Anthropic" : "OpenAI 兼容" })
+                              ]
                             }
-                            try {
-                              const base = gatewayBase(raw);
-                              setNoticeState({ text: "", error: false });
-                              void savePatch("gateway", async () => ({
-                                settings: {
-                                  modelProvider: "compatible",
-                                  gatewayUrl: base,
-                                  gatewayModel: gatewayModelInput.trim(),
-                                  gatewayProtocol: gatewayProtocolDraft,
-                                  gatewayNoKey: gatewayNoKeyDraft,
-                                  gatewayEndpoint: ""
-                                }
-                              }));
-                            } catch {
+                          ),
+                          /* @__PURE__ */ a3(
+                            "div",
+                            {
+                              id: "gateway-endpoint-fields",
+                              class: isCloudPreset ? "bs-disclosure-body" : "bs-endpoint-direct",
+                              hidden: !endpointFieldsExpanded,
+                              children: [
+                                /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                                  /* @__PURE__ */ a3("label", { children: "接口协议" }),
+                                  /* @__PURE__ */ a3("div", { class: "bs-protocol-group", role: "group", "aria-label": "接口协议", children: [
+                                    /* @__PURE__ */ a3(
+                                      "button",
+                                      {
+                                        id: "gateway-protocol-openai",
+                                        type: "button",
+                                        class: "bs-protocol-btn",
+                                        "aria-pressed": gatewayProtocolDraft === "openai" ? "true" : "false",
+                                        onClick: handleProtocolSelect("openai"),
+                                        children: "OpenAI 兼容"
+                                      }
+                                    ),
+                                    /* @__PURE__ */ a3(
+                                      "button",
+                                      {
+                                        id: "gateway-protocol-anthropic",
+                                        type: "button",
+                                        class: "bs-protocol-btn",
+                                        "aria-pressed": gatewayProtocolDraft === "anthropic" ? "true" : "false",
+                                        onClick: handleProtocolSelect("anthropic"),
+                                        children: "Anthropic"
+                                      }
+                                    )
+                                  ] }),
+                                  /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "5px" }, children: "OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口" })
+                                ] }),
+                                /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                                  /* @__PURE__ */ a3("label", { for: "gateway-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
+                                  /* @__PURE__ */ a3(
+                                    "input",
+                                    {
+                                      id: "gateway-url",
+                                      ref: gatewayUrlRef,
+                                      type: "text",
+                                      class: "bs-input",
+                                      placeholder: "https://api.openai.com/v1 或 http://192.168.1.10:3000/v1",
+                                      value: gatewayUrlInput,
+                                      onInput: (e3) => {
+                                        setGatewayCustomActive(false);
+                                        setGatewayUrlInput(e3.currentTarget.value);
+                                      },
+                                      onChange: (e3) => {
+                                        if (!e3.isTrusted || !readyRef.current) {
+                                          return;
+                                        }
+                                        const raw = e3.currentTarget.value;
+                                        setGatewayUrlInput(raw);
+                                        if (!raw.trim()) {
+                                          setGatewayCustomActive(true);
+                                          setGatewayModels([]);
+                                          setGatewayEndpoints({});
+                                          setGatewayChoice("");
+                                          setGatewayModelInput("");
+                                          setNoticeState({ text: "", error: false });
+                                          void savePatch("gateway", async () => ({
+                                            settings: {
+                                              modelProvider: "compatible",
+                                              gatewayUrl: "",
+                                              gatewayModel: "",
+                                              gatewayEndpoint: ""
+                                            }
+                                          }));
+                                          return;
+                                        }
+                                        try {
+                                          const base = gatewayBase(raw);
+                                          setNoticeState({ text: "", error: false });
+                                          void savePatch("gateway", async () => ({
+                                            settings: {
+                                              modelProvider: "compatible",
+                                              gatewayUrl: base,
+                                              gatewayModel: gatewayModelInput.trim(),
+                                              gatewayProtocol: gatewayProtocolDraft,
+                                              gatewayNoKey: gatewayNoKeyDraft,
+                                              gatewayEndpoint: ""
+                                            }
+                                          }));
+                                        } catch {
+                                        }
+                                      }
+                                    }
+                                  ),
+                                  /* @__PURE__ */ a3(
+                                    "div",
+                                    {
+                                      id: "gateway-http-hint",
+                                      class: "bs-row-desc",
+                                      style: { marginTop: "6px" },
+                                      hidden: !gatewayIsHttp,
+                                      children: gatewayNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
+                                    }
+                                  )
+                                ] })
+                              ]
                             }
-                          }
-                        }
-                      ),
-                      /* @__PURE__ */ a3(
-                        "div",
-                        {
-                          id: "gateway-http-hint",
-                          class: "bs-row-desc",
-                          style: { marginTop: "6px" },
-                          hidden: !gatewayIsHttp,
-                          children: gatewayNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                          )
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ a3("div", { class: "bs-field", style: { order: 1 }, children: [
                       /* @__PURE__ */ a3("div", { class: "bs-field-head", children: [
                         /* @__PURE__ */ a3("label", { for: "gateway-key", style: { marginBottom: 0 }, children: "API Key" }),
                         /* @__PURE__ */ a3("label", { class: "bs-inline-switch", for: "gateway-no-key", children: [
@@ -4206,7 +4273,7 @@ function SettingsApp({ adapter, controllerRef }) {
                       ] }),
                       /* @__PURE__ */ a3("div", { id: "gateway-no-key-hint", class: "bs-row-desc", hidden: !gatewayNoKeyDraft, children: "当前接口免 Key 调用（适用于 Ollama 等本地服务），请求不附带认证头" })
                     ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-field", style: { order: 2 }, children: [
                       /* @__PURE__ */ a3("label", { for: "gateway-choices", children: "选择模型" }),
                       /* @__PURE__ */ a3("div", { class: "bs-input-row bs-model-row", children: [
                         /* @__PURE__ */ a3(
@@ -4301,7 +4368,7 @@ function SettingsApp({ adapter, controllerRef }) {
                         }
                       )
                     ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）" })
+                    /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { order: 4 }, children: "开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）" })
                   ] }),
                   /* @__PURE__ */ a3(
                     "div",
@@ -4548,18 +4615,15 @@ function SettingsApp({ adapter, controllerRef }) {
                         )
                       ] })
                     ] }),
-                    /* @__PURE__ */ a3("div", { class: "bs-row", style: { padding: "4px 0 8px" }, children: [
-                      /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                        /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口协议" }),
-                        /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions" })
-                      ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "转写接口协议", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("label", { children: "接口协议" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-protocol-group", role: "group", "aria-label": "转写接口协议", children: [
                         /* @__PURE__ */ a3(
                           "button",
                           {
                             id: "asr-protocol-openai-audio",
                             type: "button",
-                            class: "bs-seg-btn",
+                            class: "bs-protocol-btn",
                             "aria-pressed": asrApiProtocolDraft === "openai_audio" ? "true" : "false",
                             onClick: handleAsrProtocolSelect("openai_audio"),
                             children: "OpenAI Audio"
@@ -4570,13 +4634,14 @@ function SettingsApp({ adapter, controllerRef }) {
                           {
                             id: "asr-protocol-chat-audio",
                             type: "button",
-                            class: "bs-seg-btn",
+                            class: "bs-protocol-btn",
                             "aria-pressed": asrApiProtocolDraft === "chat_audio" ? "true" : "false",
                             onClick: handleAsrProtocolSelect("chat_audio"),
                             children: "Chat Audio"
                           }
                         )
-                      ] })
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "5px" }, children: "OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions" })
                     ] }),
                     /* @__PURE__ */ a3("div", { class: "bs-field", children: [
                       /* @__PURE__ */ a3("label", { for: "asr-api-url", children: "接口地址（Base URL，以 /v1 结尾）" }),

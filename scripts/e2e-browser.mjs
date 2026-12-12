@@ -1811,25 +1811,8 @@ function createSettingsDriver({ target, page, panelId, rootId }) {
       await page.waitForTimeout(120);
     },
     async clickProvider(provider) {
-      const label = provider === "deepseek" ? "DeepSeek 官方" : "兼容接口";
-      const pt = await page.evaluate(
-        ({ drawer, id, targetLabel }) => {
-          const root = drawer
-            ? window.__BILISKIP_E2E_SHADOWS?.get(document.getElementById(id))
-            : document;
-          const buttons = [...(root?.querySelectorAll("#model-section .bs-seg-btn") || [])];
-          const btn = buttons.find((el) => (el.textContent || "").trim() === targetLabel);
-          if (!btn) {
-            return null;
-          }
-          btn.scrollIntoView({ block: "center" });
-          const r = btn.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        },
-        { drawer: isDrawer, id: panelId, targetLabel: label },
-      );
-      assert.ok(pt, `Provider button not found: ${label}`);
-      await page.mouse.click(pt.x, pt.y);
+      const selector = provider === "deepseek" ? "#preset-deepseek" : "#preset-custom";
+      await driver.click(selector);
       await page.waitForTimeout(120);
     },
     async click(selector) {
@@ -1902,6 +1885,7 @@ function createSettingsDriver({ target, page, panelId, rootId }) {
               value: "",
               text: "",
               ariaPressed: "",
+              ariaExpanded: "",
               dataState: "",
               optionValues: [],
               hasSvg: false,
@@ -1915,6 +1899,7 @@ function createSettingsDriver({ target, page, panelId, rootId }) {
             value: typeof el.value === "string" ? el.value : "",
             text: (el.textContent || "").trim(),
             ariaPressed: el.getAttribute("aria-pressed") || "",
+            ariaExpanded: el.getAttribute("aria-expanded") || "",
             dataState: el.dataset?.state || "",
             optionValues:
               el.tagName === "SELECT" ? [...el.options].map((option) => option.value) : [],

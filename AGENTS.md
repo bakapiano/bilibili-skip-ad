@@ -91,6 +91,7 @@ npm run e2e:login           # 首次需要 B 站登录态时打开隔离 Profile
 
 ## 发布渠道与自动发版配置
 
+- **版本号递增约定（`x.y.z`）**：扩展版本遵循 `x.y.z`（油猴自动派生为 `x.y.z.1`）：「加一个 `x` 版本」→ `(x+1).0.0`、「加一个 `y` 版本」→ `x.(y+1).0`、「加一个 `z` 版本」→ `x.y.(z+1)`；收到「加一个 x/y/z 版本发布」指令时直接按此规则推进全渠道发版，无需额外解释。
 - **Chrome 应用商店（Chrome Web Store API v2）**：
   - 扩展商店条目：`BiliSkip · AI 广告跳过`（Item ID、Publisher ID、GCP 项目与 Service Account 配置见本地 `docs/ops.local.md`）。
   - 本机 Service Account JSON 位于 `.runtime/`（已加入 `.gitignore`，严禁提交到仓库；CI 通过 GitHub Secrets 注入）。

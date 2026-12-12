@@ -355,6 +355,7 @@ export function SettingsApp({ adapter, controllerRef }) {
   const [deepseekTestResult, setDeepseekTestResult] = useState(IDLE_TEST_RESULT);
   const [gatewayTesting, setGatewayTesting] = useState(false);
   const [gatewayTestResult, setGatewayTestResult] = useState(IDLE_TEST_RESULT);
+  const [gatewayEndpointOpen, setGatewayEndpointOpen] = useState(false);
   const [asrTesting, setAsrTesting] = useState(false);
   const [asrTestResult, setAsrTestResult] = useState(IDLE_TEST_RESULT);
   const gatewayListingRef = useRef(false);
@@ -412,6 +413,7 @@ export function SettingsApp({ adapter, controllerRef }) {
     setSettings(next);
     setProviderDraft(next.modelProvider || "deepseek");
     setGatewayCustomActive(false);
+    setGatewayEndpointOpen(false);
     setGatewayUrlInput(next.gatewayUrl || "");
     setGatewayProtocolDraft(next.gatewayProtocol === "anthropic" ? "anthropic" : "openai");
     setGatewayNoKeyDraft(Boolean(next.gatewayNoKey));
@@ -814,8 +816,10 @@ export function SettingsApp({ adapter, controllerRef }) {
       }
     }
     if (!preset) {
+      const wasDeepSeek = providerDraft !== "compatible";
       const currentMatchesPreset = GATEWAY_PRESETS.some((item) => item.url === normalizedCurrent);
       setGatewayCustomActive(true);
+      setGatewayEndpointOpen(false);
       setProviderDraft("compatible");
       setNoticeState({ text: "", error: false });
       if (currentMatchesPreset) {
@@ -832,12 +836,33 @@ export function SettingsApp({ adapter, controllerRef }) {
             gatewayEndpoint: "",
           },
         }));
+      } else if (wasDeepSeek && rawUrl) {
+        try {
+          const base = gatewayBase(rawUrl);
+          const model = gatewayModelInput.trim();
+          void savePatch("gateway", async () => ({
+            settings: {
+              modelProvider: "compatible",
+              gatewayUrl: base,
+              gatewayModel: model,
+              gatewayProtocol: gatewayProtocolDraft,
+              gatewayNoKey: gatewayNoKeyDraft,
+            },
+          }));
+        } catch {
+          // Incomplete gateway URL stays draft until user finishes entering it.
+        }
       }
-      gatewayUrlRef.current?.focus();
+      if (wasDeepSeek) {
+        setTimeout(() => gatewayUrlRef.current?.focus?.(), 0);
+      } else {
+        gatewayUrlRef.current?.focus?.();
+      }
       return;
     }
     const urlChanged = normalizedCurrent !== preset.url || gatewayProtocolDraft !== preset.protocol;
     setGatewayCustomActive(false);
+    setGatewayEndpointOpen(false);
     setProviderDraft("compatible");
     setGatewayUrlInput(preset.url);
     setGatewayProtocolDraft(preset.protocol);
@@ -1612,6 +1637,9 @@ export function SettingsApp({ adapter, controllerRef }) {
     );
     return matched ? matched.id : "";
   }, [gatewayCustomActive, gatewayUrlInput, gatewayProtocolDraft]);
+  const isCloudPreset =
+    compatibleSelected && Boolean(activePresetId) && activePresetId !== "ollama";
+  const endpointFieldsExpanded = !isCloudPreset || gatewayEndpointOpen;
 
   const totalPages = Math.ceil(cacheData.records.length / cachePageSize);
   const clampedPage = Math.max(1, Math.min(cachePage, totalPages || 1));
@@ -1948,15 +1976,16 @@ export function SettingsApp({ adapter, controllerRef }) {
 
             {/* 2. AI 模型 */}
             <section id="model-section" hidden={activeTab !== "model"}>
-              <div class="bs-row">
+              <div class="bs-field-stack">
                 <div class="bs-row-text">
-                  <div class="bs-row-title">接口来源</div>
+                  <div class="bs-row-title">AI 服务商</div>
                   <div class="bs-row-desc">识别时发送视频标题与字幕，Key 仅保存在本机</div>
                 </div>
-                <div class="bs-seg" role="group" aria-label="接口来源">
+                <div class="bs-preset-grid" role="group" aria-label="AI 服务商">
                   <button
+                    id="preset-deepseek"
                     type="button"
-                    class="bs-seg-btn"
+                    class="bs-preset-chip"
                     aria-pressed={!compatibleSelected ? "true" : "false"}
                     onClick={(e) => {
                       if (e.isTrusted) {
@@ -1964,24 +1993,38 @@ export function SettingsApp({ adapter, controllerRef }) {
                       }
                     }}
                   >
-                    DeepSeek 官方
+                    <ProviderIcon id="deepseek" />
+                    <span>DeepSeek</span>
                   </button>
-                  <button
-                    type="button"
-                    class="bs-seg-btn"
-                    aria-pressed={compatibleSelected ? "true" : "false"}
-                    onClick={(e) => {
-                      if (e.isTrusted) {
-                        handleProviderSelect("compatible");
+                  {GATEWAY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      id={`preset-${preset.id}`}
+                      type="button"
+                      class="bs-preset-chip"
+                      aria-pressed={
+                        compatibleSelected && activePresetId === preset.id ? "true" : "false"
                       }
-                    }}
+                      onClick={handlePresetSelect(preset)}
+                    >
+                      <ProviderIcon id={preset.id} />
+                      <span>{preset.label}</span>
+                    </button>
+                  ))}
+                  <button
+                    id="preset-custom"
+                    type="button"
+                    class="bs-preset-chip"
+                    aria-pressed={compatibleSelected && activePresetId === "" ? "true" : "false"}
+                    onClick={handlePresetSelect(null)}
                   >
-                    兼容接口
+                    <ProviderIcon id="custom" />
+                    <span>自定义</span>
                   </button>
                 </div>
                 <select
                   id="provider"
-                  aria-label="模型服务"
+                  aria-label="AI 服务商"
                   hidden
                   value={providerDraft}
                   onChange={(e) => {
@@ -1990,8 +2033,8 @@ export function SettingsApp({ adapter, controllerRef }) {
                     }
                   }}
                 >
-                  <option value="deepseek">DeepSeek 官方</option>
-                  <option value="compatible">OpenAI 兼容接口</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="compatible">兼容接口</option>
                 </select>
               </div>
 
@@ -2093,128 +2136,143 @@ export function SettingsApp({ adapter, controllerRef }) {
               </div>
 
               <div id="gateway-fields" class="bs-field-stack" hidden={!compatibleSelected}>
-                <div class="bs-field">
-                  <label>常用服务商快捷预设</label>
-                  <div class="bs-preset-grid" role="group" aria-label="常用服务商预设">
-                    {GATEWAY_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        id={`preset-${preset.id}`}
-                        type="button"
-                        class="bs-preset-chip"
-                        aria-pressed={activePresetId === preset.id ? "true" : "false"}
-                        onClick={handlePresetSelect(preset)}
+                <div
+                  class={
+                    isCloudPreset ? "bs-endpoint-group is-collapsed-tail" : "bs-endpoint-group"
+                  }
+                >
+                  <button
+                    id="gateway-endpoint-toggle"
+                    type="button"
+                    class="bs-disclosure-toggle"
+                    hidden={!isCloudPreset}
+                    aria-expanded={endpointFieldsExpanded ? "true" : "false"}
+                    aria-controls="gateway-endpoint-fields"
+                    onClick={(e) => {
+                      if (e.isTrusted) {
+                        setGatewayEndpointOpen((prev) => !prev);
+                      }
+                    }}
+                  >
+                    <span class="bs-disclosure-left">
+                      <svg
+                        class="bs-disclosure-chevron"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                        focusable="false"
                       >
-                        <ProviderIcon id={preset.id} />
-                        <span>{preset.label}</span>
-                      </button>
-                    ))}
-                    <button
-                      id="preset-custom"
-                      type="button"
-                      class="bs-preset-chip"
-                      aria-pressed={activePresetId === "" ? "true" : "false"}
-                      onClick={handlePresetSelect(null)}
-                    >
-                      <ProviderIcon id="custom" />
-                      <span>自定义</span>
-                    </button>
-                  </div>
-                </div>
-                <div class="bs-row" style={{ padding: "4px 0 8px" }}>
-                  <div class="bs-row-text">
-                    <div class="bs-row-title">接口协议</div>
-                    <div class="bs-row-desc">
-                      OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口
+                        <path d="M6 3.5 10.5 8 6 12.5" />
+                      </svg>
+                      <span>自定义接口地址与协议</span>
+                    </span>
+                    <span class="bs-disclosure-meta">
+                      {gatewayProtocolDraft === "anthropic" ? "Anthropic" : "OpenAI 兼容"}
+                    </span>
+                  </button>
+                  <div
+                    id="gateway-endpoint-fields"
+                    class={isCloudPreset ? "bs-disclosure-body" : "bs-endpoint-direct"}
+                    hidden={!endpointFieldsExpanded}
+                  >
+                    <div class="bs-field">
+                      <label>接口协议</label>
+                      <div class="bs-protocol-group" role="group" aria-label="接口协议">
+                        <button
+                          id="gateway-protocol-openai"
+                          type="button"
+                          class="bs-protocol-btn"
+                          aria-pressed={gatewayProtocolDraft === "openai" ? "true" : "false"}
+                          onClick={handleProtocolSelect("openai")}
+                        >
+                          OpenAI 兼容
+                        </button>
+                        <button
+                          id="gateway-protocol-anthropic"
+                          type="button"
+                          class="bs-protocol-btn"
+                          aria-pressed={gatewayProtocolDraft === "anthropic" ? "true" : "false"}
+                          onClick={handleProtocolSelect("anthropic")}
+                        >
+                          Anthropic
+                        </button>
+                      </div>
+                      <div class="bs-row-desc" style={{ marginTop: "5px" }}>
+                        OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口
+                      </div>
+                    </div>
+                    <div class="bs-field">
+                      <label for="gateway-url">接口地址（Base URL，以 /v1 结尾）</label>
+                      <input
+                        id="gateway-url"
+                        ref={gatewayUrlRef}
+                        type="text"
+                        class="bs-input"
+                        placeholder="https://api.openai.com/v1 或 http://192.168.1.10:3000/v1"
+                        value={gatewayUrlInput}
+                        onInput={(e) => {
+                          setGatewayCustomActive(false);
+                          setGatewayUrlInput(e.currentTarget.value);
+                        }}
+                        onChange={(e) => {
+                          if (!e.isTrusted || !readyRef.current) {
+                            return;
+                          }
+                          const raw = e.currentTarget.value;
+                          setGatewayUrlInput(raw);
+                          if (!raw.trim()) {
+                            setGatewayCustomActive(true);
+                            setGatewayModels([]);
+                            setGatewayEndpoints({});
+                            setGatewayChoice("");
+                            setGatewayModelInput("");
+                            setNoticeState({ text: "", error: false });
+                            void savePatch("gateway", async () => ({
+                              settings: {
+                                modelProvider: "compatible",
+                                gatewayUrl: "",
+                                gatewayModel: "",
+                                gatewayEndpoint: "",
+                              },
+                            }));
+                            return;
+                          }
+                          try {
+                            const base = gatewayBase(raw);
+                            setNoticeState({ text: "", error: false });
+                            void savePatch("gateway", async () => ({
+                              settings: {
+                                modelProvider: "compatible",
+                                gatewayUrl: base,
+                                gatewayModel: gatewayModelInput.trim(),
+                                gatewayProtocol: gatewayProtocolDraft,
+                                gatewayNoKey: gatewayNoKeyDraft,
+                                gatewayEndpoint: "",
+                              },
+                            }));
+                          } catch {
+                            // Incomplete URL; keep draft until valid.
+                          }
+                        }}
+                      />
+                      <div
+                        id="gateway-http-hint"
+                        class="bs-row-desc"
+                        style={{ marginTop: "6px" }}
+                        hidden={!gatewayIsHttp}
+                      >
+                        {gatewayNoKeyDraft
+                          ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务"
+                          : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"}
+                      </div>
                     </div>
                   </div>
-                  <div class="bs-seg" role="group" aria-label="接口协议">
-                    <button
-                      id="gateway-protocol-openai"
-                      type="button"
-                      class="bs-seg-btn"
-                      aria-pressed={gatewayProtocolDraft === "openai" ? "true" : "false"}
-                      onClick={handleProtocolSelect("openai")}
-                    >
-                      OpenAI 兼容
-                    </button>
-                    <button
-                      id="gateway-protocol-anthropic"
-                      type="button"
-                      class="bs-seg-btn"
-                      aria-pressed={gatewayProtocolDraft === "anthropic" ? "true" : "false"}
-                      onClick={handleProtocolSelect("anthropic")}
-                    >
-                      Anthropic
-                    </button>
-                  </div>
                 </div>
-                <div class="bs-field">
-                  <label for="gateway-url">接口地址（Base URL，以 /v1 结尾）</label>
-                  <input
-                    id="gateway-url"
-                    ref={gatewayUrlRef}
-                    type="text"
-                    class="bs-input"
-                    placeholder="https://api.openai.com/v1 或 http://192.168.1.10:3000/v1"
-                    value={gatewayUrlInput}
-                    onInput={(e) => {
-                      setGatewayCustomActive(false);
-                      setGatewayUrlInput(e.currentTarget.value);
-                    }}
-                    onChange={(e) => {
-                      if (!e.isTrusted || !readyRef.current) {
-                        return;
-                      }
-                      const raw = e.currentTarget.value;
-                      setGatewayUrlInput(raw);
-                      if (!raw.trim()) {
-                        setGatewayCustomActive(true);
-                        setGatewayModels([]);
-                        setGatewayEndpoints({});
-                        setGatewayChoice("");
-                        setGatewayModelInput("");
-                        setNoticeState({ text: "", error: false });
-                        void savePatch("gateway", async () => ({
-                          settings: {
-                            modelProvider: "compatible",
-                            gatewayUrl: "",
-                            gatewayModel: "",
-                            gatewayEndpoint: "",
-                          },
-                        }));
-                        return;
-                      }
-                      try {
-                        const base = gatewayBase(raw);
-                        setNoticeState({ text: "", error: false });
-                        void savePatch("gateway", async () => ({
-                          settings: {
-                            modelProvider: "compatible",
-                            gatewayUrl: base,
-                            gatewayModel: gatewayModelInput.trim(),
-                            gatewayProtocol: gatewayProtocolDraft,
-                            gatewayNoKey: gatewayNoKeyDraft,
-                            gatewayEndpoint: "",
-                          },
-                        }));
-                      } catch {
-                        // Incomplete URL; keep draft until valid.
-                      }
-                    }}
-                  />
-                  <div
-                    id="gateway-http-hint"
-                    class="bs-row-desc"
-                    style={{ marginTop: "6px" }}
-                    hidden={!gatewayIsHttp}
-                  >
-                    {gatewayNoKeyDraft
-                      ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务"
-                      : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"}
-                  </div>
-                </div>
-                <div class="bs-field">
+                <div class="bs-field" style={{ order: 1 }}>
                   <div class="bs-field-head">
                     <label for="gateway-key" style={{ marginBottom: 0 }}>
                       API Key
@@ -2258,7 +2316,7 @@ export function SettingsApp({ adapter, controllerRef }) {
                     当前接口免 Key 调用（适用于 Ollama 等本地服务），请求不附带认证头
                   </div>
                 </div>
-                <div class="bs-field">
+                <div class="bs-field" style={{ order: 2 }}>
                   <label for="gateway-choices">选择模型</label>
                   <div class="bs-input-row bs-model-row">
                     <select
@@ -2344,7 +2402,7 @@ export function SettingsApp({ adapter, controllerRef }) {
                     {gatewayTestResult.text}
                   </div>
                 </div>
-                <div class="bs-row-desc">
+                <div class="bs-row-desc" style={{ order: 4 }}>
                   开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）
                 </div>
               </div>
@@ -2579,18 +2637,13 @@ export function SettingsApp({ adapter, controllerRef }) {
                     </button>
                   </div>
                 </div>
-                <div class="bs-row" style={{ padding: "4px 0 8px" }}>
-                  <div class="bs-row-text">
-                    <div class="bs-row-title">接口协议</div>
-                    <div class="bs-row-desc">
-                      OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions
-                    </div>
-                  </div>
-                  <div class="bs-seg" role="group" aria-label="转写接口协议">
+                <div class="bs-field">
+                  <label>接口协议</label>
+                  <div class="bs-protocol-group" role="group" aria-label="转写接口协议">
                     <button
                       id="asr-protocol-openai-audio"
                       type="button"
-                      class="bs-seg-btn"
+                      class="bs-protocol-btn"
                       aria-pressed={asrApiProtocolDraft === "openai_audio" ? "true" : "false"}
                       onClick={handleAsrProtocolSelect("openai_audio")}
                     >
@@ -2599,12 +2652,15 @@ export function SettingsApp({ adapter, controllerRef }) {
                     <button
                       id="asr-protocol-chat-audio"
                       type="button"
-                      class="bs-seg-btn"
+                      class="bs-protocol-btn"
                       aria-pressed={asrApiProtocolDraft === "chat_audio" ? "true" : "false"}
                       onClick={handleAsrProtocolSelect("chat_audio")}
                     >
                       Chat Audio
                     </button>
+                  </div>
+                  <div class="bs-row-desc" style={{ marginTop: "5px" }}>
+                    OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions
                   </div>
                 </div>
                 <div class="bs-field">

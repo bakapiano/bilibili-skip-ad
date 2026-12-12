@@ -224,12 +224,33 @@ test("gateway provider preset chips render local decorative inline SVG logos wit
       saveSettings: async () => publicSettings(validateSettings({ modelProvider: "compatible" })),
     });
     const chips = [
-      ...dom.window.document.querySelectorAll("#gateway-fields .bs-preset-grid .bs-preset-chip"),
+      ...dom.window.document.querySelectorAll("#model-section .bs-preset-grid .bs-preset-chip"),
     ];
-    const expectedIds = [...GATEWAY_PRESETS.map((preset) => preset.id), "custom"];
+    const expectedIds = ["deepseek", ...GATEWAY_PRESETS.map((preset) => preset.id), "custom"];
     assert.deepEqual(
       chips.map((chip) => chip.id),
       expectedIds.map((id) => `preset-${id}`),
+    );
+    assert.equal(
+      dom.window.document.querySelectorAll("#model-section .bs-seg").length,
+      0,
+      "Model provider section should use unified preset chips and field protocol buttons without .bs-seg",
+    );
+    assert.equal(
+      dom.window.document.querySelectorAll("#gateway-fields .bs-row, #asr-api-fields .bs-row")
+        .length,
+      0,
+      "Gateway and ASR API forms should render protocol inside .bs-field without .bs-row dividers",
+    );
+    assert.equal(
+      dom.window.document.querySelectorAll("#gateway-fields .bs-protocol-btn").length,
+      2,
+      "Gateway protocol should render two unified .bs-protocol-btn buttons",
+    );
+    assert.equal(
+      dom.window.document.querySelectorAll("#asr-api-fields .bs-protocol-btn").length,
+      2,
+      "ASR API protocol should render two unified .bs-protocol-btn buttons",
     );
     const seenPaths = new Set();
     for (const chip of chips) {
