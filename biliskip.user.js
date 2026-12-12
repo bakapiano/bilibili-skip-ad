@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.1.3.1
+// @version      1.2.0.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -7534,13 +7534,24 @@ FunASR 模型开源协议
     const manualVisit = /* @__PURE__ */ new Set();
     const autoAttempted = /* @__PURE__ */ new Set();
     let seekIntent = null;
+    let settingCurrentTime = false;
     let externalSeek = false;
     let pendingMarkStart = null;
     let previewSkipIndex = -1;
+    let editingActive = false;
+    let editingHeartbeatAt = 0;
+    let editingExitSeq = 0;
+    const EDITING_TTL_MS = 2500;
     let markButton = null;
     let cancelMarkButton = null;
     let markToast = null;
     let markToastTimer = null;
+    let editPill = null;
+    let editPillTitle = null;
+    let editPillSub = null;
+    let editPillJump = null;
+    let editPillSig = "";
+    let editPillActiveSeg = null;
     const host = document.createElement("div");
     host.id = hostId;
     host.hidden = true;
@@ -7625,6 +7636,131 @@ FunASR 模型开源协议
       markToastTimer = setTimeout(() => {
         clearMarkToast();
       }, 2800);
+    }
+    function clearEditPill() {
+      editPill?.remove();
+      editPill = null;
+      editPillTitle = null;
+      editPillSub = null;
+      editPillJump = null;
+      editPillSig = "";
+      editPillActiveSeg = null;
+    }
+    function exitEditMode({ cancelPending = false } = {}) {
+      editingActive = false;
+      editingHeartbeatAt = 0;
+      if (cancelPending && pendingMarkStart !== null) {
+        setPendingMark(null);
+      }
+      ignored.clear();
+      manualVisit.clear();
+      editingExitSeq++;
+      render();
+    }
+    function syncEditPill(activeSeg) {
+      const editingMode = isEditingSuppressed();
+      const area = video?.closest?.(".bpx-player-video-area") || video?.closest?.(".bpx-player-container") || null;
+      if (!ref || !editingMode || !area) {
+        clearEditPill();
+        return;
+      }
+      if (!editPill) {
+        const pill = document.createElement("div");
+        pill.className = "biliskip-edit-pill";
+        pill.setAttribute("role", "status");
+        pill.setAttribute("aria-live", "polite");
+        const dot = document.createElement("span");
+        dot.className = "biliskip-edit-pill-dot";
+        dot.setAttribute("aria-hidden", "true");
+        dot.style.cssText = "width:7px;height:7px;border-radius:999px;background:#ffb547;box-shadow:0 0 8px rgba(255,181,71,0.8);flex:none";
+        const textWrap = document.createElement("span");
+        textWrap.className = "biliskip-edit-pill-text";
+        textWrap.style.cssText = "display:inline-flex;align-items:center;gap:6px;white-space:nowrap";
+        const titleEl = document.createElement("span");
+        titleEl.style.cssText = "font-weight:600;color:#ffd166";
+        const subEl = document.createElement("span");
+        subEl.style.cssText = "color:rgba(255,255,255,0.72);font-weight:400";
+        textWrap.append(titleEl, subEl);
+        const jumpBtn = document.createElement("button");
+        jumpBtn.type = "button";
+        jumpBtn.className = "biliskip-edit-pill-jump";
+        jumpBtn.textContent = "跳至结束";
+        jumpBtn.hidden = true;
+        jumpBtn.style.cssText = "display:none;align-items:center;justify-content:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,181,71,0.85);background:#ffb547;color:#18191c;font:600 11.5px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;cursor:pointer;white-space:nowrap;flex:none";
+        jumpBtn.addEventListener("mousedown", (event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+          event.stopPropagation();
+        });
+        jumpBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          if (!event.isTrusted || !video || !editPillActiveSeg) {
+            return;
+          }
+          jumpBtn.blur?.();
+          editingActive = true;
+          editingHeartbeatAt = Date.now();
+          const targetEnd = Math.min(video.duration || editPillActiveSeg.end, editPillActiveSeg.end);
+          seekTo(Math.max(0, targetEnd), "inspect");
+          host.dataset.lastAction = "inspect";
+          render();
+        });
+        const exitBtn = document.createElement("button");
+        exitBtn.type = "button";
+        exitBtn.className = "biliskip-edit-pill-exit";
+        exitBtn.textContent = "退出";
+        exitBtn.setAttribute("aria-label", "退出编辑模式，恢复自动跳过");
+        exitBtn.style.cssText = "display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#f3f4f6;font:500 11.5px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;cursor:pointer;white-space:nowrap;flex:none";
+        exitBtn.addEventListener("mousedown", (event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+          event.stopPropagation();
+        });
+        exitBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          if (!event.isTrusted) {
+            return;
+          }
+          exitBtn.blur?.();
+          exitEditMode({ cancelPending: true });
+        });
+        for (const evt of ["pointerdown", "mousedown", "click", "dblclick"]) {
+          pill.addEventListener(evt, (event) => {
+            event.stopPropagation();
+          });
+        }
+        pill.append(dot, textWrap, jumpBtn, exitBtn);
+        editPill = pill;
+        editPillTitle = titleEl;
+        editPillSub = subEl;
+        editPillJump = jumpBtn;
+        editPillSig = "";
+      }
+      if (editPill.parentElement !== area) {
+        if (typeof globalThis.getComputedStyle === "function" && globalThis.getComputedStyle(area).position === "static") {
+          area.style.position = "relative";
+        }
+        area.append(editPill);
+      }
+      editPillActiveSeg = activeSeg || null;
+      const inAd = Boolean(activeSeg);
+      const capturing = pendingMarkStart !== null;
+      const autoSkipOn = Boolean(settings.autoSkip);
+      const nextSig = `${inAd}:${capturing}:${autoSkipOn}`;
+      if (nextSig !== editPillSig) {
+        editPillSig = nextSig;
+        editPill.className = inAd ? "biliskip-edit-pill is-in-ad" : "biliskip-edit-pill";
+        editPill.style.cssText = "position:absolute;left:14px;bottom:62px;z-index:76;pointer-events:auto;display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 8px 0 11px;border-radius:999px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#f3f4f6;font:500 12px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;white-space:nowrap;user-select:none;-webkit-user-select:none;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;" + (inAd ? "background:rgba(34,24,12,0.92);border:1px solid rgba(255,181,71,0.85);box-shadow:0 6px 22px rgba(0,0,0,0.44),0 0 14px rgba(255,181,71,0.28);" : "background:rgba(20,21,24,0.84);border:1px solid rgba(255,181,71,0.38);box-shadow:0 6px 18px rgba(0,0,0,0.36);");
+        editPillTitle.textContent = inAd ? "正在核对广告区间" : capturing ? "打点中" : "编辑中";
+        editPillSub.textContent = autoSkipOn ? "已暂停自动跳过" : "";
+        editPillSub.hidden = !autoSkipOn;
+        editPillJump.hidden = !inAd;
+        editPillJump.style.display = inAd ? "inline-flex" : "none";
+      }
     }
     function removeMarkButtons() {
       markButton?.remove();
@@ -7739,6 +7875,25 @@ FunASR 模型开源协议
       cancelMarkButton.hidden = !capturing;
       cancelMarkButton.style.display = capturing ? "inline-flex" : "none";
       const panelBtn = controls.querySelector?.(".biliskip-player-button");
+      if (panelBtn) {
+        const editingMode = isEditingSuppressed();
+        panelBtn.classList?.toggle?.("is-editing-mode", editingMode);
+        let editDot = panelBtn.querySelector?.(".biliskip-player-edit-dot");
+        if (editingMode) {
+          if (panelBtn.style.position !== "relative") {
+            panelBtn.style.position = "relative";
+          }
+          if (!editDot) {
+            editDot = document.createElement("span");
+            editDot.className = "biliskip-player-edit-dot";
+            editDot.setAttribute("aria-hidden", "true");
+            editDot.style.cssText = "position:absolute;top:1px;right:2px;width:6px;height:6px;border-radius:999px;background:#ffb547;box-shadow:0 0 0 1.5px rgba(20,21,24,0.85);pointer-events:none";
+            panelBtn.append(editDot);
+          }
+        } else if (editDot) {
+          editDot.remove();
+        }
+      }
       if (markButton.parentElement !== controls) {
         if (panelBtn && panelBtn.parentElement === controls) {
           panelBtn.before(markButton);
@@ -7803,12 +7958,22 @@ FunASR 模型开源协议
     function seekTo(target, kind) {
       seekIntent = { video, target, kind, route: ref.route };
       externalSeek = false;
-      video.currentTime = target;
+      settingCurrentTime = true;
+      try {
+        video.currentTime = target;
+      } finally {
+        settingCurrentTime = false;
+      }
     }
     function isOwnSeek() {
-      return Boolean(
-        seekIntent && seekIntent.video === video && seekIntent.route === ref?.route && Math.abs(video.currentTime - seekIntent.target) <= 0.35
-      );
+      if (!seekIntent || seekIntent.video !== video || seekIntent.route !== ref?.route) {
+        return false;
+      }
+      if (settingCurrentTime) {
+        return true;
+      }
+      const tolerance = seekIntent.kind === "preview" || seekIntent.kind === "inspect" ? 2 : 0.35;
+      return Math.abs(video.currentTime - seekIntent.target) <= tolerance;
     }
     function seeking() {
       if (!isOwnSeek()) {
@@ -7884,6 +8049,11 @@ FunASR 模型开源协议
       const previous = settings.autoSkip;
       settings.autoSkip = value;
       if (value) {
+        if (editingActive) {
+          editingExitSeq++;
+        }
+        editingActive = false;
+        editingHeartbeatAt = 0;
         ignored.clear();
         completed.clear();
         manualVisit.clear();
@@ -8247,12 +8417,19 @@ FunASR 模型开源协议
       }
       flushMutationQueue(epoch);
     }
+    function isEditingSuppressed() {
+      if (editingActive && editingHeartbeatAt > 0 && Date.now() - editingHeartbeatAt > EDITING_TTL_MS) {
+        editingActive = false;
+        editingHeartbeatAt = 0;
+      }
+      return editingActive || pendingMarkStart !== null;
+    }
     function render() {
       if (valid() && manualVisit.size && state.record?.segments) {
         const time = video.currentTime;
         for (const index of [...manualVisit]) {
           const item = state.record.segments[index];
-          if (!item || time < item.start || time >= item.end) {
+          if (!item || time < item.start && !ignored.has(index) || time >= item.end) {
             manualVisit.delete(index);
           }
         }
@@ -8260,7 +8437,8 @@ FunASR 模型开源协议
       const segment = currentSegment();
       const segmentIndex = segment && state.record ? state.record.segments.indexOf(segment) : -1;
       const forcePreviewSkip = previewSkipIndex >= 0 && previewSkipIndex === segmentIndex;
-      if (segment && (settings.autoSkip || forcePreviewSkip) && valid() && !video.paused && !video.seeking && !externalSeek && !completed.has(segmentIndex) && !manualVisit.has(segmentIndex) && P3.automatic(state.record, segment, settings.confidenceThreshold)) {
+      const suppressedByEditing = isEditingSuppressed();
+      if (segment && (settings.autoSkip && !suppressedByEditing || forcePreviewSkip) && valid() && !video.paused && !video.seeking && !externalSeek && !completed.has(segmentIndex) && !manualVisit.has(segmentIndex) && P3.automatic(state.record, segment, settings.confidenceThreshold)) {
         if (forcePreviewSkip) {
           previewSkipIndex = -1;
         }
@@ -8280,6 +8458,7 @@ FunASR 模型开源协议
       const netInfo = markerRecord ? P3.netDuration?.(markerRecord, settings.confidenceThreshold) || null : null;
       timeline.sync(markerRecord, video, markerSegments, netInfo, pendingMarkStart);
       syncMarkButtons();
+      syncEditPill(activeVisibleSegment());
       if (state.metrics) {
         host.dataset.apiCalls = String(state.metrics.apiCalls);
         host.dataset.cacheHits = String(state.metrics.cacheHits);
@@ -8316,6 +8495,7 @@ FunASR 模型开源协议
     function snapshot() {
       const busy = loading || analyzing || uploading;
       const activeSeg = activeVisibleSegment();
+      const editingMode = isEditingSuppressed();
       return {
         ...state,
         activityId,
@@ -8331,6 +8511,9 @@ FunASR 模型开源协议
         uploading,
         recordToken: state.record ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}` : "",
         pendingMarkStart,
+        editingActive,
+        editingMode,
+        editingExitSeq,
         player: {
           ready: valid() && !video.seeking,
           canSkip: Boolean(currentSegment() && !video?.seeking),
@@ -8340,13 +8523,30 @@ FunASR 模型开源协议
           currentTime: video?.currentTime || 0,
           duration: Number.isFinite(video?.duration) ? video.duration : 0,
           paused: video?.paused ?? true,
-          pendingMarkStart
+          pendingMarkStart,
+          editingActive,
+          editingMode,
+          editingExitSeq
         }
       };
     }
     function control(data) {
       tick();
       if (data.action === "state") {
+        if (typeof data.editing === "boolean") {
+          const staleExit = typeof data.editingExitSeq === "number" && data.editingExitSeq < editingExitSeq;
+          if (data.editing && !staleExit) {
+            editingActive = true;
+            editingHeartbeatAt = Date.now();
+          } else if (!data.editing && !staleExit) {
+            const wasEditing = editingActive;
+            editingActive = false;
+            editingHeartbeatAt = 0;
+            if (wasEditing) {
+              render();
+            }
+          }
+        }
         return snapshot();
       }
       const fail2 = (code, text) => {
@@ -8354,6 +8554,19 @@ FunASR 模型开源协议
       };
       if (!ref || data.route !== ref.route) {
         fail2("SENDER", "视频已切换，请等待弹窗更新后重试。");
+      }
+      if (data.action === "SET_EDITING_STATE" || data.action === "setEditingState") {
+        if (data.active) {
+          editingActive = true;
+          editingHeartbeatAt = Date.now();
+          render();
+        } else {
+          exitEditMode({ cancelPending: Boolean(data.cancelPending) });
+        }
+        return snapshot();
+      }
+      if (editingActive && ["edit", "captureEdge", "inspectEdge", "INSPECT_EDGE"].includes(data.action)) {
+        editingHeartbeatAt = Date.now();
       }
       if (data.action === "cancel") {
         cancelAnalysis();
@@ -8438,9 +8651,17 @@ FunASR 模型开源协议
           if (data.action === "jump") {
             jump(state.record.segments[index]);
           } else {
+            previewSkipIndex = -1;
+            editingActive = true;
+            editingHeartbeatAt = Date.now();
             ignored.add(index);
+            manualVisit.add(index);
             lastSkip = null;
             seekTo(Math.max(0, state.record.segments[index].start - 2), "preview");
+            if (typeof video.play === "function") {
+              Promise.resolve(video.play()).catch(() => {
+              });
+            }
             host.dataset.lastAction = "preview";
             render();
           }
@@ -8480,6 +8701,9 @@ FunASR 模型开源协议
             video.pause();
           }
           previewSkipIndex = -1;
+          editingActive = true;
+          editingHeartbeatAt = Date.now();
+          ignored.add(index);
           manualVisit.add(index);
           lastSkip = null;
           const target = edge === "end" ? Math.min(video.duration, Math.max(0, seg.end)) : Math.max(0, seg.start);
@@ -8647,9 +8871,12 @@ FunASR 模型开源协议
           pendingMarkStart = next?.route ? loadPendingMark(next.route) : null;
         }
         previewSkipIndex = -1;
+        editingActive = false;
+        editingHeartbeatAt = 0;
         mutationQueue = [];
         mutationSeq++;
         clearMarkToast();
+        clearEditPill();
         awaitMedia = Boolean(
           ref && candidate && candidate === video && candidate.currentSrc === observedSource && mediaRoute !== next?.route
         );
@@ -8787,10 +9014,13 @@ FunASR 模型开源协议
         ref = null;
         pendingMarkStart = null;
         previewSkipIndex = -1;
+        editingActive = false;
+        editingHeartbeatAt = 0;
         mutationQueue = [];
         mutationSeq++;
         clearInterval(interval);
         clearMarkToast();
+        clearEditPill();
         removeMarkButtons();
         abort.abort();
         unsubscribe();
@@ -8846,7 +9076,56 @@ FunASR 模型开源协议
     let editSeq = 0;
     let editFlushing = false;
     let queuedEdit = null;
+    let lastNotifiedEditing = false;
+    let seenEditingExitSeq = 0;
     let disposed = false;
+    function reconcileExternalEditExit(snap) {
+      const seq = Number(snap?.editingExitSeq ?? snap?.player?.editingExitSeq ?? 0);
+      if (Number.isFinite(seq) && seq > seenEditingExitSeq) {
+        seenEditingExitSeq = seq;
+        const stillEditing = Boolean(snap?.editingActive || snap?.editingMode);
+        if (!stillEditing && (openEditIndex >= 0 || lastNotifiedEditing)) {
+          openEditIndex = -1;
+          lastNotifiedEditing = false;
+          return true;
+        }
+      }
+      return false;
+    }
+    function isPanelEditingActive() {
+      return openEditIndex >= 0 || Boolean(current?.editingActive);
+    }
+    function isEditingMode() {
+      const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+      const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
+      return isPanelEditingActive() || Boolean(current?.editingMode) || hasPending;
+    }
+    function syncEditingState(nextActive, { force = false } = {}) {
+      const normalized = Boolean(nextActive);
+      if (!force && normalized === lastNotifiedEditing) {
+        return;
+      }
+      lastNotifiedEditing = normalized;
+      if (!current?.video || !active) {
+        return;
+      }
+      Promise.resolve(
+        command(active.tabId, {
+          type: "BILISKIP_CONTROL",
+          action: "SET_EDITING_STATE",
+          route: current.video.route,
+          active: normalized
+        })
+      ).then((res) => {
+        if (!disposed && res?.ok && res.data) {
+          const seq = Number(res.data.editingExitSeq ?? res.data.player?.editingExitSeq ?? 0);
+          if (Number.isFinite(seq) && seq > seenEditingExitSeq) {
+            seenEditingExitSeq = seq;
+          }
+        }
+      }).catch(() => {
+      });
+    }
     function clearProblemTimer() {
       if (problemTimer) {
         globalThis.clearTimeout?.(problemTimer);
@@ -9029,6 +9308,7 @@ FunASR 模型开源协议
       } else if (openEditIndex >= current.record.segments.length) {
         openEditIndex = -1;
       }
+      syncEditingState(isPanelEditingActive());
       renderedRoute = route;
       recordRendered = token;
       editControls = [];
@@ -9102,7 +9382,7 @@ FunASR 模型开源协议
           });
           mark.addEventListener("click", (event) => {
             if (event.isTrusted) {
-              run("previewSkip", index);
+              run("preview", index);
             }
           });
           $2("meter").append(mark);
@@ -9128,7 +9408,7 @@ FunASR 模型开源协议
             });
             flag.addEventListener("click", (event) => {
               if (event.isTrusted) {
-                run("previewSkip", index);
+                run("preview", index);
               }
             });
             meterFlags.append(flag);
@@ -9170,7 +9450,7 @@ FunASR 模型开源协议
         const actions = document.createElement("div");
         actions.className = "segment-actions";
         const segmentButtons = [
-          ["previewSkip", "试听跳过", `试听跳过第 ${index + 1} 段广告`, "", "play"],
+          ["preview", "试听", `试听第 ${index + 1} 段广告边界`, "", "play"],
           ["jump", "跳至结束", `跳至第 ${index + 1} 段结束`, "", "jump"]
         ];
         for (const [action, label, accessibleLabel, cls, iconKey] of segmentButtons) {
@@ -9195,7 +9475,16 @@ FunASR 模型开源协议
         editToggle.setAttribute("aria-label", `微调第 ${index + 1} 段起止边界`);
         editToggle.addEventListener("click", (event) => {
           if (event.isTrusted) {
-            openEditIndex = openEditIndex === index ? -1 : index;
+            const nextOpen = openEditIndex === index ? -1 : index;
+            openEditIndex = nextOpen;
+            if (nextOpen < 0 && current) {
+              current = {
+                ...current,
+                editingActive: false,
+                editingMode: Number.isFinite(current.pendingMarkStart) && current.pendingMarkStart >= 0
+              };
+            }
+            syncEditingState(nextOpen >= 0, { force: nextOpen < 0 });
             renderRecords(true);
             render();
           }
@@ -9629,6 +9918,19 @@ FunASR 模型开源协议
       }
       $2("toggle").textContent = "自动跳过";
       $2("toggle").setAttribute("aria-checked", String(Boolean(settings.autoSkip)));
+      const editingModeActive = available && isEditingMode();
+      const autoSkipWrap = $2("auto-skip-wrap");
+      if (autoSkipWrap) {
+        autoSkipWrap.hidden = editingModeActive;
+      }
+      const editModePill = $2("edit-mode-pill");
+      if (editModePill) {
+        editModePill.hidden = !editingModeActive;
+      }
+      const exitEditBtn = $2("exit-edit-mode");
+      if (exitEditBtn) {
+        exitEditBtn.disabled = busy;
+      }
       const canSkip = !busy && Boolean(current?.player?.canSkip);
       const canUndo = !busy && Boolean(current?.player?.canUndo);
       $2("skip").disabled = !canSkip;
@@ -9637,7 +9939,7 @@ FunASR 模型开源协议
       $2("undo").hidden = !canUndo;
       const playbackBar = $2("playback-bar");
       if (playbackBar) {
-        playbackBar.hidden = openEditIndex >= 0 || !canSkip && !canUndo;
+        playbackBar.hidden = editingModeActive || !canSkip && !canUndo;
         const hint = $2("playback-hint");
         if (hint) {
           const activeSeg = current?.player?.activeSegment;
@@ -9702,9 +10004,17 @@ FunASR 模型开源协议
       polling = true;
       const started = epoch;
       try {
-        const result = await page("state");
+        const result = await page("state", void 0, {
+          editing: isPanelEditingActive(),
+          editingExitSeq: seenEditingExitSeq
+        });
         if (started === epoch && !editFlushing && !queuedEdit) {
           current = result;
+          const exitedExternally = reconcileExternalEditExit(result);
+          lastNotifiedEditing = isPanelEditingActive();
+          if (exitedExternally) {
+            renderRecords(true);
+          }
           if (problem && (problemUntil === 0 || Date.now() >= problemUntil)) {
             setProblem("");
           }
@@ -9803,6 +10113,8 @@ FunASR 模型开源协议
       render();
       try {
         current = await page(action, index, extra);
+        reconcileExternalEditExit(current);
+        lastNotifiedEditing = isPanelEditingActive();
       } catch (error) {
         setProblem(error.message);
       } finally {
@@ -9845,6 +10157,30 @@ FunASR 模型开源协议
         render();
       }
     });
+    $2("exit-edit-mode")?.addEventListener("click", async (event) => {
+      if (!event.isTrusted || !current?.video) {
+        return;
+      }
+      const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+      const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
+      openEditIndex = -1;
+      lastNotifiedEditing = false;
+      if (current) {
+        current = {
+          ...current,
+          editingActive: false,
+          editingMode: false,
+          pendingMarkStart: null,
+          player: current.player ? { ...current.player, editingActive: false, editingMode: false, pendingMarkStart: null } : current.player
+        };
+      }
+      renderRecords(true);
+      render();
+      if (hasPending) {
+        await run("markCancel");
+      }
+      await run("SET_EDITING_STATE", void 0, { active: false });
+    });
     background({ type: "GET_ACTIVE" }).then(async (data) => {
       if (disposed) {
         return;
@@ -9858,6 +10194,7 @@ FunASR 模型开源协议
     });
     const interval = setInterval(poll, 500);
     return () => {
+      syncEditingState(false, { force: isPanelEditingActive() });
       disposed = true;
       epoch++;
       queuedEdit = null;
@@ -9991,16 +10328,35 @@ FunASR 模型开源协议
         <h1>BiliSkip</h1>
         <span id="source">本地优先</span>
         <div class="header-controls">
-          <button
-            id="toggle"
-            class="skip-switch"
-            role="switch"
-            aria-checked="false"
-            type="button"
-            disabled
+          <div id="auto-skip-wrap" class="auto-skip-wrap">
+            <button
+              id="toggle"
+              class="skip-switch"
+              role="switch"
+              aria-checked="false"
+              type="button"
+              disabled
+            >
+              自动跳过
+            </button>
+          </div>
+          <div
+            id="edit-mode-pill"
+            class="edit-mode-pill"
+            title="编辑中已暂停自动跳过，点击退出恢复"
+            hidden
           >
-            自动跳过
-          </button>
+            <span class="edit-mode-dot" aria-hidden="true"></span>
+            <span class="edit-mode-label">编辑中</span>
+            <button
+              id="exit-edit-mode"
+              class="edit-mode-exit"
+              type="button"
+              aria-label="退出编辑模式，恢复自动跳过"
+            >
+              退出
+            </button>
+          </div>
           <button id="options" class="icon-ghost" type="button" title="设置">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path
@@ -10226,6 +10582,67 @@ h1 {
   align-items: center;
   gap: 6px;
   flex: none;
+}
+.auto-skip-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.edit-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 3px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+.edit-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--amber);
+  flex: none;
+}
+.edit-mode-label {
+  line-height: 1;
+}
+.edit-mode-exit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 181, 71, 0.22);
+  color: var(--amber-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.edit-mode-exit:hover:enabled {
+  background: var(--amber);
+  border-color: transparent;
+  color: #18191c;
+}
+:root[data-theme="light"] .edit-mode-exit,
+:host([data-theme="light"]) .edit-mode-exit {
+  background: rgba(245, 158, 11, 0.2);
+  color: #92400e;
+}
+:root[data-theme="light"] .edit-mode-exit:hover:enabled,
+:host([data-theme="light"]) .edit-mode-exit:hover:enabled {
+  background: #f59e0b;
+  color: #ffffff;
 }
 button {
   min-width: 0;
@@ -11830,7 +12247,7 @@ ${extraCss}</style>
         return text && text !== "广告" ? text : "";
       }
       function computeModel(snap) {
-        if (!snap?.video) {
+        if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
           return null;
         }
         const skip = snap.player?.lastSkip;
@@ -13073,7 +13490,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.1.3";
+  var BUILD_VERSION = "1.2.0";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
