@@ -17,7 +17,7 @@
 [![广告片段](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsegments&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 [![节省时间](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsaved-time&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 
-[官网](https://biliskipad.bakapiano.com/) | [核心亮点](#核心亮点) | [安装与使用](#安装与使用) | [使用说明](docs/extension.md) | [更新日志](docs/releases/1.2.0.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
+[官网](https://biliskipad.bakapiano.com/) | [核心亮点](#核心亮点) | [安装与使用](#安装与使用) | [使用说明](docs/extension.md) | [更新日志](docs/releases/1.2.1.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
 
 </div>
 
@@ -28,7 +28,7 @@
 | [Greasy Fork 安装](https://greasyfork.org/zh-CN/scripts/597956-biliskip-ai-%E5%B9%BF%E5%91%8A%E8%B7%B3%E8%BF%87) | [Chrome 应用商店](https://chromewebstore.google.com/detail/oebfplajlnbkabikbcadhhjhjdijahjk) | [下载 ZIP](https://biliskipad.bakapiano.com/downloads/biliskip.zip) / [校验值](https://biliskipad.bakapiano.com/downloads/biliskip.zip.sha256) |
 | Tampermonkey 5.4+，支持 Chrome / Edge 等浏览器                                                                   | 工具栏弹窗、独立设置页与原生进度条标记                                                       | 解压后加载，或直接加载仓库 `extension/` 目录                                                                                                   |
 
-> 当前源码版本：扩展 **1.2.0**，油猴 **1.2.0.1**。官网、Chrome 应用商店与 Greasy Fork 按各自发布流程同步更新。
+> 当前源码版本：扩展 **1.2.1**，油猴 **1.2.1.1**。官网、Chrome 应用商店与 Greasy Fork 按各自发布流程同步更新。
 
 <details>
 <summary>统计口径说明</summary>
