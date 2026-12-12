@@ -1,7 +1,7 @@
 import { DEFAULT_PET_SETTINGS } from "./pet-config.js";
 
 export const MODEL = "deepseek-flash";
-export const BUILD_VERSION = "1.1.3";
+export const BUILD_VERSION = "1.2.0";
 export const SETTINGS_VERSION = 2;
 export const DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
 export const DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
