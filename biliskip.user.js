@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.2.0.1
+// @version      1.2.1.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -13490,7 +13490,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.2.0";
+  var BUILD_VERSION = "1.2.1";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -19241,7 +19241,7 @@ Content-Type: ${safeType}\r
   };
 
   // ui/settings.css
-  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: flex;\n  gap: 2px;\n  padding: 5px 8px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  flex: 1 1 0;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 2px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
+  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-deepseek: #7a94ff;\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-deepseek: #4d6bfe;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: flex;\n  gap: 2px;\n  padding: 5px 8px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  flex: 1 1 0;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 2px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-protocol-group {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-protocol-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 29px;\n  padding: 0 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-protocol-btn:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-protocol-btn[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-endpoint-group {\n  order: 0;\n}\n\n.bs-endpoint-group.is-collapsed-tail {\n  order: 3;\n}\n\n.bs-endpoint-direct {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n}\n\n.bs-disclosure-toggle {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  width: 100%;\n  padding: 7px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-disclosure-toggle:hover {\n  background: var(--s-btn);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-disclosure-left {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.bs-disclosure-chevron {\n  width: 13px;\n  height: 13px;\n  flex: none;\n  transition: transform 140ms ease;\n}\n\n.bs-disclosure-toggle[aria-expanded="true"] .bs-disclosure-chevron {\n  transform: rotate(90deg);\n}\n\n.bs-disclosure-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-disclosure-body {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  margin-top: 8px;\n  padding: 10px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
 
   // extension/pet-settings.css
   var pet_settings_default = `.pet-preferences {
@@ -20468,6 +20468,7 @@ Content-Type: ${safeType}\r
 
   // ui/provider-icons.jsx
   var PROVIDER_ICON_IDS = Object.freeze([
+    "deepseek",
     "openai",
     "claude",
     "zhipu",
@@ -20495,6 +20496,8 @@ Content-Type: ${safeType}\r
   function ProviderIcon({ id }) {
     const gradId = `bs-pi-${j2()}`;
     switch (id) {
+      case "deepseek":
+        return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "var(--bs-logo-deepseek, #4d6bfe)", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M2.2 8.2c1.6.4 3.1 1.4 4.1 2.9 1.6-3.3 5.2-5.4 9.2-5.1 3.7.3 6.3 2.9 6.5 6.3.1 3.5-2.3 6.1-6.2 6.4-1.3.1-2.5-.1-3.6-.5.2.8.1 1.5-.3 2-1.1-.4-2-1.3-2.5-2.4-1.2-.8-2.2-1.9-3-3.2-1.2.4-2.8.2-4.2-.6 1.1-.9 2-1.9 2.6-2.8-.9-.8-1.8-1.9-2.6-3zm15.2 2.2a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3z" }) });
       case "openai":
         return /* @__PURE__ */ a3("svg", { ...BASE_PROPS, fill: "currentColor", "fill-rule": "evenodd", children: /* @__PURE__ */ a3("path", { d: "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z" }) });
       case "claude":
@@ -21018,6 +21021,7 @@ Content-Type: ${safeType}\r
     const [deepseekTestResult, setDeepseekTestResult] = s2(IDLE_TEST_RESULT);
     const [gatewayTesting, setGatewayTesting] = s2(false);
     const [gatewayTestResult, setGatewayTestResult] = s2(IDLE_TEST_RESULT);
+    const [gatewayEndpointOpen, setGatewayEndpointOpen] = s2(false);
     const [asrTesting, setAsrTesting] = s2(false);
     const [asrTestResult, setAsrTestResult] = s2(IDLE_TEST_RESULT);
     const gatewayListingRef = _2(false);
@@ -21067,6 +21071,7 @@ Content-Type: ${safeType}\r
       setSettings(next);
       setProviderDraft(next.modelProvider || "deepseek");
       setGatewayCustomActive(false);
+      setGatewayEndpointOpen(false);
       setGatewayUrlInput(next.gatewayUrl || "");
       setGatewayProtocolDraft(next.gatewayProtocol === "anthropic" ? "anthropic" : "openai");
       setGatewayNoKeyDraft(Boolean(next.gatewayNoKey));
@@ -21434,8 +21439,10 @@ Content-Type: ${safeType}\r
         }
       }
       if (!preset) {
+        const wasDeepSeek = providerDraft !== "compatible";
         const currentMatchesPreset = GATEWAY_PRESETS.some((item) => item.url === normalizedCurrent);
         setGatewayCustomActive(true);
+        setGatewayEndpointOpen(false);
         setProviderDraft("compatible");
         setNoticeState({ text: "", error: false });
         if (currentMatchesPreset) {
@@ -21452,12 +21459,32 @@ Content-Type: ${safeType}\r
               gatewayEndpoint: ""
             }
           }));
+        } else if (wasDeepSeek && rawUrl) {
+          try {
+            const base = gatewayBase(rawUrl);
+            const model = gatewayModelInput.trim();
+            void savePatch("gateway", async () => ({
+              settings: {
+                modelProvider: "compatible",
+                gatewayUrl: base,
+                gatewayModel: model,
+                gatewayProtocol: gatewayProtocolDraft,
+                gatewayNoKey: gatewayNoKeyDraft
+              }
+            }));
+          } catch {
+          }
         }
-        gatewayUrlRef.current?.focus();
+        if (wasDeepSeek) {
+          setTimeout(() => gatewayUrlRef.current?.focus?.(), 0);
+        } else {
+          gatewayUrlRef.current?.focus?.();
+        }
         return;
       }
       const urlChanged = normalizedCurrent !== preset.url || gatewayProtocolDraft !== preset.protocol;
       setGatewayCustomActive(false);
+      setGatewayEndpointOpen(false);
       setProviderDraft("compatible");
       setGatewayUrlInput(preset.url);
       setGatewayProtocolDraft(preset.protocol);
@@ -22176,6 +22203,8 @@ Content-Type: ${safeType}\r
       );
       return matched ? matched.id : "";
     }, [gatewayCustomActive, gatewayUrlInput, gatewayProtocolDraft]);
+    const isCloudPreset = compatibleSelected && Boolean(activePresetId) && activePresetId !== "ollama";
+    const endpointFieldsExpanded = !isCloudPreset || gatewayEndpointOpen;
     const totalPages = Math.ceil(cacheData.records.length / cachePageSize);
     const clampedPage = Math.max(1, Math.min(cachePage, totalPages || 1));
     const visibleRecords = cacheData.records.slice(
@@ -22514,38 +22543,57 @@ Content-Type: ${safeType}\r
                     ] })
                   ] }),
                   /* @__PURE__ */ a3("section", { id: "model-section", hidden: activeTab !== "model", children: [
-                    /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-field-stack", children: [
                       /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                        /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口来源" }),
+                        /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "AI 服务商" }),
                         /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "识别时发送视频标题与字幕，Key 仅保存在本机" })
                       ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "接口来源", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-preset-grid", role: "group", "aria-label": "AI 服务商", children: [
                         /* @__PURE__ */ a3(
                           "button",
                           {
+                            id: "preset-deepseek",
                             type: "button",
-                            class: "bs-seg-btn",
+                            class: "bs-preset-chip",
                             "aria-pressed": !compatibleSelected ? "true" : "false",
                             onClick: (e3) => {
                               if (e3.isTrusted) {
                                 handleProviderSelect("deepseek");
                               }
                             },
-                            children: "DeepSeek 官方"
+                            children: [
+                              /* @__PURE__ */ a3(ProviderIcon, { id: "deepseek" }),
+                              /* @__PURE__ */ a3("span", { children: "DeepSeek" })
+                            ]
                           }
                         ),
+                        GATEWAY_PRESETS.map((preset) => /* @__PURE__ */ a3(
+                          "button",
+                          {
+                            id: `preset-${preset.id}`,
+                            type: "button",
+                            class: "bs-preset-chip",
+                            "aria-pressed": compatibleSelected && activePresetId === preset.id ? "true" : "false",
+                            onClick: handlePresetSelect(preset),
+                            children: [
+                              /* @__PURE__ */ a3(ProviderIcon, { id: preset.id }),
+                              /* @__PURE__ */ a3("span", { children: preset.label })
+                            ]
+                          },
+                          preset.id
+                        )),
                         /* @__PURE__ */ a3(
                           "button",
                           {
+                            id: "preset-custom",
                             type: "button",
-                            class: "bs-seg-btn",
-                            "aria-pressed": compatibleSelected ? "true" : "false",
-                            onClick: (e3) => {
-                              if (e3.isTrusted) {
-                                handleProviderSelect("compatible");
-                              }
-                            },
-                            children: "兼容接口"
+                            class: "bs-preset-chip",
+                            "aria-pressed": compatibleSelected && activePresetId === "" ? "true" : "false",
+                            onClick: handlePresetSelect(null),
+                            children: [
+                              /* @__PURE__ */ a3(ProviderIcon, { id: "custom" }),
+                              /* @__PURE__ */ a3("span", { children: "自定义" })
+                            ]
                           }
                         )
                       ] }),
@@ -22553,7 +22601,7 @@ Content-Type: ${safeType}\r
                         "select",
                         {
                           id: "provider",
-                          "aria-label": "模型服务",
+                          "aria-label": "AI 服务商",
                           hidden: true,
                           value: providerDraft,
                           onChange: (e3) => {
@@ -22562,8 +22610,8 @@ Content-Type: ${safeType}\r
                             }
                           },
                           children: [
-                            /* @__PURE__ */ a3("option", { value: "deepseek", children: "DeepSeek 官方" }),
-                            /* @__PURE__ */ a3("option", { value: "compatible", children: "OpenAI 兼容接口" })
+                            /* @__PURE__ */ a3("option", { value: "deepseek", children: "DeepSeek" }),
+                            /* @__PURE__ */ a3("option", { value: "compatible", children: "兼容接口" })
                           ]
                         }
                       )
@@ -22672,138 +22720,157 @@ Content-Type: ${safeType}\r
                       /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "6px" }, children: "按 DeepSeek 官网实际用量计费，建议创建专用限额 Key" })
                     ] }) }),
                     /* @__PURE__ */ a3("div", { id: "gateway-fields", class: "bs-field-stack", hidden: !compatibleSelected, children: [
-                      /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                        /* @__PURE__ */ a3("label", { children: "常用服务商快捷预设" }),
-                        /* @__PURE__ */ a3("div", { class: "bs-preset-grid", role: "group", "aria-label": "常用服务商预设", children: [
-                          GATEWAY_PRESETS.map((preset) => /* @__PURE__ */ a3(
-                            "button",
-                            {
-                              id: `preset-${preset.id}`,
-                              type: "button",
-                              class: "bs-preset-chip",
-                              "aria-pressed": activePresetId === preset.id ? "true" : "false",
-                              onClick: handlePresetSelect(preset),
-                              children: [
-                                /* @__PURE__ */ a3(ProviderIcon, { id: preset.id }),
-                                /* @__PURE__ */ a3("span", { children: preset.label })
-                              ]
-                            },
-                            preset.id
-                          )),
-                          /* @__PURE__ */ a3(
-                            "button",
-                            {
-                              id: "preset-custom",
-                              type: "button",
-                              class: "bs-preset-chip",
-                              "aria-pressed": activePresetId === "" ? "true" : "false",
-                              onClick: handlePresetSelect(null),
-                              children: [
-                                /* @__PURE__ */ a3(ProviderIcon, { id: "custom" }),
-                                /* @__PURE__ */ a3("span", { children: "自定义" })
-                              ]
-                            }
-                          )
-                        ] })
-                      ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-row", style: { padding: "4px 0 8px" }, children: [
-                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口协议" }),
-                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口" })
-                        ] }),
-                        /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "接口协议", children: [
-                          /* @__PURE__ */ a3(
-                            "button",
-                            {
-                              id: "gateway-protocol-openai",
-                              type: "button",
-                              class: "bs-seg-btn",
-                              "aria-pressed": gatewayProtocolDraft === "openai" ? "true" : "false",
-                              onClick: handleProtocolSelect("openai"),
-                              children: "OpenAI 兼容"
-                            }
-                          ),
-                          /* @__PURE__ */ a3(
-                            "button",
-                            {
-                              id: "gateway-protocol-anthropic",
-                              type: "button",
-                              class: "bs-seg-btn",
-                              "aria-pressed": gatewayProtocolDraft === "anthropic" ? "true" : "false",
-                              onClick: handleProtocolSelect("anthropic"),
-                              children: "Anthropic"
-                            }
-                          )
-                        ] })
-                      ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-field", children: [
-                        /* @__PURE__ */ a3("label", { for: "gateway-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
-                        /* @__PURE__ */ a3(
-                          "input",
-                          {
-                            id: "gateway-url",
-                            ref: gatewayUrlRef,
-                            type: "text",
-                            class: "bs-input",
-                            placeholder: "https://api.openai.com/v1 或 http://192.168.1.10:3000/v1",
-                            value: gatewayUrlInput,
-                            onInput: (e3) => {
-                              setGatewayCustomActive(false);
-                              setGatewayUrlInput(e3.currentTarget.value);
-                            },
-                            onChange: (e3) => {
-                              if (!e3.isTrusted || !readyRef.current) {
-                                return;
-                              }
-                              const raw = e3.currentTarget.value;
-                              setGatewayUrlInput(raw);
-                              if (!raw.trim()) {
-                                setGatewayCustomActive(true);
-                                setGatewayModels([]);
-                                setGatewayEndpoints({});
-                                setGatewayChoice("");
-                                setGatewayModelInput("");
-                                setNoticeState({ text: "", error: false });
-                                void savePatch("gateway", async () => ({
-                                  settings: {
-                                    modelProvider: "compatible",
-                                    gatewayUrl: "",
-                                    gatewayModel: "",
-                                    gatewayEndpoint: ""
+                      /* @__PURE__ */ a3(
+                        "div",
+                        {
+                          class: isCloudPreset ? "bs-endpoint-group is-collapsed-tail" : "bs-endpoint-group",
+                          children: [
+                            /* @__PURE__ */ a3(
+                              "button",
+                              {
+                                id: "gateway-endpoint-toggle",
+                                type: "button",
+                                class: "bs-disclosure-toggle",
+                                hidden: !isCloudPreset,
+                                "aria-expanded": endpointFieldsExpanded ? "true" : "false",
+                                "aria-controls": "gateway-endpoint-fields",
+                                onClick: (e3) => {
+                                  if (e3.isTrusted) {
+                                    setGatewayEndpointOpen((prev) => !prev);
                                   }
-                                }));
-                                return;
+                                },
+                                children: [
+                                  /* @__PURE__ */ a3("span", { class: "bs-disclosure-left", children: [
+                                    /* @__PURE__ */ a3(
+                                      "svg",
+                                      {
+                                        class: "bs-disclosure-chevron",
+                                        viewBox: "0 0 16 16",
+                                        fill: "none",
+                                        stroke: "currentColor",
+                                        "stroke-width": "1.8",
+                                        "stroke-linecap": "round",
+                                        "stroke-linejoin": "round",
+                                        "aria-hidden": "true",
+                                        focusable: "false",
+                                        children: /* @__PURE__ */ a3("path", { d: "M6 3.5 10.5 8 6 12.5" })
+                                      }
+                                    ),
+                                    /* @__PURE__ */ a3("span", { children: "自定义接口地址与协议" })
+                                  ] }),
+                                  /* @__PURE__ */ a3("span", { class: "bs-disclosure-meta", children: gatewayProtocolDraft === "anthropic" ? "Anthropic" : "OpenAI 兼容" })
+                                ]
                               }
-                              try {
-                                const base = gatewayBase(raw);
-                                setNoticeState({ text: "", error: false });
-                                void savePatch("gateway", async () => ({
-                                  settings: {
-                                    modelProvider: "compatible",
-                                    gatewayUrl: base,
-                                    gatewayModel: gatewayModelInput.trim(),
-                                    gatewayProtocol: gatewayProtocolDraft,
-                                    gatewayNoKey: gatewayNoKeyDraft,
-                                    gatewayEndpoint: ""
-                                  }
-                                }));
-                              } catch {
+                            ),
+                            /* @__PURE__ */ a3(
+                              "div",
+                              {
+                                id: "gateway-endpoint-fields",
+                                class: isCloudPreset ? "bs-disclosure-body" : "bs-endpoint-direct",
+                                hidden: !endpointFieldsExpanded,
+                                children: [
+                                  /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                                    /* @__PURE__ */ a3("label", { children: "接口协议" }),
+                                    /* @__PURE__ */ a3("div", { class: "bs-protocol-group", role: "group", "aria-label": "接口协议", children: [
+                                      /* @__PURE__ */ a3(
+                                        "button",
+                                        {
+                                          id: "gateway-protocol-openai",
+                                          type: "button",
+                                          class: "bs-protocol-btn",
+                                          "aria-pressed": gatewayProtocolDraft === "openai" ? "true" : "false",
+                                          onClick: handleProtocolSelect("openai"),
+                                          children: "OpenAI 兼容"
+                                        }
+                                      ),
+                                      /* @__PURE__ */ a3(
+                                        "button",
+                                        {
+                                          id: "gateway-protocol-anthropic",
+                                          type: "button",
+                                          class: "bs-protocol-btn",
+                                          "aria-pressed": gatewayProtocolDraft === "anthropic" ? "true" : "false",
+                                          onClick: handleProtocolSelect("anthropic"),
+                                          children: "Anthropic"
+                                        }
+                                      )
+                                    ] }),
+                                    /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "5px" }, children: "OpenAI 协议支持 Chat 与 Responses 自动适配，Anthropic 使用 Messages 接口" })
+                                  ] }),
+                                  /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                                    /* @__PURE__ */ a3("label", { for: "gateway-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
+                                    /* @__PURE__ */ a3(
+                                      "input",
+                                      {
+                                        id: "gateway-url",
+                                        ref: gatewayUrlRef,
+                                        type: "text",
+                                        class: "bs-input",
+                                        placeholder: "https://api.openai.com/v1 或 http://192.168.1.10:3000/v1",
+                                        value: gatewayUrlInput,
+                                        onInput: (e3) => {
+                                          setGatewayCustomActive(false);
+                                          setGatewayUrlInput(e3.currentTarget.value);
+                                        },
+                                        onChange: (e3) => {
+                                          if (!e3.isTrusted || !readyRef.current) {
+                                            return;
+                                          }
+                                          const raw = e3.currentTarget.value;
+                                          setGatewayUrlInput(raw);
+                                          if (!raw.trim()) {
+                                            setGatewayCustomActive(true);
+                                            setGatewayModels([]);
+                                            setGatewayEndpoints({});
+                                            setGatewayChoice("");
+                                            setGatewayModelInput("");
+                                            setNoticeState({ text: "", error: false });
+                                            void savePatch("gateway", async () => ({
+                                              settings: {
+                                                modelProvider: "compatible",
+                                                gatewayUrl: "",
+                                                gatewayModel: "",
+                                                gatewayEndpoint: ""
+                                              }
+                                            }));
+                                            return;
+                                          }
+                                          try {
+                                            const base = gatewayBase(raw);
+                                            setNoticeState({ text: "", error: false });
+                                            void savePatch("gateway", async () => ({
+                                              settings: {
+                                                modelProvider: "compatible",
+                                                gatewayUrl: base,
+                                                gatewayModel: gatewayModelInput.trim(),
+                                                gatewayProtocol: gatewayProtocolDraft,
+                                                gatewayNoKey: gatewayNoKeyDraft,
+                                                gatewayEndpoint: ""
+                                              }
+                                            }));
+                                          } catch {
+                                          }
+                                        }
+                                      }
+                                    ),
+                                    /* @__PURE__ */ a3(
+                                      "div",
+                                      {
+                                        id: "gateway-http-hint",
+                                        class: "bs-row-desc",
+                                        style: { marginTop: "6px" },
+                                        hidden: !gatewayIsHttp,
+                                        children: gatewayNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
+                                      }
+                                    )
+                                  ] })
+                                ]
                               }
-                            }
-                          }
-                        ),
-                        /* @__PURE__ */ a3(
-                          "div",
-                          {
-                            id: "gateway-http-hint",
-                            class: "bs-row-desc",
-                            style: { marginTop: "6px" },
-                            hidden: !gatewayIsHttp,
-                            children: gatewayNoKeyDraft ? "当前为 HTTP 明文连接，建议仅用于本机或内网自部署服务" : "当前为 HTTP 明文连接，API Key 会明文传输，建议仅用于本机或内网自部署服务"
-                          }
-                        )
-                      ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                            )
+                          ]
+                        }
+                      ),
+                      /* @__PURE__ */ a3("div", { class: "bs-field", style: { order: 1 }, children: [
                         /* @__PURE__ */ a3("div", { class: "bs-field-head", children: [
                           /* @__PURE__ */ a3("label", { for: "gateway-key", style: { marginBottom: 0 }, children: "API Key" }),
                           /* @__PURE__ */ a3("label", { class: "bs-inline-switch", for: "gateway-no-key", children: [
@@ -22849,7 +22916,7 @@ Content-Type: ${safeType}\r
                         ] }),
                         /* @__PURE__ */ a3("div", { id: "gateway-no-key-hint", class: "bs-row-desc", hidden: !gatewayNoKeyDraft, children: "当前接口免 Key 调用（适用于 Ollama 等本地服务），请求不附带认证头" })
                       ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-field", style: { order: 2 }, children: [
                         /* @__PURE__ */ a3("label", { for: "gateway-choices", children: "选择模型" }),
                         /* @__PURE__ */ a3("div", { class: "bs-input-row bs-model-row", children: [
                           /* @__PURE__ */ a3(
@@ -22944,7 +23011,7 @@ Content-Type: ${safeType}\r
                           }
                         )
                       ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）" })
+                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { order: 4 }, children: "开启共享后可复用线上缓存，并可上传脱敏广告区间（不上传接口地址与 Key）" })
                     ] }),
                     /* @__PURE__ */ a3(
                       "div",
@@ -23191,18 +23258,15 @@ Content-Type: ${safeType}\r
                           )
                         ] })
                       ] }),
-                      /* @__PURE__ */ a3("div", { class: "bs-row", style: { padding: "4px 0 8px" }, children: [
-                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
-                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "接口协议" }),
-                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions" })
-                        ] }),
-                        /* @__PURE__ */ a3("div", { class: "bs-seg", role: "group", "aria-label": "转写接口协议", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-field", children: [
+                        /* @__PURE__ */ a3("label", { children: "接口协议" }),
+                        /* @__PURE__ */ a3("div", { class: "bs-protocol-group", role: "group", "aria-label": "转写接口协议", children: [
                           /* @__PURE__ */ a3(
                             "button",
                             {
                               id: "asr-protocol-openai-audio",
                               type: "button",
-                              class: "bs-seg-btn",
+                              class: "bs-protocol-btn",
                               "aria-pressed": asrApiProtocolDraft === "openai_audio" ? "true" : "false",
                               onClick: handleAsrProtocolSelect("openai_audio"),
                               children: "OpenAI Audio"
@@ -23213,13 +23277,14 @@ Content-Type: ${safeType}\r
                             {
                               id: "asr-protocol-chat-audio",
                               type: "button",
-                              class: "bs-seg-btn",
+                              class: "bs-protocol-btn",
                               "aria-pressed": asrApiProtocolDraft === "chat_audio" ? "true" : "false",
                               onClick: handleAsrProtocolSelect("chat_audio"),
                               children: "Chat Audio"
                             }
                           )
-                        ] })
+                        ] }),
+                        /* @__PURE__ */ a3("div", { class: "bs-row-desc", style: { marginTop: "5px" }, children: "OpenAI Audio 使用 /audio/transcriptions，Chat Audio 使用 /chat/completions" })
                       ] }),
                       /* @__PURE__ */ a3("div", { class: "bs-field", children: [
                         /* @__PURE__ */ a3("label", { for: "asr-api-url", children: "接口地址（Base URL，以 /v1 结尾）" }),
