@@ -33,13 +33,24 @@ globalThis.BiliSkipContent = function startContent(transport) {
   const manualVisit = new Set();
   const autoAttempted = new Set();
   let seekIntent = null;
+  let settingCurrentTime = false;
   let externalSeek = false;
   let pendingMarkStart = null;
   let previewSkipIndex = -1;
+  let editingActive = false;
+  let editingHeartbeatAt = 0;
+  let editingExitSeq = 0;
+  const EDITING_TTL_MS = 2500;
   let markButton = null;
   let cancelMarkButton = null;
   let markToast = null;
   let markToastTimer = null;
+  let editPill = null;
+  let editPillTitle = null;
+  let editPillSub = null;
+  let editPillJump = null;
+  let editPillSig = "";
+  let editPillActiveSeg = null;
   // Platforms provide transport and controls; playback stays in this shared controller.
   const host = document.createElement("div");
   host.id = hostId;
@@ -149,6 +160,147 @@ globalThis.BiliSkipContent = function startContent(transport) {
     markToastTimer = setTimeout(() => {
       clearMarkToast();
     }, 2800);
+  }
+  function clearEditPill() {
+    editPill?.remove();
+    editPill = null;
+    editPillTitle = null;
+    editPillSub = null;
+    editPillJump = null;
+    editPillSig = "";
+    editPillActiveSeg = null;
+  }
+  function exitEditMode({ cancelPending = false } = {}) {
+    editingActive = false;
+    editingHeartbeatAt = 0;
+    if (cancelPending && pendingMarkStart !== null) {
+      setPendingMark(null);
+    }
+    ignored.clear();
+    manualVisit.clear();
+    editingExitSeq++;
+    render();
+  }
+  function syncEditPill(activeSeg) {
+    const editingMode = isEditingSuppressed();
+    const area =
+      video?.closest?.(".bpx-player-video-area") ||
+      video?.closest?.(".bpx-player-container") ||
+      null;
+    if (!ref || !editingMode || !area) {
+      clearEditPill();
+      return;
+    }
+    if (!editPill) {
+      const pill = document.createElement("div");
+      pill.className = "biliskip-edit-pill";
+      pill.setAttribute("role", "status");
+      pill.setAttribute("aria-live", "polite");
+      const dot = document.createElement("span");
+      dot.className = "biliskip-edit-pill-dot";
+      dot.setAttribute("aria-hidden", "true");
+      dot.style.cssText =
+        "width:7px;height:7px;border-radius:999px;background:#ffb547;box-shadow:0 0 8px rgba(255,181,71,0.8);flex:none";
+      const textWrap = document.createElement("span");
+      textWrap.className = "biliskip-edit-pill-text";
+      textWrap.style.cssText = "display:inline-flex;align-items:center;gap:6px;white-space:nowrap";
+      const titleEl = document.createElement("span");
+      titleEl.style.cssText = "font-weight:600;color:#ffd166";
+      const subEl = document.createElement("span");
+      subEl.style.cssText = "color:rgba(255,255,255,0.72);font-weight:400";
+      textWrap.append(titleEl, subEl);
+
+      const jumpBtn = document.createElement("button");
+      jumpBtn.type = "button";
+      jumpBtn.className = "biliskip-edit-pill-jump";
+      jumpBtn.textContent = "跳至结束";
+      jumpBtn.hidden = true;
+      jumpBtn.style.cssText =
+        "display:none;align-items:center;justify-content:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,181,71,0.85);background:#ffb547;color:#18191c;font:600 11.5px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;cursor:pointer;white-space:nowrap;flex:none";
+      jumpBtn.addEventListener("mousedown", (event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+        event.stopPropagation();
+      });
+      jumpBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (!event.isTrusted || !video || !editPillActiveSeg) {
+          return;
+        }
+        jumpBtn.blur?.();
+        editingActive = true;
+        editingHeartbeatAt = Date.now();
+        const targetEnd = Math.min(video.duration || editPillActiveSeg.end, editPillActiveSeg.end);
+        seekTo(Math.max(0, targetEnd), "inspect");
+        host.dataset.lastAction = "inspect";
+        render();
+      });
+
+      const exitBtn = document.createElement("button");
+      exitBtn.type = "button";
+      exitBtn.className = "biliskip-edit-pill-exit";
+      exitBtn.textContent = "退出";
+      exitBtn.setAttribute("aria-label", "退出编辑模式，恢复自动跳过");
+      exitBtn.style.cssText =
+        "display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#f3f4f6;font:500 11.5px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;cursor:pointer;white-space:nowrap;flex:none";
+      exitBtn.addEventListener("mousedown", (event) => {
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+        event.stopPropagation();
+      });
+      exitBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (!event.isTrusted) {
+          return;
+        }
+        exitBtn.blur?.();
+        exitEditMode({ cancelPending: true });
+      });
+
+      for (const evt of ["pointerdown", "mousedown", "click", "dblclick"]) {
+        pill.addEventListener(evt, (event) => {
+          event.stopPropagation();
+        });
+      }
+      pill.append(dot, textWrap, jumpBtn, exitBtn);
+      editPill = pill;
+      editPillTitle = titleEl;
+      editPillSub = subEl;
+      editPillJump = jumpBtn;
+      editPillSig = "";
+    }
+    if (editPill.parentElement !== area) {
+      if (
+        typeof globalThis.getComputedStyle === "function" &&
+        globalThis.getComputedStyle(area).position === "static"
+      ) {
+        area.style.position = "relative";
+      }
+      area.append(editPill);
+    }
+    editPillActiveSeg = activeSeg || null;
+    const inAd = Boolean(activeSeg);
+    const capturing = pendingMarkStart !== null;
+    const autoSkipOn = Boolean(settings.autoSkip);
+    const nextSig = `${inAd}:${capturing}:${autoSkipOn}`;
+    if (nextSig !== editPillSig) {
+      editPillSig = nextSig;
+      editPill.className = inAd ? "biliskip-edit-pill is-in-ad" : "biliskip-edit-pill";
+      editPill.style.cssText =
+        "position:absolute;left:14px;bottom:62px;z-index:76;pointer-events:auto;display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 8px 0 11px;border-radius:999px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#f3f4f6;font:500 12px/1 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;white-space:nowrap;user-select:none;-webkit-user-select:none;transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease;" +
+        (inAd
+          ? "background:rgba(34,24,12,0.92);border:1px solid rgba(255,181,71,0.85);box-shadow:0 6px 22px rgba(0,0,0,0.44),0 0 14px rgba(255,181,71,0.28);"
+          : "background:rgba(20,21,24,0.84);border:1px solid rgba(255,181,71,0.38);box-shadow:0 6px 18px rgba(0,0,0,0.36);");
+      editPillTitle.textContent = inAd ? "正在核对广告区间" : capturing ? "打点中" : "编辑中";
+      editPillSub.textContent = autoSkipOn ? "已暂停自动跳过" : "";
+      editPillSub.hidden = !autoSkipOn;
+      editPillJump.hidden = !inAd;
+      editPillJump.style.display = inAd ? "inline-flex" : "none";
+    }
   }
   function removeMarkButtons() {
     markButton?.remove();
@@ -264,6 +416,26 @@ globalThis.BiliSkipContent = function startContent(transport) {
     cancelMarkButton.hidden = !capturing;
     cancelMarkButton.style.display = capturing ? "inline-flex" : "none";
     const panelBtn = controls.querySelector?.(".biliskip-player-button");
+    if (panelBtn) {
+      const editingMode = isEditingSuppressed();
+      panelBtn.classList?.toggle?.("is-editing-mode", editingMode);
+      let editDot = panelBtn.querySelector?.(".biliskip-player-edit-dot");
+      if (editingMode) {
+        if (panelBtn.style.position !== "relative") {
+          panelBtn.style.position = "relative";
+        }
+        if (!editDot) {
+          editDot = document.createElement("span");
+          editDot.className = "biliskip-player-edit-dot";
+          editDot.setAttribute("aria-hidden", "true");
+          editDot.style.cssText =
+            "position:absolute;top:1px;right:2px;width:6px;height:6px;border-radius:999px;background:#ffb547;box-shadow:0 0 0 1.5px rgba(20,21,24,0.85);pointer-events:none";
+          panelBtn.append(editDot);
+        }
+      } else if (editDot) {
+        editDot.remove();
+      }
+    }
     if (markButton.parentElement !== controls) {
       if (panelBtn && panelBtn.parentElement === controls) {
         panelBtn.before(markButton);
@@ -355,15 +527,22 @@ globalThis.BiliSkipContent = function startContent(transport) {
   function seekTo(target, kind) {
     seekIntent = { video, target, kind, route: ref.route };
     externalSeek = false;
-    video.currentTime = target;
+    settingCurrentTime = true;
+    try {
+      video.currentTime = target;
+    } finally {
+      settingCurrentTime = false;
+    }
   }
   function isOwnSeek() {
-    return Boolean(
-      seekIntent &&
-      seekIntent.video === video &&
-      seekIntent.route === ref?.route &&
-      Math.abs(video.currentTime - seekIntent.target) <= 0.35,
-    );
+    if (!seekIntent || seekIntent.video !== video || seekIntent.route !== ref?.route) {
+      return false;
+    }
+    if (settingCurrentTime) {
+      return true;
+    }
+    const tolerance = seekIntent.kind === "preview" || seekIntent.kind === "inspect" ? 2.0 : 0.35;
+    return Math.abs(video.currentTime - seekIntent.target) <= tolerance;
   }
   function seeking() {
     if (!isOwnSeek()) {
@@ -441,6 +620,11 @@ globalThis.BiliSkipContent = function startContent(transport) {
     const previous = settings.autoSkip;
     settings.autoSkip = value;
     if (value) {
+      if (editingActive) {
+        editingExitSeq++;
+      }
+      editingActive = false;
+      editingHeartbeatAt = 0;
       ignored.clear();
       completed.clear();
       manualVisit.clear();
@@ -852,12 +1036,23 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     flushMutationQueue(epoch);
   }
+  function isEditingSuppressed() {
+    if (
+      editingActive &&
+      editingHeartbeatAt > 0 &&
+      Date.now() - editingHeartbeatAt > EDITING_TTL_MS
+    ) {
+      editingActive = false;
+      editingHeartbeatAt = 0;
+    }
+    return editingActive || pendingMarkStart !== null;
+  }
   function render() {
     if (valid() && manualVisit.size && state.record?.segments) {
       const time = video.currentTime;
       for (const index of [...manualVisit]) {
         const item = state.record.segments[index];
-        if (!item || time < item.start || time >= item.end) {
+        if (!item || (time < item.start && !ignored.has(index)) || time >= item.end) {
           manualVisit.delete(index);
         }
       }
@@ -865,9 +1060,10 @@ globalThis.BiliSkipContent = function startContent(transport) {
     const segment = currentSegment();
     const segmentIndex = segment && state.record ? state.record.segments.indexOf(segment) : -1;
     const forcePreviewSkip = previewSkipIndex >= 0 && previewSkipIndex === segmentIndex;
+    const suppressedByEditing = isEditingSuppressed();
     if (
       segment &&
-      (settings.autoSkip || forcePreviewSkip) &&
+      ((settings.autoSkip && !suppressedByEditing) || forcePreviewSkip) &&
       valid() &&
       !video.paused &&
       !video.seeking &&
@@ -911,6 +1107,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       : null;
     timeline.sync(markerRecord, video, markerSegments, netInfo, pendingMarkStart);
     syncMarkButtons();
+    syncEditPill(activeVisibleSegment());
     if (state.metrics) {
       host.dataset.apiCalls = String(state.metrics.apiCalls);
       host.dataset.cacheHits = String(state.metrics.cacheHits);
@@ -948,6 +1145,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
   function snapshot() {
     const busy = loading || analyzing || uploading;
     const activeSeg = activeVisibleSegment();
+    const editingMode = isEditingSuppressed();
     return {
       ...state,
       activityId,
@@ -965,6 +1163,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
         ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}`
         : "",
       pendingMarkStart,
+      editingActive,
+      editingMode,
+      editingExitSeq,
       player: {
         ready: valid() && !video.seeking,
         canSkip: Boolean(currentSegment() && !video?.seeking),
@@ -975,6 +1176,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
         duration: Number.isFinite(video?.duration) ? video.duration : 0,
         paused: video?.paused ?? true,
         pendingMarkStart,
+        editingActive,
+        editingMode,
+        editingExitSeq,
       },
     };
   }
@@ -982,6 +1186,21 @@ globalThis.BiliSkipContent = function startContent(transport) {
     // Polling reads existing page state; only explicit refresh reloads subtitles.
     tick();
     if (data.action === "state") {
+      if (typeof data.editing === "boolean") {
+        const staleExit =
+          typeof data.editingExitSeq === "number" && data.editingExitSeq < editingExitSeq;
+        if (data.editing && !staleExit) {
+          editingActive = true;
+          editingHeartbeatAt = Date.now();
+        } else if (!data.editing && !staleExit) {
+          const wasEditing = editingActive;
+          editingActive = false;
+          editingHeartbeatAt = 0;
+          if (wasEditing) {
+            render();
+          }
+        }
+      }
       return snapshot();
     }
     const fail = (code, text) => {
@@ -989,6 +1208,22 @@ globalThis.BiliSkipContent = function startContent(transport) {
     };
     if (!ref || data.route !== ref.route) {
       fail("SENDER", "视频已切换，请等待弹窗更新后重试。");
+    }
+    if (data.action === "SET_EDITING_STATE" || data.action === "setEditingState") {
+      if (data.active) {
+        editingActive = true;
+        editingHeartbeatAt = Date.now();
+        render();
+      } else {
+        exitEditMode({ cancelPending: Boolean(data.cancelPending) });
+      }
+      return snapshot();
+    }
+    if (
+      editingActive &&
+      ["edit", "captureEdge", "inspectEdge", "INSPECT_EDGE"].includes(data.action)
+    ) {
+      editingHeartbeatAt = Date.now();
     }
     if (data.action === "cancel") {
       cancelAnalysis();
@@ -1089,9 +1324,16 @@ globalThis.BiliSkipContent = function startContent(transport) {
         if (data.action === "jump") {
           jump(state.record.segments[index]);
         } else {
+          previewSkipIndex = -1;
+          editingActive = true;
+          editingHeartbeatAt = Date.now();
           ignored.add(index);
+          manualVisit.add(index);
           lastSkip = null;
           seekTo(Math.max(0, state.record.segments[index].start - 2), "preview");
+          if (typeof video.play === "function") {
+            Promise.resolve(video.play()).catch(() => {});
+          }
           host.dataset.lastAction = "preview";
           render();
         }
@@ -1130,6 +1372,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
           video.pause();
         }
         previewSkipIndex = -1;
+        editingActive = true;
+        editingHeartbeatAt = Date.now();
+        ignored.add(index);
         manualVisit.add(index);
         lastSkip = null;
         const target =
@@ -1303,9 +1548,12 @@ globalThis.BiliSkipContent = function startContent(transport) {
         pendingMarkStart = next?.route ? loadPendingMark(next.route) : null;
       }
       previewSkipIndex = -1;
+      editingActive = false;
+      editingHeartbeatAt = 0;
       mutationQueue = [];
       mutationSeq++;
       clearMarkToast();
+      clearEditPill();
       awaitMedia = Boolean(
         ref &&
         candidate &&
@@ -1455,10 +1703,13 @@ globalThis.BiliSkipContent = function startContent(transport) {
       ref = null;
       pendingMarkStart = null;
       previewSkipIndex = -1;
+      editingActive = false;
+      editingHeartbeatAt = 0;
       mutationQueue = [];
       mutationSeq++;
       clearInterval(interval);
       clearMarkToast();
+      clearEditPill();
       removeMarkButtons();
       abort.abort();
       unsubscribe();

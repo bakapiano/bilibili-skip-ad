@@ -267,6 +267,35 @@ async function inspectHostAndMarkers(page, rootId) {
   }, rootId);
 }
 
+async function inspectPlayerEditPill(page) {
+  return page.evaluate(() => {
+    const pill = document.querySelector(".biliskip-edit-pill");
+    const pillRect = pill ? pill.getBoundingClientRect() : null;
+    const jumpBtn = pill?.querySelector(".biliskip-edit-pill-jump") || null;
+    const jumpRect = jumpBtn ? jumpBtn.getBoundingClientRect() : null;
+    const exitBtn = pill?.querySelector(".biliskip-edit-pill-exit") || null;
+    const exitRect = exitBtn ? exitBtn.getBoundingClientRect() : null;
+    const playerBtn = document.querySelector(".biliskip-player-button");
+    return {
+      exists: Boolean(pill),
+      visible: Boolean(
+        pill && !pill.hidden && pillRect && pillRect.width > 0 && pillRect.height > 0,
+      ),
+      inAd: Boolean(pill?.classList.contains("is-in-ad")),
+      text: (pill?.textContent || "").trim(),
+      jumpVisible: Boolean(
+        jumpBtn && !jumpBtn.hidden && jumpRect && jumpRect.width > 0 && jumpRect.height > 0,
+      ),
+      jumpText: (jumpBtn?.textContent || "").trim(),
+      exitVisible: Boolean(
+        exitBtn && !exitBtn.hidden && exitRect && exitRect.width > 0 && exitRect.height > 0,
+      ),
+      exitText: (exitBtn?.textContent || "").trim(),
+      playerBtnEditing: Boolean(playerBtn?.classList.contains("is-editing-mode")),
+    };
+  });
+}
+
 async function saveShot(page, targetOut, name) {
   if (!targetOut) {
     return;
@@ -410,7 +439,7 @@ async function inspectChromeToolbarPopup(context, cdp, page, extId, shotPath = "
 export const manualMarkScenario = {
   id: "manual-mark",
   title:
-    "超长字幕视频手动零弹窗打点、快捷键穿透、微调不折叠、刷新持久化（Issue #8）、试听跳过与删除清理",
+    "超长字幕视频手动零弹窗打点、快捷键穿透、微调防跳过、刷新持久化（Issue #8）、边界试听与删除清理",
   suite: "player",
   targets: ["chrome", "userscript"],
   async run(ctx) {
@@ -708,7 +737,37 @@ export const manualMarkScenario = {
       );
       assertions.push("drawer-keyboard-passthrough-space-and-arrow-right");
 
-      // 4. Fine-tuning stability: open 微调, click -0.5s & edit brand -> stays open, 0.1s precision, timeline updates.
+      // 4. Fine-tuning stability & Explicit Edit Mode pill: measure header height before opening 微调.
+      const headerBeforeEdit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => el.nodeName === "HEADER",
+      );
+      assert.ok(
+        headerBeforeEdit && headerBeforeEdit.height > 0,
+        `[${target}][manual-mark] Failed to measure drawer header before 微调`,
+      );
+      const editPillBeforeEdit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill",
+      );
+      const autoSkipWrapBeforeEdit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "auto-skip-wrap",
+      );
+      assert.equal(
+        editPillBeforeEdit?.hidden,
+        true,
+        `[${target}][manual-mark] Expected #edit-mode-pill hidden before opening 微调`,
+      );
+      assert.equal(
+        autoSkipWrapBeforeEdit?.hidden,
+        false,
+        `[${target}][manual-mark] Expected #auto-skip-wrap visible before opening 微调`,
+      );
+
       const editToggle = await waitForDrawerNode(
         cdp,
         panelId,
@@ -727,6 +786,51 @@ export const manualMarkScenario = {
         10000,
       );
       assert.ok(editBox, `[${target}][manual-mark] Clicking 微调 did not open .segment-edit`);
+
+      // Verify #edit-mode-pill (编辑中 + 退出) replaced #auto-skip-wrap with 0px header shift.
+      const visibleEditPill = await waitForDrawerNode(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill" && getAttr(el, "hidden") === null,
+        5000,
+      );
+      assert.ok(
+        visibleEditPill,
+        `[${target}][manual-mark] Expected #edit-mode-pill visible after opening 微调`,
+      );
+      const editPillLayout = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill",
+      );
+      const autoSkipWrapInEdit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "auto-skip-wrap",
+      );
+      const headerInEdit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => el.nodeName === "HEADER",
+      );
+      assert.ok(
+        editPillLayout &&
+          !editPillLayout.hidden &&
+          editPillLayout.text.includes("编辑中") &&
+          editPillLayout.text.includes("退出"),
+        `[${target}][manual-mark] Unexpected #edit-mode-pill content: ${JSON.stringify(editPillLayout)}`,
+      );
+      assert.equal(
+        autoSkipWrapInEdit?.hidden,
+        true,
+        `[${target}][manual-mark] Expected #auto-skip-wrap hidden while in Edit Mode`,
+      );
+      assert.equal(
+        Math.abs(headerInEdit.height - headerBeforeEdit.height),
+        0,
+        `[${target}][manual-mark] Opening Edit Mode shifted header height from ${headerBeforeEdit.height} to ${headerInEdit.height}`,
+      );
+      assertions.push("edit-mode-pill-zero-header-shift");
 
       const initialStartMarker = (await inspectHostAndMarkers(page, rootId)).nativeMarkers[0].start;
       const expectedStartAfterMinus = Math.round((initialStartMarker - 0.5) * 10) / 10;
@@ -958,6 +1062,194 @@ export const manualMarkScenario = {
       await saveShot(page, targetOut, "manual-mark-2-finetune.png");
       assertions.push("finetune-stays-open-0.1s-precision-and-brand-edit");
 
+      // 4d. Option A Player Bottom-Left Edit Mode Pill (.biliskip-edit-pill) + Edit-Mode Auto-Skip Suppression:
+      // Outside ad -> .biliskip-edit-pill shows 编辑中 + 已暂停自动跳过 (no .is-in-ad, no 跳至结束).
+      await setVideoTime(page, Math.max(0, expectedStartAfterRapid - 1.5), { pause: true });
+      await page.waitForFunction(
+        () => {
+          const pill = document.querySelector(".biliskip-edit-pill");
+          return Boolean(pill && !pill.hidden && !pill.classList.contains("is-in-ad"));
+        },
+        null,
+        { timeout: 5000 },
+      );
+      const pillOutsideAd = await inspectPlayerEditPill(page);
+      assert.equal(
+        pillOutsideAd.visible,
+        true,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill visible outside ad: ${JSON.stringify(pillOutsideAd)}`,
+      );
+      assert.equal(
+        pillOutsideAd.inAd,
+        false,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill NOT .is-in-ad outside ad`,
+      );
+      assert.ok(
+        pillOutsideAd.text.includes("编辑中") && pillOutsideAd.text.includes("已暂停自动跳过"),
+        `[${target}][manual-mark] Unexpected outside-ad pill text: "${pillOutsideAd.text}"`,
+      );
+      assert.equal(
+        pillOutsideAd.jumpVisible,
+        false,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill-jump hidden outside ad`,
+      );
+      assert.equal(
+        pillOutsideAd.exitVisible,
+        true,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill-exit visible outside ad`,
+      );
+      assert.equal(
+        pillOutsideAd.playerBtnEditing,
+        true,
+        `[${target}][manual-mark] Expected .biliskip-player-button.is-editing-mode active`,
+      );
+      await saveShot(page, targetOut, "manual-mark-pill-outside-ad.png");
+
+      // Play across start into the ad while 微调 is open -> must NOT auto-skip, and pill upgrades to .is-in-ad with 跳至结束!
+      await setVideoTime(page, Math.max(0, expectedStartAfterRapid - 1.5), {
+        pause: false,
+        play: true,
+      });
+      await page.waitForFunction(
+        (targetTime) => {
+          const video = document.querySelector(".bpx-player-container video");
+          return Boolean(video && video.currentTime >= targetTime);
+        },
+        expectedStartAfterRapid + 1.5,
+        { timeout: 10000 },
+      );
+      const duringEditPlayback = await getVideoState(page);
+      assert.ok(
+        duringEditPlayback.currentTime >= expectedStartAfterRapid + 1.5 &&
+          duringEditPlayback.currentTime < 120,
+        `[${target}][manual-mark] Edit-mode auto-skip was NOT suppressed: currentTime=${duringEditPlayback.currentTime}s (expected inside [${expectedStartAfterRapid + 1.5}, 120))`,
+      );
+      await page.waitForFunction(
+        () => Boolean(document.querySelector(".biliskip-edit-pill.is-in-ad")),
+        null,
+        { timeout: 5000 },
+      );
+      // Pause briefly inside the ad so screenshot captures crisp .is-in-ad state clearly.
+      await page.evaluate(() => {
+        document.querySelector(".bpx-player-container video")?.pause();
+      });
+      await page.waitForTimeout(150);
+      const pillInAd = await inspectPlayerEditPill(page);
+      assert.equal(
+        pillInAd.inAd,
+        true,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill.is-in-ad inside ad: ${JSON.stringify(pillInAd)}`,
+      );
+      assert.ok(
+        pillInAd.text.includes("正在核对广告区间") && pillInAd.text.includes("已暂停自动跳过"),
+        `[${target}][manual-mark] Unexpected in-ad pill text: "${pillInAd.text}"`,
+      );
+      assert.equal(
+        pillInAd.jumpVisible,
+        true,
+        `[${target}][manual-mark] Expected .biliskip-edit-pill-jump visible inside ad`,
+      );
+      assert.equal(
+        pillInAd.jumpText,
+        "跳至结束",
+        `[${target}][manual-mark] Expected jump button label "跳至结束", got "${pillInAd.jumpText}"`,
+      );
+      await saveShot(page, targetOut, "manual-mark-pill-in-ad.png");
+      assertions.push("player-edit-pill-outside-and-in-ad-states");
+
+      // Clicking 跳至结束 on the player pill seeks cleanly to segment.end while staying in Edit Mode.
+      await page.locator(".biliskip-edit-pill-jump").click();
+      await page.waitForFunction(
+        (expectedEnd) => {
+          const video = document.querySelector(".bpx-player-container video");
+          return Boolean(video && Math.abs(video.currentTime - expectedEnd) <= 2.5);
+        },
+        125,
+        { timeout: 8000 },
+      );
+      const afterPillJump = await inspectPlayerEditPill(page);
+      assert.equal(
+        afterPillJump.visible,
+        true,
+        `[${target}][manual-mark] Clicking 跳至结束 should keep Edit Mode pill visible`,
+      );
+      assertions.push("player-edit-pill-jump-to-end");
+
+      // Clicking 退出 directly on the PLAYER pill while drawer 微调 is open -> hides player pill,
+      // syncs open drawer to collapse .segment-edit & restore #auto-skip-wrap, stays exited across poll ticks, and resumes auto-skip!
+      await page.locator(".biliskip-edit-pill-exit").click();
+      await page.waitForFunction(
+        () => {
+          const pill = document.querySelector(".biliskip-edit-pill");
+          return !pill || pill.hidden;
+        },
+        null,
+        { timeout: 5000 },
+      );
+      const exitedPillCheck = await waitForDrawerNode(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill" && getAttr(el, "hidden") !== null,
+        5000,
+      );
+      assert.ok(
+        exitedPillCheck,
+        `[${target}][manual-mark] Clicking player pill 退出 did not hide drawer #edit-mode-pill`,
+      );
+      // Wait 1200ms (2+ 500ms poll ticks) to verify subsequent drawer polls never re-enable Edit Mode!
+      await page.waitForTimeout(1200);
+      const pillAfterPolls = await inspectPlayerEditPill(page);
+      assert.equal(
+        pillAfterPolls.visible,
+        false,
+        `[${target}][manual-mark] Player pill reappeared after drawer poll ticks!`,
+      );
+      const shadowAfterExit = await getDrawerShadow(cdp, panelId);
+      assert.equal(
+        findNode(shadowAfterExit, (el) => hasClass(el, "segment-edit")),
+        null,
+        `[${target}][manual-mark] Clicking player pill 退出 did not collapse drawer .segment-edit`,
+      );
+      const autoSkipWrapAfterExit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "auto-skip-wrap",
+      );
+      const headerAfterExit = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => el.nodeName === "HEADER",
+      );
+      assert.equal(
+        autoSkipWrapAfterExit?.hidden,
+        false,
+        `[${target}][manual-mark] Clicking player pill 退出 did not restore drawer #auto-skip-wrap`,
+      );
+      assert.equal(
+        Math.abs(headerAfterExit.height - headerBeforeEdit.height),
+        0,
+        `[${target}][manual-mark] Exiting Edit Mode shifted header height from ${headerBeforeEdit.height} to ${headerAfterExit.height}`,
+      );
+      await setVideoTime(page, Math.max(0, expectedStartAfterRapid - 0.8), {
+        pause: false,
+        play: true,
+      });
+      await page.waitForFunction(
+        (expectedEnd) => {
+          const video = document.querySelector(".bpx-player-container video");
+          return Boolean(video && video.currentTime >= expectedEnd - 1.5);
+        },
+        125,
+        { timeout: 8000 },
+      );
+      const afterExitAutoSkip = await getVideoState(page);
+      assert.ok(
+        Math.abs(afterExitAutoSkip.currentTime - 125) <= 5,
+        `[${target}][manual-mark] Expected auto-skip restored after player pill 退出 near 125s, got ${afterExitAutoSkip.currentTime}s`,
+      );
+      await setVideoTime(page, 125, { pause: true });
+      assertions.push("player-pill-exit-syncs-drawer-and-restores-auto-skip");
+
       // 5. Issue #8 Refresh Persistence & Auto-Skip after reload.
       await page.keyboard.press("Escape");
       // If focus was still inside the brand input, first Escape blurred it; press again if drawer still open.
@@ -1066,22 +1358,40 @@ export const manualMarkScenario = {
         assertions.push("chrome-toolbar-popup-post-reload-no-too-long-error");
       }
 
-      // 6. True 试听跳过 (seeks to start - 2s, unpauses, and triggers skip) & Clean Teardown (删除).
+      // 6. Real 试听 audition with 微调 closed: enters Edit Mode (#edit-mode-pill visible), plays past start WITHOUT skipping,
+      // survives manual scrub back to start - 2s without skipping, then exits cleanly via #exit-edit-mode!
       await setVideoTime(page, 12.0, { pause: true });
       await page.locator(".biliskip-player-button").click();
       await page.waitForFunction((id) => Boolean(document.getElementById(id)), panelId, {
         timeout: 10000,
       });
-      const previewSkipBtn = await waitForDrawerNode(
+      const previewBtn = await waitForDrawerNode(
         cdp,
         panelId,
-        (el) => getAttr(el, "data-segment-action") === "previewSkip",
+        (el) => getAttr(el, "data-segment-action") === "preview",
         10000,
       );
-      assert.ok(previewSkipBtn, `[${target}][manual-mark] Missing 试听跳过 button`);
-      await clickCdpNode(page, cdp, previewSkipBtn);
+      assert.ok(previewBtn, `[${target}][manual-mark] Missing 试听 button`);
+      assert.equal(
+        collectText(previewBtn),
+        "试听",
+        `[${target}][manual-mark] Expected audition button label "试听", got "${collectText(previewBtn)}"`,
+      );
+      await clickCdpNode(page, cdp, previewBtn);
 
-      // Verify video unpaused and jumped near start - 2s (or already skipped), then completes skip to end.
+      // Assert 试听 enters explicit Edit Mode even with 微调 closed (#edit-mode-pill visible, #auto-skip-wrap hidden).
+      const editPillFromPreview = await waitForDrawerNode(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill" && getAttr(el, "hidden") === null,
+        5000,
+      );
+      assert.ok(
+        editPillFromPreview,
+        `[${target}][manual-mark] Expected 试听 to show #edit-mode-pill with 微调 closed`,
+      );
+
+      // Verify video unpaused near start - 2s and smoothly played past start into the ad segment WITHOUT auto-skipping.
       await page.waitForFunction(
         (startSec) => {
           const video = document.querySelector(".bpx-player-container video");
@@ -1091,20 +1401,74 @@ export const manualMarkScenario = {
         { timeout: 5000 },
       );
       await page.waitForFunction(
-        (expectedEnd) => {
+        (targetTime) => {
           const video = document.querySelector(".bpx-player-container video");
-          return Boolean(video && video.currentTime >= expectedEnd - 1.5);
+          return Boolean(video && video.currentTime >= targetTime);
         },
-        restored.end,
+        restored.start + 1.5,
         { timeout: 10000 },
       );
-      const afterPreviewSkip = await getVideoState(page);
+      const afterPreview = await getVideoState(page);
+      const hostAfterPreview = await inspectHostAndMarkers(page, rootId);
       assert.ok(
-        Math.abs(afterPreviewSkip.currentTime - restored.end) <= 5,
-        `[${target}][manual-mark] Expected 试听跳过 to skip near ${restored.end}s, got ${afterPreviewSkip.currentTime}s`,
+        afterPreview.currentTime >= restored.start + 1.5 &&
+          afterPreview.currentTime < restored.end - 5,
+        `[${target}][manual-mark] 试听 unexpectedly auto-skipped: currentTime=${afterPreview.currentTime}s (expected inside [${restored.start + 1.5}, ${restored.end - 5}))`,
       );
-      await setVideoTime(page, restored.end, { pause: true });
-      assertions.push("preview-skip-seeks-unpauses-and-skips");
+      assert.notEqual(
+        hostAfterPreview.dataset?.lastAction,
+        "skip",
+        `[${target}][manual-mark] 试听 triggered skip action (lastAction=skip)`,
+      );
+
+      // Manually scrub back to start - 2s while Edit Mode stays active -> MUST STILL NOT auto-skip!
+      await setVideoTime(page, Math.max(0, restored.start - 2.0), { pause: false, play: true });
+      await page.waitForFunction(
+        (targetTime) => {
+          const video = document.querySelector(".bpx-player-container video");
+          return Boolean(video && video.currentTime >= targetTime);
+        },
+        restored.start + 1.5,
+        { timeout: 10000 },
+      );
+      const afterManualRewind = await getVideoState(page);
+      assert.ok(
+        afterManualRewind.currentTime >= restored.start + 1.5 &&
+          afterManualRewind.currentTime < restored.end - 5,
+        `[${target}][manual-mark] Manual rewind during 试听 Edit Mode unexpectedly auto-skipped: currentTime=${afterManualRewind.currentTime}s`,
+      );
+      await setVideoTime(page, afterManualRewind.currentTime, { pause: true });
+
+      // Click #exit-edit-mode (退出) to exit Edit Mode cleanly and restore #auto-skip-wrap.
+      const exitFromPreviewBtn = await waitForDrawerNode(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "exit-edit-mode",
+        5000,
+      );
+      assert.ok(exitFromPreviewBtn, `[${target}][manual-mark] Missing #exit-edit-mode after 试听`);
+      await clickCdpNode(page, cdp, exitFromPreviewBtn);
+      const pillHiddenAfterPreviewExit = await waitForDrawerNode(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "edit-mode-pill" && getAttr(el, "hidden") !== null,
+        5000,
+      );
+      assert.ok(
+        pillHiddenAfterPreviewExit,
+        `[${target}][manual-mark] Clicking #exit-edit-mode after 试听 did not hide #edit-mode-pill`,
+      );
+      const autoSkipRestoredAfterPreview = await queryDrawerNodeLayout(
+        cdp,
+        panelId,
+        (el) => getAttr(el, "id") === "auto-skip-wrap",
+      );
+      assert.equal(
+        autoSkipRestoredAfterPreview?.hidden,
+        false,
+        `[${target}][manual-mark] Clicking #exit-edit-mode after 试听 did not restore #auto-skip-wrap`,
+      );
+      assertions.push("preview-audition-edit-mode-survives-rewind-and-exits-cleanly");
 
       // Click 删除 on the manual segment so the persistent E2E profile is left clean.
       const deleteBtn = await waitForDrawerNode(

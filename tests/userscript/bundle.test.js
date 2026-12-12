@@ -383,7 +383,7 @@ test("bundled userscript: subtitles/model/upload -> markers -> manual seek & nat
   assert.equal(f.video.currentTime, 12);
   f.tick();
   assert.equal(f.video.currentTime, 12);
-  f.click(root.querySelector('[data-segment-action="previewSkip"]'));
+  f.click(root.querySelector('[data-segment-action="preview"]'));
   await flush();
   assert.equal(f.video.currentTime, 8);
   f.click(root.getElementById("close-panel"));
@@ -957,13 +957,17 @@ test("userscript player bar manual mark renders live timeline pin, keeps fine-tu
   assert.equal(f.document.querySelector(".biliskip-pending-marker"), null);
   assert.equal(cancelBtn.hidden, true);
 
-  // Open drawer -> expand 微调 -> click -0.5s -> editor stays open and displays 0.1s precision
+  // Open drawer -> expand 微调 -> verify #edit-mode-pill replaces #auto-skip-wrap -> click -0.5s -> editor stays open
   f.click(f.document.querySelector(".biliskip-player-button"));
   await settle(() => Boolean(f.panel()?.querySelector('[aria-label="微调第 1 段起止边界"]')));
   const root = f.panel();
+  assert.equal(root.getElementById("edit-mode-pill").hidden, true);
+  assert.equal(root.getElementById("auto-skip-wrap").hidden, false);
   f.click(root.querySelector('[aria-label="微调第 1 段起止边界"]'));
   await flush();
   assert.ok(root.querySelector(".segment-edit"), "fine-tune editor opened");
+  assert.equal(root.getElementById("edit-mode-pill").hidden, false);
+  assert.equal(root.getElementById("auto-skip-wrap").hidden, true);
   assert.equal(root.querySelector('[data-edit-input="start"]').value, "00:20.0");
 
   f.click(root.querySelector('[data-edit-boundary="start:-0.5"]'));
@@ -993,4 +997,11 @@ test("userscript player bar manual mark renders live timeline pin, keeps fine-tu
     new f.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }),
   );
   assert.equal(docReceivedInInput, 0, "Keys stay inside drawer when focused on an input");
+
+  // Clicking #exit-edit-mode collapses 微调 and restores #auto-skip-wrap
+  f.click(root.getElementById("exit-edit-mode"));
+  await flush();
+  assert.equal(root.querySelector(".segment-edit"), null);
+  assert.equal(root.getElementById("edit-mode-pill").hidden, true);
+  assert.equal(root.getElementById("auto-skip-wrap").hidden, false);
 });

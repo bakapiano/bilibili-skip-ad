@@ -13,16 +13,35 @@
         <h1>BiliSkip</h1>
         <span id="source">本地优先</span>
         <div class="header-controls">
-          <button
-            id="toggle"
-            class="skip-switch"
-            role="switch"
-            aria-checked="false"
-            type="button"
-            disabled
+          <div id="auto-skip-wrap" class="auto-skip-wrap">
+            <button
+              id="toggle"
+              class="skip-switch"
+              role="switch"
+              aria-checked="false"
+              type="button"
+              disabled
+            >
+              自动跳过
+            </button>
+          </div>
+          <div
+            id="edit-mode-pill"
+            class="edit-mode-pill"
+            title="编辑中已暂停自动跳过，点击退出恢复"
+            hidden
           >
-            自动跳过
-          </button>
+            <span class="edit-mode-dot" aria-hidden="true"></span>
+            <span class="edit-mode-label">编辑中</span>
+            <button
+              id="exit-edit-mode"
+              class="edit-mode-exit"
+              type="button"
+              aria-label="退出编辑模式，恢复自动跳过"
+            >
+              退出
+            </button>
+          </div>
           <button id="options" class="icon-ghost" type="button" title="设置">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path

@@ -83,8 +83,8 @@ test("native popup renders markers, language, metrics and all playback/cache act
   assert.equal(segment.children[0].className, "segment-head");
   assert.equal(segment.children[0].children[0].textContent, "1");
   assert.equal(segment.children[0].children[2].textContent, "00:10–00:20");
-  assert.equal(segment.children[2].children[0].textContent, "试听跳过");
-  assert.equal(segment.children[2].children[0]["aria-label"], "试听跳过第 1 段广告");
+  assert.equal(segment.children[2].children[0].textContent, "试听");
+  assert.equal(segment.children[2].children[0]["aria-label"], "试听第 1 段广告边界");
   assert.equal(segment.children[2].children[1].textContent, "跳至结束");
   assert.equal(segment.children[2].children[1]["aria-label"], "跳至第 1 段结束");
   assert.equal(segment.children[2].children[3].textContent, "不是广告");
@@ -484,4 +484,120 @@ test("transient validation errors show in floating #problem toast without unhidi
   assert.equal(f.get("problem-layer").hidden, true);
   assert.equal(f.get("problem").hidden, true);
   assert.equal(f.get("problem").textContent, "");
+});
+
+test("explicit edit mode pill toggles with fine-tune/preview and exits cleanly via #exit-edit-mode", async () => {
+  let state = sample();
+  const f = await setup({
+    handler: async (message) => {
+      if (message.action === "preview") {
+        state = { ...state, editingActive: true, editingMode: true };
+        return { ok: true, data: state };
+      }
+      if (message.action === "SET_EDITING_STATE") {
+        state = {
+          ...state,
+          editingActive: Boolean(message.active),
+          editingMode: Boolean(message.active),
+        };
+        return { ok: true, data: state };
+      }
+      if (message.action === "markCancel") {
+        state = {
+          ...state,
+          pendingMarkStart: null,
+          player: { ...state.player, pendingMarkStart: null },
+        };
+        return { ok: true, data: state };
+      }
+      return { ok: true, data: state };
+    },
+  });
+
+  // Initially not in edit mode: auto-skip switch visible, edit-mode pill hidden
+  assert.equal(f.get("auto-skip-wrap").hidden, false);
+  assert.equal(f.get("edit-mode-pill").hidden, true);
+
+  // Opening 微调 enters edit mode and swaps header pill cleanly
+  const editToggle = f.all().find((el) => el["aria-label"] === "微调第 1 段起止边界");
+  await editToggle.emit("click");
+  await flush();
+  assert.equal(f.requests.at(-1).action, "SET_EDITING_STATE");
+  assert.equal(f.requests.at(-1).active, true);
+  assert.equal(f.get("edit-mode-pill").hidden, false);
+  assert.equal(f.get("auto-skip-wrap").hidden, true);
+
+  await f.poll();
+  assert.equal(f.requests.at(-1).action, "state");
+  assert.equal(f.requests.at(-1).editing, true);
+
+  // Clicking #exit-edit-mode collapses 微调, restores #auto-skip-wrap, and sends active:false
+  await f.get("exit-edit-mode").emit("click");
+  await flush();
+  assert.equal(f.requests.at(-1).action, "SET_EDITING_STATE");
+  assert.equal(f.requests.at(-1).active, false);
+  assert.equal(f.get("edit-mode-pill").hidden, true);
+  assert.equal(f.get("auto-skip-wrap").hidden, false);
+  assert.equal(
+    f.all().find((el) => el.dataset.editInput === "start"),
+    undefined,
+  );
+
+  // Clicking 试听 (with 微调 closed) enters edit mode, shows pill, and keeps heartbeat editing:true on poll
+  const previewBtn = f.all().find((el) => el.dataset.segmentAction === "preview");
+  await previewBtn.emit("click");
+  await flush();
+  assert.equal(f.get("edit-mode-pill").hidden, false);
+  assert.equal(f.get("auto-skip-wrap").hidden, true);
+  await f.poll();
+  assert.equal(f.requests.at(-1).action, "state");
+  assert.equal(f.requests.at(-1).editing, true);
+
+  // Closing popup while in preview edit mode sends active:false
+  f.close();
+  await flush();
+  assert.equal(f.requests.at(-1).action, "SET_EDITING_STATE");
+  assert.equal(f.requests.at(-1).active, false);
+});
+
+test("popup collapses fine-tune and stays exited when player pill exits edit mode externally", async (t) => {
+  let state = { ...sample(), editingActive: false, editingMode: false, editingExitSeq: 0 };
+  const f = await setup({
+    handler: async (message) => {
+      if (message.action === "SET_EDITING_STATE") {
+        state = {
+          ...state,
+          editingActive: Boolean(message.active),
+          editingMode: Boolean(message.active),
+        };
+        return { ok: true, data: state };
+      }
+      return { ok: true, data: state };
+    },
+  });
+  t.after(() => f.close());
+
+  // Open 微调 -> enters edit mode
+  const editToggle = f.all().find((el) => el["aria-label"] === "微调第 1 段起止边界");
+  await editToggle.emit("click");
+  await flush();
+  assert.ok(f.all().find((el) => el.dataset.editInput === "start"));
+  assert.equal(f.get("edit-mode-pill").hidden, false);
+  assert.equal(f.get("auto-skip-wrap").hidden, true);
+
+  // Simulate user clicking 退出 directly on the player bottom-left pill (controller bumps editingExitSeq -> 1)
+  state = { ...state, editingActive: false, editingMode: false, editingExitSeq: 1 };
+  await f.poll();
+  assert.equal(
+    f.all().find((el) => el.dataset.editInput === "start"),
+    undefined,
+  );
+  assert.equal(f.get("edit-mode-pill").hidden, true);
+  assert.equal(f.get("auto-skip-wrap").hidden, false);
+
+  // Subsequent poll must send editing:false with updated editingExitSeq:1 (never re-enabling edit mode)
+  await f.poll();
+  assert.equal(f.requests.at(-1).action, "state");
+  assert.equal(f.requests.at(-1).editing, false);
+  assert.equal(f.requests.at(-1).editingExitSeq, 1);
 });

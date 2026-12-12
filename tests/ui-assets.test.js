@@ -206,6 +206,9 @@ test("project links use symmetric pills in settings sidebar, persistent drawer f
   assert.notEqual(sandbox.BiliSkipPlayerAssets.homeIcon, sandbox.BiliSkipPlayerAssets.githubIcon);
   assert.match(sandbox.BiliSkipPlayerAssets.githubIcon, /Copyright \(c\) 2026 GitHub Inc/);
   assert.match(sandbox.BiliSkipPlayerAssets.html, /id="mark-hint"/);
+  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="edit-mode-pill"/);
+  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="exit-edit-mode"/);
+  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="auto-skip-wrap"/);
   assert.doesNotMatch(sandbox.BiliSkipPlayerAssets.html, /·/);
 });
 

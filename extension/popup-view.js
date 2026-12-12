@@ -45,7 +45,61 @@ globalThis.BiliSkipPopup = function mountPopup({
   let editSeq = 0;
   let editFlushing = false;
   let queuedEdit = null;
+  let lastNotifiedEditing = false;
+  let seenEditingExitSeq = 0;
   let disposed = false;
+
+  function reconcileExternalEditExit(snap) {
+    const seq = Number(snap?.editingExitSeq ?? snap?.player?.editingExitSeq ?? 0);
+    if (Number.isFinite(seq) && seq > seenEditingExitSeq) {
+      seenEditingExitSeq = seq;
+      const stillEditing = Boolean(snap?.editingActive || snap?.editingMode);
+      if (!stillEditing && (openEditIndex >= 0 || lastNotifiedEditing)) {
+        openEditIndex = -1;
+        lastNotifiedEditing = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isPanelEditingActive() {
+    return openEditIndex >= 0 || Boolean(current?.editingActive);
+  }
+
+  function isEditingMode() {
+    const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+    const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
+    return isPanelEditingActive() || Boolean(current?.editingMode) || hasPending;
+  }
+
+  function syncEditingState(nextActive, { force = false } = {}) {
+    const normalized = Boolean(nextActive);
+    if (!force && normalized === lastNotifiedEditing) {
+      return;
+    }
+    lastNotifiedEditing = normalized;
+    if (!current?.video || !active) {
+      return;
+    }
+    Promise.resolve(
+      command(active.tabId, {
+        type: "BILISKIP_CONTROL",
+        action: "SET_EDITING_STATE",
+        route: current.video.route,
+        active: normalized,
+      }),
+    )
+      .then((res) => {
+        if (!disposed && res?.ok && res.data) {
+          const seq = Number(res.data.editingExitSeq ?? res.data.player?.editingExitSeq ?? 0);
+          if (Number.isFinite(seq) && seq > seenEditingExitSeq) {
+            seenEditingExitSeq = seq;
+          }
+        }
+      })
+      .catch(() => {});
+  }
 
   function clearProblemTimer() {
     if (problemTimer) {
@@ -250,6 +304,7 @@ globalThis.BiliSkipPopup = function mountPopup({
     } else if (openEditIndex >= current.record.segments.length) {
       openEditIndex = -1;
     }
+    syncEditingState(isPanelEditingActive());
     renderedRoute = route;
     recordRendered = token;
     editControls = [];
@@ -326,7 +381,7 @@ globalThis.BiliSkipPopup = function mountPopup({
         });
         mark.addEventListener("click", (event) => {
           if (event.isTrusted) {
-            run("previewSkip", index);
+            run("preview", index);
           }
         });
         $("meter").append(mark);
@@ -353,7 +408,7 @@ globalThis.BiliSkipPopup = function mountPopup({
           });
           flag.addEventListener("click", (event) => {
             if (event.isTrusted) {
-              run("previewSkip", index);
+              run("preview", index);
             }
           });
           meterFlags.append(flag);
@@ -396,7 +451,7 @@ globalThis.BiliSkipPopup = function mountPopup({
       const actions = document.createElement("div");
       actions.className = "segment-actions";
       const segmentButtons = [
-        ["previewSkip", "试听跳过", `试听跳过第 ${index + 1} 段广告`, "", "play"],
+        ["preview", "试听", `试听第 ${index + 1} 段广告边界`, "", "play"],
         ["jump", "跳至结束", `跳至第 ${index + 1} 段结束`, "", "jump"],
       ];
       for (const [action, label, accessibleLabel, cls, iconKey] of segmentButtons) {
@@ -421,7 +476,17 @@ globalThis.BiliSkipPopup = function mountPopup({
       editToggle.setAttribute("aria-label", `微调第 ${index + 1} 段起止边界`);
       editToggle.addEventListener("click", (event) => {
         if (event.isTrusted) {
-          openEditIndex = openEditIndex === index ? -1 : index;
+          const nextOpen = openEditIndex === index ? -1 : index;
+          openEditIndex = nextOpen;
+          if (nextOpen < 0 && current) {
+            current = {
+              ...current,
+              editingActive: false,
+              editingMode:
+                Number.isFinite(current.pendingMarkStart) && current.pendingMarkStart >= 0,
+            };
+          }
+          syncEditingState(nextOpen >= 0, { force: nextOpen < 0 });
           renderRecords(true);
           render();
         }
@@ -897,6 +962,19 @@ globalThis.BiliSkipPopup = function mountPopup({
     }
     $("toggle").textContent = "自动跳过";
     $("toggle").setAttribute("aria-checked", String(Boolean(settings.autoSkip)));
+    const editingModeActive = available && isEditingMode();
+    const autoSkipWrap = $("auto-skip-wrap");
+    if (autoSkipWrap) {
+      autoSkipWrap.hidden = editingModeActive;
+    }
+    const editModePill = $("edit-mode-pill");
+    if (editModePill) {
+      editModePill.hidden = !editingModeActive;
+    }
+    const exitEditBtn = $("exit-edit-mode");
+    if (exitEditBtn) {
+      exitEditBtn.disabled = busy;
+    }
     const canSkip = !busy && Boolean(current?.player?.canSkip);
     const canUndo = !busy && Boolean(current?.player?.canUndo);
     $("skip").disabled = !canSkip;
@@ -905,7 +983,7 @@ globalThis.BiliSkipPopup = function mountPopup({
     $("undo").hidden = !canUndo;
     const playbackBar = $("playback-bar");
     if (playbackBar) {
-      playbackBar.hidden = openEditIndex >= 0 || (!canSkip && !canUndo);
+      playbackBar.hidden = editingModeActive || (!canSkip && !canUndo);
       const hint = $("playback-hint");
       if (hint) {
         const activeSeg = current?.player?.activeSegment;
@@ -985,9 +1063,17 @@ globalThis.BiliSkipPopup = function mountPopup({
     polling = true;
     const started = epoch;
     try {
-      const result = await page("state");
+      const result = await page("state", undefined, {
+        editing: isPanelEditingActive(),
+        editingExitSeq: seenEditingExitSeq,
+      });
       if (started === epoch && !editFlushing && !queuedEdit) {
         current = result;
+        const exitedExternally = reconcileExternalEditExit(result);
+        lastNotifiedEditing = isPanelEditingActive();
+        if (exitedExternally) {
+          renderRecords(true);
+        }
         if (problem && (problemUntil === 0 || Date.now() >= problemUntil)) {
           setProblem("");
         }
@@ -1091,6 +1177,8 @@ globalThis.BiliSkipPopup = function mountPopup({
     render();
     try {
       current = await page(action, index, extra);
+      reconcileExternalEditExit(current);
+      lastNotifiedEditing = isPanelEditingActive();
     } catch (error) {
       setProblem(error.message);
     } finally {
@@ -1134,6 +1222,32 @@ globalThis.BiliSkipPopup = function mountPopup({
       render();
     }
   });
+  $("exit-edit-mode")?.addEventListener("click", async (event) => {
+    if (!event.isTrusted || !current?.video) {
+      return;
+    }
+    const pendingStart = current?.player?.pendingMarkStart ?? current?.pendingMarkStart ?? null;
+    const hasPending = Number.isFinite(pendingStart) && pendingStart >= 0;
+    openEditIndex = -1;
+    lastNotifiedEditing = false;
+    if (current) {
+      current = {
+        ...current,
+        editingActive: false,
+        editingMode: false,
+        pendingMarkStart: null,
+        player: current.player
+          ? { ...current.player, editingActive: false, editingMode: false, pendingMarkStart: null }
+          : current.player,
+      };
+    }
+    renderRecords(true);
+    render();
+    if (hasPending) {
+      await run("markCancel");
+    }
+    await run("SET_EDITING_STATE", undefined, { active: false });
+  });
   background({ type: "GET_ACTIVE" })
     .then(async (data) => {
       if (disposed) {
@@ -1150,6 +1264,7 @@ globalThis.BiliSkipPopup = function mountPopup({
   // Both platforms stop UI polling when the panel closes; the controller stays alive.
   const interval = setInterval(poll, 500);
   return () => {
+    syncEditingState(false, { force: isPanelEditingActive() });
     disposed = true;
     epoch++;
     queuedEdit = null;

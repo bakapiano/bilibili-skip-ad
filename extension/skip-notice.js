@@ -343,7 +343,7 @@
     }
 
     function computeModel(snap) {
-      if (!snap?.video) {
+      if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
         return null;
       }
       const skip = snap.player?.lastSkip;

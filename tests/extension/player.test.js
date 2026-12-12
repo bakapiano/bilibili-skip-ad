@@ -759,17 +759,25 @@ test("seeking through intermediate drag positions settles without bouncing out o
   assert.equal(f.video.currentTime, 18);
   assert.equal(f.snapshot().player.canSkip, true);
 });
-test("preview and slow internal undo retain suppression until leaving and re-entering naturally", async () => {
+test("preview enters edit mode until exited; slow internal undo retains suppression until leaving and re-entering naturally", async () => {
   const f = await ready({ settings: { autoSkip: true } });
+  const route = `${ref.bvid}:p1`;
   f.finishInternalSeek();
   f.button("试听第 1 段边界").click();
   f.finishInternalSeek();
+  assert.equal(f.snapshot().editingMode, true);
   f.video.currentTime = 12;
   f.tick();
   assert.equal(f.video.currentTime, 12);
+  // Scrubbing back before start during edit mode stays suppressed until explicitly exited.
   f.externalSeek(8);
   f.video.currentTime = 14;
   f.tick();
+  assert.equal(f.video.currentTime, 14, "scrubbing back during edit mode still suppresses skip");
+  // Exiting edit mode clears suppression and resumes normal auto-skip immediately.
+  f.control({ action: "SET_EDITING_STATE", route, active: false });
+  assert.equal(f.snapshot().editingMode, false);
+  assert.equal(f.video.currentTime, 20.05);
   f.finishInternalSeek();
   f.button("撤销跳过").click();
   f.video.seeking = true;
@@ -1074,4 +1082,201 @@ test("rapid edit commands serialize & coalesce IPC writes without stale token or
   assert.equal(writes.length, 2, "remaining rapid edits coalesced into a single trailing write");
   assert.equal(writes[1].start, 0);
   assert.equal(f.snapshot().record.segments[0].start, 0);
+});
+
+test("preview audition plays through ad boundary without auto-skipping even with autoSkip on and keyframe drift", async () => {
+  const f = await ready({ settings: { autoSkip: true } });
+  f.finishInternalSeek();
+  let playCalls = 0;
+  f.video.paused = true;
+  f.video.play = () => {
+    playCalls++;
+    f.video.paused = false;
+    return Promise.resolve();
+  };
+  f.video.pause = () => {
+    f.video.paused = true;
+  };
+  const state = f.snapshot();
+  const res = f.control({
+    action: "preview",
+    route: state.video.route,
+    recordToken: state.recordToken,
+    index: 0,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(f.video.currentTime, 8);
+  assert.equal(playCalls, 1);
+  assert.equal(f.video.paused, false);
+  // Simulate Bilibili DASH keyframe snap drift (1.1s off 8.0 -> 6.9s) during seeking/seeked
+  f.video.currentTime = 6.9;
+  f.video.seeking = true;
+  f.video.emit("seeking");
+  f.video.seeking = false;
+  f.video.emit("seeked");
+  // Advance past segment start (10s) into the ad (12s) — MUST NOT auto-skip!
+  assert.equal(f.snapshot().editingMode, true, "preview enters explicit edit mode");
+  f.video.currentTime = 12;
+  f.tick();
+  assert.equal(f.video.currentTime, 12, "auditioning plays straight through segment start");
+  assert.equal(f.host.dataset.lastAction, "preview");
+
+  // Manual scrub back before start (8s) and re-entering (12s) STILL stays suppressed while in edit mode
+  f.externalSeek(8);
+  f.video.currentTime = 12;
+  f.tick();
+  assert.equal(f.video.currentTime, 12, "edit mode survives manual scrub back before start");
+
+  // Explicit exit clears edit mode and restores auto-skip immediately
+  f.control({ action: "SET_EDITING_STATE", route: state.video.route, active: false });
+  assert.equal(f.snapshot().editingMode, false);
+  assert.equal(f.video.currentTime, 20.05);
+  f.finishInternalSeek();
+
+  // Also verify inspectEdge enters edit mode & adds ignored so unpausing right on start does not auto-skip
+  f.externalSeek(4);
+  const inspectRes = f.control({
+    action: "INSPECT_EDGE",
+    route: state.video.route,
+    recordToken: f.snapshot().recordToken,
+    index: 0,
+    edge: "start",
+  });
+  assert.equal(inspectRes.ok, true);
+  assert.equal(f.snapshot().editingMode, true);
+  assert.equal(f.video.paused, true);
+  assert.equal(f.video.currentTime, 10);
+  f.finishInternalSeek();
+  f.video.paused = false;
+  f.video.currentTime = 11.5;
+  f.tick();
+  assert.equal(f.video.currentTime, 11.5, "unpausing after inspectEdge does not bounce out");
+});
+
+test("edit mode and active pending mark suppress auto-skip, then restore cleanly on close or heartbeat expiry", async () => {
+  const f = await ready({ settings: { autoSkip: true } });
+  f.finishInternalSeek();
+  const route = `${ref.bvid}:p1`;
+
+  // 1. Entering edit mode suppresses auto-skip while playing into [10, 20]
+  const enterEdit = f.control({ action: "SET_EDITING_STATE", route, active: true });
+  assert.equal(enterEdit.ok, true);
+  assert.equal(enterEdit.data.editingActive, true);
+  f.externalSeek(8);
+  f.video.currentTime = 12;
+  f.tick(1000);
+  assert.equal(f.video.currentTime, 12, "auto-skip suppressed while editingActive is true");
+
+  // Polling state with editing:true refreshes heartbeat past 2500ms TTL
+  f.control({ action: "state", editing: true });
+  f.tick(2000);
+  assert.equal(f.video.currentTime, 12, "heartbeat keeps edit-mode suppression active");
+
+  // 2. Exiting edit mode immediately restores auto-skip
+  const exitEdit = f.control({ action: "SET_EDITING_STATE", route, active: false });
+  assert.equal(exitEdit.ok, true);
+  assert.equal(exitEdit.data.editingActive, false);
+  assert.equal(f.video.currentTime, 20.05, "auto-skip resumes as soon as edit mode closes");
+  f.finishInternalSeek();
+
+  // 3. Abrupt toolbar popup close (no poll for > 2500ms) automatically expires editingActive
+  f.externalSeek(8);
+  f.control({ action: "SET_EDITING_STATE", route, active: true });
+  f.video.currentTime = 12;
+  f.tick(1000);
+  assert.equal(f.video.currentTime, 12);
+  f.tick(2000);
+  assert.equal(
+    f.snapshot().editingActive,
+    false,
+    "editingActive expires after >2500ms without poll",
+  );
+  assert.equal(f.video.currentTime, 20.05, "auto-skip resumes after popup disconnect expiry");
+  f.finishInternalSeek();
+
+  // 4. Active pendingMarkStart suppresses auto-skip until cancelled
+  f.externalSeek(7);
+  f.control({ action: "MARK_START", route });
+  assert.equal(f.snapshot().pendingMarkStart, 7);
+  f.video.currentTime = 12;
+  f.tick(1000);
+  assert.equal(f.video.currentTime, 12, "auto-skip suppressed while capturing pendingMarkStart");
+  f.control({ action: "MARK_CANCEL", route });
+  assert.equal(f.video.currentTime, 20.05, "auto-skip resumes once pending mark is cancelled");
+});
+
+test("player bottom-left .biliskip-edit-pill highlights inside ad, jumps to end and exits without stale poll re-enabling", async () => {
+  const f = await ready({ settings: { autoSkip: true } });
+  const route = `${ref.bvid}:p1`;
+  // Attach a synthetic player video area container so the controller mounts .biliskip-edit-pill.
+  const videoArea = f.document.createElement("div");
+  videoArea.className = "bpx-player-video-area";
+  f.video.closest = (selector) => (selector === ".bpx-player-video-area" ? videoArea : null);
+  f.finishInternalSeek();
+
+  // 1. Outside ad (t=5) in edit mode -> pill shows 编辑中 + 已暂停自动跳过, no is-in-ad, jump hidden
+  f.externalSeek(5);
+  f.control({ action: "SET_EDITING_STATE", route, active: true });
+  const findByClass = (node, cls) => {
+    const out = [];
+    const walk = (el) => {
+      if (!el) {
+        return;
+      }
+      if (typeof el.className === "string" && el.className.split(/\s+/).includes(cls)) {
+        out.push(el);
+      }
+      for (const child of el.children || []) {
+        walk(child);
+      }
+    };
+    walk(node);
+    return out;
+  };
+  const pill = findByClass(videoArea, "biliskip-edit-pill")[0];
+  assert.ok(pill, ".biliskip-edit-pill mounted in video area");
+  assert.equal(pill.className, "biliskip-edit-pill");
+  const textOf = (el) =>
+    (el.textContent || "") + (el.children || []).map((c) => textOf(c)).join("");
+  assert.match(textOf(pill), /编辑中/);
+  assert.match(textOf(pill), /已暂停自动跳过/);
+  assert.doesNotMatch(textOf(pill), /·/);
+  const jumpBtn = findByClass(pill, "biliskip-edit-pill-jump")[0];
+  const exitBtn = findByClass(pill, "biliskip-edit-pill-exit")[0];
+  assert.equal(jumpBtn.hidden, true);
+  assert.ok(exitBtn);
+
+  // 2. Enter ad [10, 20] at t=12 -> pill switches to .is-in-ad, shows 正在核对广告区间 + 跳至结束
+  f.video.currentTime = 12;
+  f.tick(500);
+  assert.equal(f.video.currentTime, 12, "edit mode keeps auto-skip paused inside ad");
+  assert.equal(pill.className, "biliskip-edit-pill is-in-ad");
+  assert.match(textOf(pill), /正在核对广告区间/);
+  assert.equal(jumpBtn.hidden, false);
+
+  // Clicking 跳至结束 seeks to segment.end (20) and stays in edit mode
+  jumpBtn.emit("click", { isTrusted: true, stopPropagation() {}, preventDefault() {} });
+  assert.equal(f.video.currentTime, 20);
+  assert.equal(f.snapshot().editingMode, true);
+  f.finishInternalSeek();
+
+  // 3. Re-enter ad at t=12 and click 退出 directly on player pill -> hides pill, increments editingExitSeq, resumes auto-skip
+  const seqBeforeExit = f.snapshot().editingExitSeq;
+  f.video.currentTime = 12;
+  f.tick(500);
+  assert.equal(f.video.currentTime, 12);
+  exitBtn.emit("click", { isTrusted: true, stopPropagation() {}, preventDefault() {} });
+  assert.equal(findByClass(videoArea, "biliskip-edit-pill").length, 0);
+  assert.equal(f.snapshot().editingMode, false);
+  assert.equal(f.snapshot().editingExitSeq, seqBeforeExit + 1);
+  assert.equal(f.video.currentTime, 20.05, "auto-skip resumes immediately after player-pill exit");
+
+  // Stale popup poll with old editingExitSeq must NOT re-enable edit mode
+  const afterStalePoll = f.control({
+    action: "state",
+    editing: true,
+    editingExitSeq: seqBeforeExit,
+  });
+  assert.equal(afterStalePoll.data.editingMode, false);
+  assert.equal(afterStalePoll.data.editingActive, false);
 });

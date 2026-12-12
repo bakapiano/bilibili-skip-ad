@@ -124,16 +124,35 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
         <h1>BiliSkip</h1>
         <span id="source">本地优先</span>
         <div class="header-controls">
-          <button
-            id="toggle"
-            class="skip-switch"
-            role="switch"
-            aria-checked="false"
-            type="button"
-            disabled
+          <div id="auto-skip-wrap" class="auto-skip-wrap">
+            <button
+              id="toggle"
+              class="skip-switch"
+              role="switch"
+              aria-checked="false"
+              type="button"
+              disabled
+            >
+              自动跳过
+            </button>
+          </div>
+          <div
+            id="edit-mode-pill"
+            class="edit-mode-pill"
+            title="编辑中已暂停自动跳过，点击退出恢复"
+            hidden
           >
-            自动跳过
-          </button>
+            <span class="edit-mode-dot" aria-hidden="true"></span>
+            <span class="edit-mode-label">编辑中</span>
+            <button
+              id="exit-edit-mode"
+              class="edit-mode-exit"
+              type="button"
+              aria-label="退出编辑模式，恢复自动跳过"
+            >
+              退出
+            </button>
+          </div>
           <button id="options" class="icon-ghost" type="button" title="设置">
             <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path
@@ -359,6 +378,67 @@ h1 {
   align-items: center;
   gap: 6px;
   flex: none;
+}
+.auto-skip-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.edit-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 3px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+.edit-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--amber);
+  flex: none;
+}
+.edit-mode-label {
+  line-height: 1;
+}
+.edit-mode-exit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 181, 71, 0.22);
+  color: var(--amber-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.edit-mode-exit:hover:enabled {
+  background: var(--amber);
+  border-color: transparent;
+  color: #18191c;
+}
+:root[data-theme="light"] .edit-mode-exit,
+:host([data-theme="light"]) .edit-mode-exit {
+  background: rgba(245, 158, 11, 0.2);
+  color: #92400e;
+}
+:root[data-theme="light"] .edit-mode-exit:hover:enabled,
+:host([data-theme="light"]) .edit-mode-exit:hover:enabled {
+  background: #f59e0b;
+  color: #ffffff;
 }
 button {
   min-width: 0;
