@@ -4,6 +4,7 @@ import { longVideoAsrScenario } from "./long-video-asr.mjs";
 import { manualMarkScenario } from "./manual-mark.mjs";
 import { playbackUrlsScenario } from "./playback-urls.mjs";
 import { settingsPresetsScenario } from "./settings-presets.mjs";
+import { spaAutoplayScenario } from "./spa-autoplay.mjs";
 
 export const PLAYER_SKIP_SCENARIO = Object.freeze({
   id: "player-skip",
@@ -16,6 +17,7 @@ export const LOCAL_SCENARIOS = Object.freeze([
   settingsPresetsScenario,
   llmGatewayScenario,
   asrApiScenario,
+  spaAutoplayScenario,
 ]);
 
 export const PLAYER_SCENARIOS = Object.freeze([

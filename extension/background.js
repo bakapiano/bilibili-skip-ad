@@ -3,6 +3,7 @@ import {
   AppError,
   assert,
   fromUrl,
+  identity,
   isPlaybackPageUrl,
   safeError,
   validateSettings,
@@ -31,6 +32,7 @@ import { asrApiConfig, listAsrApiModels, testAsrApiConnection } from "./lib/asr-
 const db = new LocalDB();
 let asr;
 const subscribers = new Map();
+const tabRoutes = new Map();
 let settingsWrite = Promise.resolve();
 function serializeSettings(task) {
   const pending = settingsWrite.then(task);
@@ -136,6 +138,28 @@ async function pageIdentity(sender, input) {
     subscribers.set(route, new Set());
   }
   subscribers.get(route).add(sender.tab.id);
+  const prev = tabRoutes.get(sender.tab.id);
+  if (!prev || prev.current !== route) {
+    tabRoutes.set(sender.tab.id, {
+      current: route,
+      previous: prev?.current || null,
+    });
+  }
+  return requested;
+}
+async function abortIdentity(sender, input) {
+  verifyPageSource(sender, chrome.runtime.id);
+  const requested = identity(input);
+  const route = service.route(requested);
+  const current = await chrome.tabs.get(sender.tab.id);
+  const actual = fromUrl(current?.url || "");
+  const history = tabRoutes.get(sender.tab.id);
+  const ownedByTab =
+    (actual && actual.bvid === requested.bvid && actual.page === requested.page) ||
+    history?.current === route ||
+    history?.previous === route ||
+    Boolean(subscribers.get(route)?.has(sender.tab.id));
+  assert(ownedByTab, "SENDER", "视频页面已经切换，请等待新页面就绪。");
   return requested;
 }
 async function broadcastSettings() {
@@ -360,7 +384,7 @@ async function handle(message, sender) {
     };
   }
   if (message.type === "ABORT_ANALYZE") {
-    const ref = await pageIdentity(sender, message.video);
+    const ref = await abortIdentity(sender, message.video);
     return { aborted: service.abort(ref) };
   }
   if (message.type === "SET_AUTO_SKIP") {
@@ -420,6 +444,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
+  tabRoutes.delete(tabId);
   for (const set of subscribers.values()) {
     set.delete(tabId);
   }

@@ -944,3 +944,92 @@ test("userscript preserves manual edits on AI records across page reload", async
   assert.equal(state.record.segments[1].brand, "补充广告");
   assert.equal(calls(reloaded, "/chat/completions").length, 0);
 });
+
+test("userscript ABORT_ANALYZE succeeds after SPA switch (collection and multi-P) and releases model lock", async () => {
+  const started1 = deferred();
+  const started2 = deferred();
+  let modelCall = 0;
+  const f = setup({
+    handler: (details) => {
+      const url = new URL(details.url);
+      if (url.pathname === "/x/web-interface/view") {
+        const bvid = url.searchParams.get("bvid");
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              code: 0,
+              data: {
+                bvid,
+                aid: 100,
+                cid: 201,
+                title: `Video ${bvid}`,
+                duration: 240,
+                pages: [
+                  { page: 1, cid: 201, part: "P1", duration: 120 },
+                  { page: 2, cid: 202, part: "P2", duration: 120 },
+                ],
+              },
+            }),
+          ).buffer,
+        };
+      }
+      if (url.pathname === "/chat/completions") {
+        modelCall++;
+        if (modelCall === 1 || modelCall === 3) {
+          (modelCall === 1 ? started1 : started2).resolve();
+          return new Promise(() => {});
+        }
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              usage,
+              choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  await authorize(f);
+  await f.runtime.saveSettings({ autoAnalyze: true });
+  const ep2 = { bvid: "BV1eVaz6UENn", page: 1 };
+  const ep1Pending = analyze(f.runtime).catch((error) => error);
+  await started1.promise;
+  f.runtime.location.href = `https://www.bilibili.com/video/${ep2.bvid}/`;
+  const abort1 = await f.runtime.request({ type: "ABORT_ANALYZE", video: ref });
+  assert.equal(abort1.ok, true);
+  assert.equal(abort1.data.aborted, true);
+  const ep2Done = await f.runtime.handle({
+    type: "ANALYZE",
+    video: ep2,
+    force: false,
+    automatic: true,
+  });
+  assert.equal(ep2Done.job.status, "done");
+  assert.equal((await ep1Pending).code, "CANCELLED");
+
+  // 2. Multi-P switch BV2?p=1 -> BV2?p=2
+  const p1 = { bvid: "BV1hK4y1b7TJ", page: 1 };
+  const p2 = { bvid: "BV1hK4y1b7TJ", page: 2 };
+  f.runtime.location.href = `https://www.bilibili.com/video/${p1.bvid}/`;
+  const p1Pending = f.runtime
+    .handle({ type: "ANALYZE", video: p1, force: false, automatic: true })
+    .catch((error) => error);
+  await started2.promise;
+  f.runtime.location.href = `https://www.bilibili.com/video/${p2.bvid}/?p=2`;
+  const abort2 = await f.runtime.request({ type: "ABORT_ANALYZE", video: p1 });
+  assert.equal(abort2.ok, true);
+  assert.equal(abort2.data.aborted, true);
+  const p2Done = await f.runtime.handle({
+    type: "ANALYZE",
+    video: p2,
+    force: false,
+    automatic: true,
+  });
+  assert.equal(p2Done.job.status, "done");
+  assert.equal((await p1Pending).code, "CANCELLED");
+  assert.equal(f.locks.held.size, 0);
+});

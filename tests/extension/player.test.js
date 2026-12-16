@@ -1280,3 +1280,148 @@ test("player bottom-left .biliskip-edit-pill highlights inside ad, jumps to end 
   assert.equal(afterStalePoll.data.editingMode, false);
   assert.equal(afterStalePoll.data.editingActive, false);
 });
+
+test("collection autoplay and multi-P switch recover when media switches before pushState and slow AI finishes later", async () => {
+  const ep2Gate = deferred();
+  const p2Gate = deferred();
+  const ep2Record = {
+    ...sample(),
+    key: "ep2-key",
+    source: "compatible",
+    video: { bvid: "BV1xZWw6yEix", page: 1, cid: 2, duration: 1369 },
+    segments: [{ start: 200, end: 300, confidence: 0.96, brand: "合集品牌", reason: "赞助" }],
+  };
+  const p2Record = {
+    ...sample(),
+    key: "p2-key",
+    source: "compatible",
+    video: { bvid: "BV1xZWw6yEix", page: 2, cid: 3, duration: 197 },
+    segments: [{ start: 40, end: 70, confidence: 0.96, brand: "分P品牌", reason: "赞助" }],
+  };
+  const f = await ready({
+    settings: { autoSkip: true, autoAnalyze: true },
+    handler(message) {
+      if (message.type === "GET_PAGE_STATE" && message.video.bvid === "BV1xZWw6yEix") {
+        return {
+          ok: true,
+          data: {
+            record: null,
+            cueCount: 10,
+            subtitleSource: "bilibili:ai-zh",
+            settings: {
+              hasKey: true,
+              consent: true,
+              autoSkip: true,
+              autoAnalyze: true,
+              confidenceThreshold: 0.9,
+            },
+          },
+        };
+      }
+      if (message.type === "ANALYZE" && message.video.bvid === "BV1xZWw6yEix") {
+        const gate = message.video.page === 2 ? p2Gate : ep2Gate;
+        return gate.promise.then((record) => ({
+          ok: true,
+          data: {
+            record,
+            cueCount: 10,
+            subtitleSource: "bilibili:ai-zh",
+            settings: {
+              hasKey: true,
+              consent: true,
+              autoSkip: true,
+              autoAnalyze: true,
+              confidenceThreshold: 0.9,
+            },
+          },
+        }));
+      }
+      return undefined;
+    },
+  });
+  f.finishInternalSeek();
+
+  // 1. Collection autoplay (BV1 -> BV2): reused <video> swaps blob src ~4.2s before pushState
+  // and fires loadedmetadata before pushState, then slow local AI finishes 25s later.
+  f.video.currentSrc = "blob:https://www.bilibili.com/ep2";
+  f.video.readyState = 0;
+  f.video.currentTime = 0;
+  f.tick(400);
+  f.tick(3800);
+  f.video.duration = 1369;
+  f.video.readyState = 1;
+  f.video.emit("loadedmetadata");
+  f.location.href = "https://www.bilibili.com/video/BV1xZWw6yEix/";
+  f.tick(400);
+  await flush();
+  assert.equal(f.snapshot().awaitMedia, false);
+
+  f.video.readyState = 4;
+  f.tick(25000);
+  ep2Gate.resolve(ep2Record);
+  await flush();
+  f.video.currentTime = 240;
+  f.video.emit("timeupdate");
+  f.tick(400);
+  assert.equal(f.snapshot().player.ready, true);
+  assert.equal(f.video.currentTime, 300.05);
+  f.finishInternalSeek();
+
+  // 2. Multi-P switch (BV2?p=1 -> BV2?p=2): same reused <video> with pre-pushState src + metadata
+  f.video.currentSrc = "blob:https://www.bilibili.com/p2";
+  f.video.readyState = 0;
+  f.video.currentTime = 0;
+  f.tick(400);
+  f.video.duration = 197;
+  f.video.readyState = 1;
+  f.video.emit("loadedmetadata");
+  f.location.href = "https://www.bilibili.com/video/BV1xZWw6yEix/?p=2";
+  f.tick(400);
+  await flush();
+  assert.equal(f.snapshot().awaitMedia, false);
+
+  f.video.readyState = 4;
+  f.tick(20000);
+  p2Gate.resolve(p2Record);
+  await flush();
+  f.video.currentTime = 50;
+  f.video.emit("timeupdate");
+  f.tick(400);
+  assert.equal(f.snapshot().player.ready, true);
+  assert.equal(f.video.currentTime, 70.05);
+});
+
+test("unchanged currentSrc MSE transitions self-heal on duration or emptied change while stale media stays blocked", async () => {
+  const next = {
+    ...sample(),
+    key: "mse-ep2",
+    video: { bvid: "BV1pFUDBKE8Y", page: 1, cid: 2, duration: 240 },
+    segments: [{ start: 120, end: 180, confidence: 0.97, brand: "MSE品牌", reason: "赞助" }],
+  };
+  const f = await ready({ settings: { autoSkip: true } });
+  f.finishInternalSeek();
+  f.video.currentSrc = "";
+  f.tick(400);
+  // Advance past the pre-pushState media-switch window so Ep1 is in steady MSE playback.
+  f.tick(11000);
+  f.setRecord(next);
+
+  // Route changes while stale Ep1 media (duration 100) is still loaded -> must stay blocked.
+  f.location.href = "https://www.bilibili.com/video/BV1pFUDBKE8Y/";
+  f.video.currentTime = 130;
+  f.tick(400);
+  await flush();
+  f.tick(1000);
+  assert.equal(f.snapshot().awaitMedia, true);
+  assert.equal(f.snapshot().player.ready, false);
+  assert.equal(f.video.currentTime, 130);
+
+  // MSE switches in-place to Ep2's duration (240) without changing currentSrc or firing loadedmetadata.
+  f.video.duration = 240;
+  f.video.readyState = 4;
+  f.video.emit("durationchange");
+  f.tick(400);
+  assert.equal(f.snapshot().awaitMedia, false);
+  assert.equal(f.snapshot().player.ready, true);
+  assert.equal(f.video.currentTime, 180.05);
+});

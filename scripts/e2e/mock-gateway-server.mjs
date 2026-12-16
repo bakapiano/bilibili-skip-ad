@@ -530,7 +530,7 @@ export async function startMockGatewayServer(options = {}) {
       }
 
       if (typeof behavior.handler === "function") {
-        const custom = await behavior.handler(record, { status, body, rawBody });
+        const custom = await behavior.handler(record, { status, body, rawBody, request, response });
         if (custom && typeof custom === "object") {
           if (Number.isInteger(custom.status)) {
             status = custom.status;

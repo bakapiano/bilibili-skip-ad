@@ -601,3 +601,20 @@ test("popup collapses fine-tune and stays exited when player pill exits edit mod
   assert.equal(f.requests.at(-1).editing, false);
   assert.equal(f.requests.at(-1).editingExitSeq, 1);
 });
+
+test("popup keeps status-bar visible when awaitMedia is true even after a record is populated", async (t) => {
+  const f = await setup({
+    handler: () => ({
+      ok: true,
+      data: {
+        ...sample(),
+        awaitMedia: true,
+        message: "视频正在加载，请稍候…",
+      },
+    }),
+  });
+  t.after(() => f.close());
+
+  assert.equal(f.get("status-bar").hidden, false);
+  assert.equal(f.get("status").textContent, "视频正在加载，请稍候…");
+});

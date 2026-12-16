@@ -719,6 +719,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
     "settings-presets",
     "llm-gateway",
     "asr-api",
+    "spa-autoplay",
     "player-skip",
     "playback-urls",
     "manual-mark",
@@ -726,7 +727,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
   ]);
   assert.deepEqual(
     selectScenarios({ suite: "local", target: "chrome" }).map((s) => s.id),
-    ["settings-presets", "llm-gateway", "asr-api"],
+    ["settings-presets", "llm-gateway", "asr-api", "spa-autoplay"],
   );
   assert.deepEqual(
     selectScenarios({ suite: "player", target: "userscript" }).map((s) => s.id),

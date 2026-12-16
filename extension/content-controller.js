@@ -11,8 +11,14 @@ globalThis.BiliSkipContent = function startContent(transport) {
   let routeSince = 0;
   let video = null;
   let observedSource = "";
+  let observedDuration = NaN;
   let mediaRoute = null;
   let awaitMedia = false;
+  let routeHadReadyMedia = false;
+  let mediaSwitchedAt = 0;
+  let mediaSwitchedRoute = null;
+  let awaitMediaSnapshot = null;
+  const MEDIA_SWITCH_WINDOW_MS = 10000;
   let state = {};
   let settings = {
     autoSkip: false,
@@ -1159,6 +1165,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       busy,
       analyzing,
       uploading,
+      awaitMedia,
       recordToken: state.record
         ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}`
         : "",
@@ -1510,10 +1517,106 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     return snapshot();
   }
+  function validDuration(value) {
+    return Number.isFinite(value) && value > 0 ? value : NaN;
+  }
+  function clearAwaitMedia(route = ref?.route || null) {
+    awaitMedia = false;
+    awaitMediaSnapshot = null;
+    if (route) {
+      mediaRoute = route;
+    }
+  }
+  function noteMediaSwitch(markEmptied = false) {
+    mediaSwitchedAt = Date.now();
+    mediaSwitchedRoute = ref?.route || null;
+    if (awaitMedia && awaitMediaSnapshot && markEmptied) {
+      awaitMediaSnapshot.emptied = true;
+    }
+  }
+  function maybeRecoverAwaitMedia() {
+    if (!awaitMedia || !video || !ref) {
+      return false;
+    }
+    const currentDuration = validDuration(video.duration);
+    const snap = awaitMediaSnapshot;
+    const emptiedReady = Boolean(snap?.emptied && video.readyState >= 1);
+    const durationChanged = Boolean(
+      Number.isFinite(currentDuration) &&
+      Number.isFinite(snap?.duration) &&
+      Math.abs(currentDuration - snap.duration) > 2 &&
+      (!state.record || P.matches(state.record, ref, currentDuration)),
+    );
+    const rewoundToStart = Boolean(
+      video.readyState >= 2 &&
+      Number.isFinite(snap?.currentTime) &&
+      snap.currentTime > 3 &&
+      Number.isFinite(video.currentTime) &&
+      video.currentTime < 2 &&
+      (!state.record || P.matches(state.record, ref, currentDuration)),
+    );
+    if (emptiedReady || durationChanged || rewoundToStart) {
+      observedSource = video.currentSrc || "";
+      observedDuration = currentDuration;
+      routeHadReadyMedia = video.readyState >= 1;
+      clearAwaitMedia(ref.route);
+      return true;
+    }
+    return false;
+  }
+  function mediaEmptied() {
+    if (routeHadReadyMedia || awaitMedia) {
+      noteMediaSwitch(true);
+    }
+  }
+  function mediaLoadStart() {
+    if (routeHadReadyMedia || awaitMedia) {
+      noteMediaSwitch(true);
+    }
+  }
+  function mediaDurationChange() {
+    const nextDuration = validDuration(video?.duration);
+    const changed =
+      Number.isFinite(nextDuration) &&
+      Number.isFinite(observedDuration) &&
+      Math.abs(nextDuration - observedDuration) > 2;
+    if (changed) {
+      noteMediaSwitch(false);
+    }
+    if (Number.isFinite(nextDuration)) {
+      observedDuration = nextDuration;
+    }
+    if (video?.readyState >= 1) {
+      routeHadReadyMedia = true;
+    }
+    if (maybeRecoverAwaitMedia()) {
+      render();
+    }
+  }
   function mediaLoaded() {
-    mediaRoute = P.parse(location.href)?.route || null;
+    const parsedRoute = P.parse(location.href)?.route || null;
+    const nextSrc = video?.currentSrc || "";
+    const nextDuration = validDuration(video?.duration);
+    const switched =
+      routeHadReadyMedia &&
+      (nextSrc !== observedSource ||
+        (Number.isFinite(nextDuration) &&
+          Number.isFinite(observedDuration) &&
+          Math.abs(nextDuration - observedDuration) > 2) ||
+        (ref && mediaSwitchedRoute === ref.route));
+    if (switched) {
+      noteMediaSwitch(false);
+    }
+    mediaRoute = parsedRoute;
     awaitMedia = Boolean(ref && mediaRoute !== ref.route);
-    observedSource = video?.currentSrc || "";
+    if (!awaitMedia) {
+      awaitMediaSnapshot = null;
+    }
+    observedSource = nextSrc;
+    if (Number.isFinite(nextDuration)) {
+      observedDuration = nextDuration;
+    }
+    routeHadReadyMedia = true;
     seekIntent = null;
     externalSeek = false;
     render();
@@ -1524,6 +1627,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     video.removeEventListener("timeupdate", render);
     video.removeEventListener("loadedmetadata", mediaLoaded);
+    video.removeEventListener("durationchange", mediaDurationChange);
+    video.removeEventListener("emptied", mediaEmptied);
+    video.removeEventListener("loadstart", mediaLoadStart);
     video.removeEventListener("seeking", seeking);
     video.removeEventListener("seeked", seeked);
   }
@@ -1554,16 +1660,54 @@ globalThis.BiliSkipContent = function startContent(transport) {
       mutationSeq++;
       clearMarkToast();
       clearEditPill();
+      const currentDuration = validDuration(video?.duration);
+      const durationSwitched = Boolean(
+        candidate &&
+        candidate === video &&
+        Number.isFinite(currentDuration) &&
+        Number.isFinite(observedDuration) &&
+        Math.abs(currentDuration - observedDuration) > 2,
+      );
+      const mediaJustChanged = Boolean(
+        durationSwitched ||
+        (ref &&
+          mediaSwitchedRoute === ref.route &&
+          Date.now() - mediaSwitchedAt <= MEDIA_SWITCH_WINDOW_MS),
+      );
       awaitMedia = Boolean(
         ref &&
         candidate &&
         candidate === video &&
         candidate.currentSrc === observedSource &&
-        mediaRoute !== next?.route,
+        mediaRoute !== next?.route &&
+        !mediaJustChanged,
       );
+      if (awaitMedia) {
+        awaitMediaSnapshot = {
+          duration: Number.isFinite(observedDuration) ? observedDuration : currentDuration,
+          currentTime: Number.isFinite(video?.currentTime) ? video.currentTime : NaN,
+          emptied: false,
+        };
+      } else {
+        awaitMediaSnapshot = null;
+        if (
+          next?.route &&
+          candidate &&
+          candidate === video &&
+          (mediaJustChanged || candidate.readyState >= 1)
+        ) {
+          mediaRoute = next.route;
+        }
+      }
       ref = next;
       generation++;
       routeSince = Date.now();
+      routeHadReadyMedia = Boolean(
+        !awaitMedia && candidate && candidate === video && candidate.readyState >= 1,
+      );
+      if (!awaitMedia && Number.isFinite(currentDuration)) {
+        observedDuration = currentDuration;
+      }
       state = {};
       lastSkip = null;
       seekIntent = null;
@@ -1590,23 +1734,57 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
     }
     if (candidate !== video) {
+      const hadVideo = Boolean(video);
       detachMedia();
       video = candidate;
       observedSource = video?.currentSrc || "";
-      awaitMedia = false;
-      mediaRoute = video?.readyState >= 1 ? ref?.route || null : null;
+      observedDuration = validDuration(video?.duration);
+      routeHadReadyMedia = Boolean(video && video.readyState >= 1);
+      if (hadVideo && video && ref) {
+        noteMediaSwitch(false);
+      }
+      clearAwaitMedia(video?.readyState >= 1 ? ref?.route || null : null);
       seekIntent = null;
       externalSeek = false;
       if (video) {
         video.addEventListener("timeupdate", render);
         video.addEventListener("loadedmetadata", mediaLoaded);
+        video.addEventListener("durationchange", mediaDurationChange);
+        video.addEventListener("emptied", mediaEmptied);
+        video.addEventListener("loadstart", mediaLoadStart);
         video.addEventListener("seeking", seeking);
         video.addEventListener("seeked", seeked);
       }
     } else if (video && video.currentSrc !== observedSource) {
       observedSource = video.currentSrc;
-      mediaRoute = ref?.route || null;
-      awaitMedia = false;
+      const nextDuration = validDuration(video.duration);
+      if (Number.isFinite(nextDuration)) {
+        observedDuration = nextDuration;
+      }
+      if (ref) {
+        noteMediaSwitch(false);
+      }
+      clearAwaitMedia(ref?.route || null);
+    } else if (video) {
+      const nextDuration = validDuration(video.duration);
+      if (!awaitMedia) {
+        if (
+          Number.isFinite(nextDuration) &&
+          Number.isFinite(observedDuration) &&
+          Math.abs(nextDuration - observedDuration) > 2 &&
+          ref
+        ) {
+          noteMediaSwitch(false);
+        }
+        if (Number.isFinite(nextDuration)) {
+          observedDuration = nextDuration;
+        }
+        if (video.readyState >= 1) {
+          routeHadReadyMedia = true;
+        }
+      } else {
+        maybeRecoverAwaitMedia();
+      }
     }
     if (ref) {
       render();

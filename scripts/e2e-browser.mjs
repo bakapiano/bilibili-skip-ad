@@ -2075,6 +2075,15 @@ async function runTargetVerification(
       }
 
       const ui = createSettingsDriver({ target, page: settingsPage, panelId, rootId });
+      const applySettings = (nextSettings) =>
+        isChrome
+          ? applyChromeE2eSettings(context, extId, nextSettings)
+          : applyTampermonkeyE2eSettings(context, extId, nextSettings);
+      const resetSettings = () =>
+        isChrome
+          ? resetChromeE2eSettings(context, extId)
+          : resetTampermonkeyE2eSettings(context, extId);
+      const clearVideoCache = (bvid) => clearVideoCacheForTarget(context, extId, isChrome, bvid);
       for (const scenario of localScenarios) {
         const started = Date.now();
         console.log(`[${target}] Running scenario "${scenario.id}" ...`);
@@ -2084,8 +2093,14 @@ async function runTargetVerification(
             context,
             page: settingsPage,
             extId,
+            rootId,
+            panelId,
             mockServer,
             ui,
+            waitForBiliSkipReady,
+            applySettings,
+            clearVideoCache,
+            resetSettings,
           });
           const elapsedMs = Date.now() - started;
           report.scenarios.push({

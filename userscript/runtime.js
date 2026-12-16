@@ -323,6 +323,11 @@ export class UserscriptRuntime {
         stats: await this.db.stats(),
       };
     }
+    if (message.type === "ABORT_ANALYZE") {
+      // SPA navigation aborts the previous route's in-flight analysis after location.href
+      // has already moved to the next video/part; single-tab controllers scope cancellation.
+      return { aborted: this.service.abort(identity(message.video)) };
+    }
     const ref = this.verify(message.video);
     if (message.type === "GET_PAGE_STATE") {
       assert(
@@ -363,9 +368,6 @@ export class UserscriptRuntime {
         }),
       );
       return { ...result, settings: publicSettings(await this.settings()) };
-    }
-    if (message.type === "ABORT_ANALYZE") {
-      return { aborted: this.service.abort(ref) };
     }
     if (message.type === "UPDATE_RECORD_SEGMENTS") {
       return {

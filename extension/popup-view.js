@@ -919,7 +919,13 @@ globalThis.BiliSkipPopup = function mountPopup({
     $("status").classList.toggle("working", isWorking);
     const statusBar = $("status-bar");
     if (statusBar) {
-      const showStatus = !available || hasError || hasWarning || isWorking || !record;
+      const showStatus =
+        !available ||
+        hasError ||
+        hasWarning ||
+        isWorking ||
+        !record ||
+        Boolean(current?.awaitMedia);
       statusBar.hidden = !showStatus;
       statusBar.classList.toggle("is-error", hasError);
       statusBar.classList.toggle("is-working", isWorking);

@@ -53,6 +53,7 @@ export class AnalysisService {
     this.inflight = new Map();
     this.controllers = new Map();
     this.resources = new Set();
+    this.resourceHolders = new Map();
   }
   abort(input) {
     const route = this.route(input);
@@ -74,8 +75,13 @@ export class AnalysisService {
     }
     return Boolean(settings.apiKey);
   }
-  async withResource(name, task) {
-    if (this.resources.has(name)) {
+  async withResource(name, task, signal = null) {
+    while (this.resources.has(name)) {
+      const holder = this.resourceHolders.get(name);
+      if (holder?.signal?.aborted) {
+        await holder.done;
+        continue;
+      }
       throw new AppError(
         "BUSY",
         name === "asr"
@@ -83,11 +89,23 @@ export class AnalysisService {
           : "另一个视频正在请求 DeepSeek，请完成后重试。",
       );
     }
+    if (signal?.aborted) {
+      throw signal.reason || new AppError("CANCELLED", "已停止广告识别，可随时重新开始。");
+    }
+    let release;
+    const done = new Promise((resolve) => {
+      release = resolve;
+    });
     this.resources.add(name);
+    this.resourceHolders.set(name, { signal, done });
     try {
       return await this.taskLock(name, task);
     } finally {
       this.resources.delete(name);
+      if (this.resourceHolders.get(name)?.done === done) {
+        this.resourceHolders.delete(name);
+      }
+      release();
     }
   }
   noSubtitleContext(video) {
@@ -348,27 +366,31 @@ export class AnalysisService {
           );
         }
         // Reserve only the ASR path; subtitle/cache reads and model requests can proceed separately.
-        const result = await this.withResource("asr", async () => {
-          progress("audio", "正在获取音轨…");
-          const track = await audioTrack(metadata.video, this.bili.fetcher);
-          if (isApiAsr) {
+        const result = await this.withResource(
+          "asr",
+          async () => {
+            progress("audio", "正在获取音轨…");
+            const track = await audioTrack(metadata.video, this.bili.fetcher);
+            if (isApiAsr) {
+              return this.asr.transcribe(
+                metadata.video,
+                track,
+                settings.asrConcurrency,
+                (text) => progress("asr", text),
+                settings.asrModelSource,
+                { config: asrApi, apiKey: settings.asrApiKey || "", signal },
+              );
+            }
             return this.asr.transcribe(
               metadata.video,
               track,
               settings.asrConcurrency,
               (text) => progress("asr", text),
               settings.asrModelSource,
-              { config: asrApi, apiKey: settings.asrApiKey || "", signal },
             );
-          }
-          return this.asr.transcribe(
-            metadata.video,
-            track,
-            settings.asrConcurrency,
-            (text) => progress("asr", text),
-            settings.asrModelSource,
-          );
-        });
+          },
+          signal,
+        );
         const key = await hash({ video: metadata.video, asr: asrTag });
         const context = await normalize(metadata.video, result.cues, asrSourceTag);
         await this.db.put("transcripts", {
@@ -806,88 +828,98 @@ export class AnalysisService {
           );
         }
         try {
-          analysis = await this.withResource("model", async () => {
-            await update({
-              stage: "model",
-              message: "正在识别广告片段…",
-            });
-            if (!this.model.tracksRequests) {
-              await this.db.log({
-                type: "api-call",
-                route: context.video_key,
-                model: gateway?.model || MODEL,
+          if (abortController.signal.aborted) {
+            throw (
+              abortController.signal.reason ||
+              new AppError("CANCELLED", "已停止广告识别，可随时重新开始。")
+            );
+          }
+          analysis = await this.withResource(
+            "model",
+            async () => {
+              await update({
+                stage: "model",
+                message: "正在识别广告片段…",
               });
-            }
-            return this.model.analyze(context, settings.apiKey, {
-              gateway,
-              signal: abortController.signal,
-              onGatewayRequest: async () => {
-                const latest = await this.settings();
-                const latestGateway = gatewayConfig(latest);
-                assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
-                assert(
-                  this.hasModelAccess(latest, latestGateway),
-                  "KEY",
-                  "未配置 API Key，请在设置中填写后识别",
-                );
-                assert(
-                  !automatic || latest.autoAnalyze,
-                  "CONSENT",
-                  "已关闭自动识别，可手动点击重新识别",
-                );
-                if (
-                  latest.apiKey !== settings.apiKey ||
-                  Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
-                  gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
-                ) {
-                  throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
-                }
-                assert(
-                  await this.gatewayPermission(gateway),
-                  "GATEWAY_PERMISSION",
-                  "需要授权浏览器访问该接口地址",
-                );
-              },
-              onRequest: async ({ name, repair }) => {
-                const latest = await this.settings();
-                const latestGateway = gatewayConfig(latest);
-                assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
-                assert(
-                  this.hasModelAccess(latest, latestGateway),
-                  "KEY",
-                  "未配置 API Key，请在设置中填写后识别",
-                );
-                assert(
-                  !automatic || latest.autoAnalyze,
-                  "CONSENT",
-                  "已关闭自动识别，可手动点击重新识别",
-                );
-                if (
-                  latest.apiKey !== settings.apiKey ||
-                  Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
-                  gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
-                ) {
-                  throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
-                }
-                assert(
-                  !exemptVideo(context.video, latest),
-                  "CONSENT",
-                  `视频短于 ${latest.shortVideoMinutes} 分钟，已按设置跳过识别`,
-                );
-                await update({
-                  stage: "model",
-                  message: `${name === "review" ? "正在复核疑似广告片段" : "正在识别广告片段"}${repair ? "（格式重试）" : ""}…`,
-                });
+              if (!this.model.tracksRequests) {
                 await this.db.log({
                   type: "api-call",
                   route: context.video_key,
                   model: gateway?.model || MODEL,
-                  stage: name,
-                  formatRepair: repair,
                 });
-              },
-            });
-          });
+              }
+              return this.model.analyze(context, settings.apiKey, {
+                gateway,
+                signal: abortController.signal,
+                onGatewayRequest: async () => {
+                  const latest = await this.settings();
+                  const latestGateway = gatewayConfig(latest);
+                  assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                  assert(
+                    this.hasModelAccess(latest, latestGateway),
+                    "KEY",
+                    "未配置 API Key，请在设置中填写后识别",
+                  );
+                  assert(
+                    !automatic || latest.autoAnalyze,
+                    "CONSENT",
+                    "已关闭自动识别，可手动点击重新识别",
+                  );
+                  if (
+                    latest.apiKey !== settings.apiKey ||
+                    Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
+                    gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
+                  ) {
+                    throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                  }
+                  assert(
+                    await this.gatewayPermission(gateway),
+                    "GATEWAY_PERMISSION",
+                    "需要授权浏览器访问该接口地址",
+                  );
+                },
+                onRequest: async ({ name, repair }) => {
+                  const latest = await this.settings();
+                  const latestGateway = gatewayConfig(latest);
+                  assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                  assert(
+                    this.hasModelAccess(latest, latestGateway),
+                    "KEY",
+                    "未配置 API Key，请在设置中填写后识别",
+                  );
+                  assert(
+                    !automatic || latest.autoAnalyze,
+                    "CONSENT",
+                    "已关闭自动识别，可手动点击重新识别",
+                  );
+                  if (
+                    latest.apiKey !== settings.apiKey ||
+                    Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) ||
+                    gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)
+                  ) {
+                    throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                  }
+                  assert(
+                    !exemptVideo(context.video, latest),
+                    "CONSENT",
+                    `视频短于 ${latest.shortVideoMinutes} 分钟，已按设置跳过识别`,
+                  );
+                  await update({
+                    stage: "model",
+                    message: `${name === "review" ? "正在复核疑似广告片段" : "正在识别广告片段"}${repair ? "（格式重试）" : ""}…`,
+                  });
+                  await this.db.log({
+                    type: "api-call",
+                    route: context.video_key,
+                    model: gateway?.model || MODEL,
+                    stage: name,
+                    formatRepair: repair,
+                  });
+                },
+              });
+            },
+            abortController.signal,
+          );
           break;
         } catch (error) {
           if (error?.code === "SETTINGS_CHANGED" && attempt === 0) {
