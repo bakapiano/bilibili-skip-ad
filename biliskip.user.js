@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.2.1.1
+// @version      1.2.2.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -7512,8 +7512,14 @@ FunASR 模型开源协议
     let routeSince = 0;
     let video = null;
     let observedSource = "";
+    let observedDuration = NaN;
     let mediaRoute = null;
     let awaitMedia = false;
+    let routeHadReadyMedia = false;
+    let mediaSwitchedAt = 0;
+    let mediaSwitchedRoute = null;
+    let awaitMediaSnapshot = null;
+    const MEDIA_SWITCH_WINDOW_MS = 1e4;
     let state = {};
     let settings = {
       autoSkip: false,
@@ -8509,6 +8515,7 @@ FunASR 模型开源协议
         busy,
         analyzing,
         uploading,
+        awaitMedia,
         recordToken: state.record ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}` : "",
         pendingMarkStart,
         editingActive,
@@ -8835,10 +8842,89 @@ FunASR 模型开源协议
       }
       return snapshot();
     }
+    function validDuration(value) {
+      return Number.isFinite(value) && value > 0 ? value : NaN;
+    }
+    function clearAwaitMedia(route = ref?.route || null) {
+      awaitMedia = false;
+      awaitMediaSnapshot = null;
+      if (route) {
+        mediaRoute = route;
+      }
+    }
+    function noteMediaSwitch(markEmptied = false) {
+      mediaSwitchedAt = Date.now();
+      mediaSwitchedRoute = ref?.route || null;
+      if (awaitMedia && awaitMediaSnapshot && markEmptied) {
+        awaitMediaSnapshot.emptied = true;
+      }
+    }
+    function maybeRecoverAwaitMedia() {
+      if (!awaitMedia || !video || !ref) {
+        return false;
+      }
+      const currentDuration = validDuration(video.duration);
+      const snap = awaitMediaSnapshot;
+      const emptiedReady = Boolean(snap?.emptied && video.readyState >= 1);
+      const durationChanged = Boolean(
+        Number.isFinite(currentDuration) && Number.isFinite(snap?.duration) && Math.abs(currentDuration - snap.duration) > 2 && (!state.record || P3.matches(state.record, ref, currentDuration))
+      );
+      const rewoundToStart = Boolean(
+        video.readyState >= 2 && Number.isFinite(snap?.currentTime) && snap.currentTime > 3 && Number.isFinite(video.currentTime) && video.currentTime < 2 && (!state.record || P3.matches(state.record, ref, currentDuration))
+      );
+      if (emptiedReady || durationChanged || rewoundToStart) {
+        observedSource = video.currentSrc || "";
+        observedDuration = currentDuration;
+        routeHadReadyMedia = video.readyState >= 1;
+        clearAwaitMedia(ref.route);
+        return true;
+      }
+      return false;
+    }
+    function mediaEmptied() {
+      if (routeHadReadyMedia || awaitMedia) {
+        noteMediaSwitch(true);
+      }
+    }
+    function mediaLoadStart() {
+      if (routeHadReadyMedia || awaitMedia) {
+        noteMediaSwitch(true);
+      }
+    }
+    function mediaDurationChange() {
+      const nextDuration = validDuration(video?.duration);
+      const changed = Number.isFinite(nextDuration) && Number.isFinite(observedDuration) && Math.abs(nextDuration - observedDuration) > 2;
+      if (changed) {
+        noteMediaSwitch(false);
+      }
+      if (Number.isFinite(nextDuration)) {
+        observedDuration = nextDuration;
+      }
+      if (video?.readyState >= 1) {
+        routeHadReadyMedia = true;
+      }
+      if (maybeRecoverAwaitMedia()) {
+        render();
+      }
+    }
     function mediaLoaded() {
-      mediaRoute = P3.parse(location.href)?.route || null;
+      const parsedRoute = P3.parse(location.href)?.route || null;
+      const nextSrc = video?.currentSrc || "";
+      const nextDuration = validDuration(video?.duration);
+      const switched = routeHadReadyMedia && (nextSrc !== observedSource || Number.isFinite(nextDuration) && Number.isFinite(observedDuration) && Math.abs(nextDuration - observedDuration) > 2 || ref && mediaSwitchedRoute === ref.route);
+      if (switched) {
+        noteMediaSwitch(false);
+      }
+      mediaRoute = parsedRoute;
       awaitMedia = Boolean(ref && mediaRoute !== ref.route);
-      observedSource = video?.currentSrc || "";
+      if (!awaitMedia) {
+        awaitMediaSnapshot = null;
+      }
+      observedSource = nextSrc;
+      if (Number.isFinite(nextDuration)) {
+        observedDuration = nextDuration;
+      }
+      routeHadReadyMedia = true;
       seekIntent = null;
       externalSeek = false;
       render();
@@ -8849,6 +8935,9 @@ FunASR 模型开源协议
       }
       video.removeEventListener("timeupdate", render);
       video.removeEventListener("loadedmetadata", mediaLoaded);
+      video.removeEventListener("durationchange", mediaDurationChange);
+      video.removeEventListener("emptied", mediaEmptied);
+      video.removeEventListener("loadstart", mediaLoadStart);
       video.removeEventListener("seeking", seeking);
       video.removeEventListener("seeked", seeked);
     }
@@ -8877,12 +8966,37 @@ FunASR 模型开源协议
         mutationSeq++;
         clearMarkToast();
         clearEditPill();
-        awaitMedia = Boolean(
-          ref && candidate && candidate === video && candidate.currentSrc === observedSource && mediaRoute !== next?.route
+        const currentDuration = validDuration(video?.duration);
+        const durationSwitched = Boolean(
+          candidate && candidate === video && Number.isFinite(currentDuration) && Number.isFinite(observedDuration) && Math.abs(currentDuration - observedDuration) > 2
         );
+        const mediaJustChanged = Boolean(
+          durationSwitched || ref && mediaSwitchedRoute === ref.route && Date.now() - mediaSwitchedAt <= MEDIA_SWITCH_WINDOW_MS
+        );
+        awaitMedia = Boolean(
+          ref && candidate && candidate === video && candidate.currentSrc === observedSource && mediaRoute !== next?.route && !mediaJustChanged
+        );
+        if (awaitMedia) {
+          awaitMediaSnapshot = {
+            duration: Number.isFinite(observedDuration) ? observedDuration : currentDuration,
+            currentTime: Number.isFinite(video?.currentTime) ? video.currentTime : NaN,
+            emptied: false
+          };
+        } else {
+          awaitMediaSnapshot = null;
+          if (next?.route && candidate && candidate === video && (mediaJustChanged || candidate.readyState >= 1)) {
+            mediaRoute = next.route;
+          }
+        }
         ref = next;
         generation++;
         routeSince = Date.now();
+        routeHadReadyMedia = Boolean(
+          !awaitMedia && candidate && candidate === video && candidate.readyState >= 1
+        );
+        if (!awaitMedia && Number.isFinite(currentDuration)) {
+          observedDuration = currentDuration;
+        }
         state = {};
         lastSkip = null;
         seekIntent = null;
@@ -8909,23 +9023,52 @@ FunASR 模型开源协议
         }
       }
       if (candidate !== video) {
+        const hadVideo = Boolean(video);
         detachMedia();
         video = candidate;
         observedSource = video?.currentSrc || "";
-        awaitMedia = false;
-        mediaRoute = video?.readyState >= 1 ? ref?.route || null : null;
+        observedDuration = validDuration(video?.duration);
+        routeHadReadyMedia = Boolean(video && video.readyState >= 1);
+        if (hadVideo && video && ref) {
+          noteMediaSwitch(false);
+        }
+        clearAwaitMedia(video?.readyState >= 1 ? ref?.route || null : null);
         seekIntent = null;
         externalSeek = false;
         if (video) {
           video.addEventListener("timeupdate", render);
           video.addEventListener("loadedmetadata", mediaLoaded);
+          video.addEventListener("durationchange", mediaDurationChange);
+          video.addEventListener("emptied", mediaEmptied);
+          video.addEventListener("loadstart", mediaLoadStart);
           video.addEventListener("seeking", seeking);
           video.addEventListener("seeked", seeked);
         }
       } else if (video && video.currentSrc !== observedSource) {
         observedSource = video.currentSrc;
-        mediaRoute = ref?.route || null;
-        awaitMedia = false;
+        const nextDuration = validDuration(video.duration);
+        if (Number.isFinite(nextDuration)) {
+          observedDuration = nextDuration;
+        }
+        if (ref) {
+          noteMediaSwitch(false);
+        }
+        clearAwaitMedia(ref?.route || null);
+      } else if (video) {
+        const nextDuration = validDuration(video.duration);
+        if (!awaitMedia) {
+          if (Number.isFinite(nextDuration) && Number.isFinite(observedDuration) && Math.abs(nextDuration - observedDuration) > 2 && ref) {
+            noteMediaSwitch(false);
+          }
+          if (Number.isFinite(nextDuration)) {
+            observedDuration = nextDuration;
+          }
+          if (video.readyState >= 1) {
+            routeHadReadyMedia = true;
+          }
+        } else {
+          maybeRecoverAwaitMedia();
+        }
       }
       if (ref) {
         render();
@@ -9885,7 +10028,7 @@ FunASR 模型开源协议
       $2("status").classList.toggle("working", isWorking);
       const statusBar = $2("status-bar");
       if (statusBar) {
-        const showStatus = !available || hasError || hasWarning || isWorking || !record;
+        const showStatus = !available || hasError || hasWarning || isWorking || !record || Boolean(current?.awaitMedia);
         statusBar.hidden = !showStatus;
         statusBar.classList.toggle("is-error", hasError);
         statusBar.classList.toggle("is-working", isWorking);
@@ -13490,7 +13633,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // extension/lib/constants.js
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.2.1";
+  var BUILD_VERSION = "1.2.2";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -17249,6 +17392,7 @@ Content-Type: ${safeType}\r
       this.inflight = /* @__PURE__ */ new Map();
       this.controllers = /* @__PURE__ */ new Map();
       this.resources = /* @__PURE__ */ new Set();
+      this.resourceHolders = /* @__PURE__ */ new Map();
     }
     abort(input) {
       const route = this.route(input);
@@ -17270,18 +17414,35 @@ Content-Type: ${safeType}\r
       }
       return Boolean(settings.apiKey);
     }
-    async withResource(name, task) {
-      if (this.resources.has(name)) {
+    async withResource(name, task, signal = null) {
+      while (this.resources.has(name)) {
+        const holder = this.resourceHolders.get(name);
+        if (holder?.signal?.aborted) {
+          await holder.done;
+          continue;
+        }
         throw new AppError(
           "BUSY",
           name === "asr" ? "另一个视频正在本地转写，请完成后重试。" : "另一个视频正在请求 DeepSeek，请完成后重试。"
         );
       }
+      if (signal?.aborted) {
+        throw signal.reason || new AppError("CANCELLED", "已停止广告识别，可随时重新开始。");
+      }
+      let release;
+      const done = new Promise((resolve) => {
+        release = resolve;
+      });
       this.resources.add(name);
+      this.resourceHolders.set(name, { signal, done });
       try {
         return await this.taskLock(name, task);
       } finally {
         this.resources.delete(name);
+        if (this.resourceHolders.get(name)?.done === done) {
+          this.resourceHolders.delete(name);
+        }
+        release();
       }
     }
     noSubtitleContext(video) {
@@ -17493,27 +17654,31 @@ Content-Type: ${safeType}\r
               "需要授权浏览器访问语音转写接口地址"
             );
           }
-          const result = await this.withResource("asr", async () => {
-            progress("audio", "正在获取音轨…");
-            const track = await audioTrack(metadata.video, this.bili.fetcher);
-            if (isApiAsr) {
+          const result = await this.withResource(
+            "asr",
+            async () => {
+              progress("audio", "正在获取音轨…");
+              const track = await audioTrack(metadata.video, this.bili.fetcher);
+              if (isApiAsr) {
+                return this.asr.transcribe(
+                  metadata.video,
+                  track,
+                  settings.asrConcurrency,
+                  (text) => progress("asr", text),
+                  settings.asrModelSource,
+                  { config: asrApi, apiKey: settings.asrApiKey || "", signal }
+                );
+              }
               return this.asr.transcribe(
                 metadata.video,
                 track,
                 settings.asrConcurrency,
                 (text) => progress("asr", text),
-                settings.asrModelSource,
-                { config: asrApi, apiKey: settings.asrApiKey || "", signal }
+                settings.asrModelSource
               );
-            }
-            return this.asr.transcribe(
-              metadata.video,
-              track,
-              settings.asrConcurrency,
-              (text) => progress("asr", text),
-              settings.asrModelSource
-            );
-          });
+            },
+            signal
+          );
           const key = await hash({ video: metadata.video, asr: asrTag });
           const context = await normalize(metadata.video, result.cues, asrSourceTag);
           await this.db.put("transcripts", {
@@ -17925,80 +18090,87 @@ Content-Type: ${safeType}\r
             );
           }
           try {
-            analysis = await this.withResource("model", async () => {
-              await update({
-                stage: "model",
-                message: "正在识别广告片段…"
-              });
-              if (!this.model.tracksRequests) {
-                await this.db.log({
-                  type: "api-call",
-                  route: context.video_key,
-                  model: gateway?.model || MODEL
+            if (abortController.signal.aborted) {
+              throw abortController.signal.reason || new AppError("CANCELLED", "已停止广告识别，可随时重新开始。");
+            }
+            analysis = await this.withResource(
+              "model",
+              async () => {
+                await update({
+                  stage: "model",
+                  message: "正在识别广告片段…"
                 });
-              }
-              return this.model.analyze(context, settings.apiKey, {
-                gateway,
-                signal: abortController.signal,
-                onGatewayRequest: async () => {
-                  const latest = await this.settings();
-                  const latestGateway = gatewayConfig(latest);
-                  assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
-                  assert(
-                    this.hasModelAccess(latest, latestGateway),
-                    "KEY",
-                    "未配置 API Key，请在设置中填写后识别"
-                  );
-                  assert(
-                    !automatic || latest.autoAnalyze,
-                    "CONSENT",
-                    "已关闭自动识别，可手动点击重新识别"
-                  );
-                  if (latest.apiKey !== settings.apiKey || Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) || gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)) {
-                    throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
-                  }
-                  assert(
-                    await this.gatewayPermission(gateway),
-                    "GATEWAY_PERMISSION",
-                    "需要授权浏览器访问该接口地址"
-                  );
-                },
-                onRequest: async ({ name, repair }) => {
-                  const latest = await this.settings();
-                  const latestGateway = gatewayConfig(latest);
-                  assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
-                  assert(
-                    this.hasModelAccess(latest, latestGateway),
-                    "KEY",
-                    "未配置 API Key，请在设置中填写后识别"
-                  );
-                  assert(
-                    !automatic || latest.autoAnalyze,
-                    "CONSENT",
-                    "已关闭自动识别，可手动点击重新识别"
-                  );
-                  if (latest.apiKey !== settings.apiKey || Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) || gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)) {
-                    throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
-                  }
-                  assert(
-                    !exemptVideo(context.video, latest),
-                    "CONSENT",
-                    `视频短于 ${latest.shortVideoMinutes} 分钟，已按设置跳过识别`
-                  );
-                  await update({
-                    stage: "model",
-                    message: `${name === "review" ? "正在复核疑似广告片段" : "正在识别广告片段"}${repair ? "（格式重试）" : ""}…`
-                  });
+                if (!this.model.tracksRequests) {
                   await this.db.log({
                     type: "api-call",
                     route: context.video_key,
-                    model: gateway?.model || MODEL,
-                    stage: name,
-                    formatRepair: repair
+                    model: gateway?.model || MODEL
                   });
                 }
-              });
-            });
+                return this.model.analyze(context, settings.apiKey, {
+                  gateway,
+                  signal: abortController.signal,
+                  onGatewayRequest: async () => {
+                    const latest = await this.settings();
+                    const latestGateway = gatewayConfig(latest);
+                    assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                    assert(
+                      this.hasModelAccess(latest, latestGateway),
+                      "KEY",
+                      "未配置 API Key，请在设置中填写后识别"
+                    );
+                    assert(
+                      !automatic || latest.autoAnalyze,
+                      "CONSENT",
+                      "已关闭自动识别，可手动点击重新识别"
+                    );
+                    if (latest.apiKey !== settings.apiKey || Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) || gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)) {
+                      throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                    }
+                    assert(
+                      await this.gatewayPermission(gateway),
+                      "GATEWAY_PERMISSION",
+                      "需要授权浏览器访问该接口地址"
+                    );
+                  },
+                  onRequest: async ({ name, repair }) => {
+                    const latest = await this.settings();
+                    const latestGateway = gatewayConfig(latest);
+                    assert(latest.consent, "CONSENT", "请先在设置中同意发送字幕给模型");
+                    assert(
+                      this.hasModelAccess(latest, latestGateway),
+                      "KEY",
+                      "未配置 API Key，请在设置中填写后识别"
+                    );
+                    assert(
+                      !automatic || latest.autoAnalyze,
+                      "CONSENT",
+                      "已关闭自动识别，可手动点击重新识别"
+                    );
+                    if (latest.apiKey !== settings.apiKey || Boolean(latest.gatewayNoKey) !== Boolean(settings.gatewayNoKey) || gatewayNamespace(latestGateway) !== gatewayNamespace(gateway)) {
+                      throw new AppError("SETTINGS_CHANGED", "模型设置已更新，正在重试识别…");
+                    }
+                    assert(
+                      !exemptVideo(context.video, latest),
+                      "CONSENT",
+                      `视频短于 ${latest.shortVideoMinutes} 分钟，已按设置跳过识别`
+                    );
+                    await update({
+                      stage: "model",
+                      message: `${name === "review" ? "正在复核疑似广告片段" : "正在识别广告片段"}${repair ? "（格式重试）" : ""}…`
+                    });
+                    await this.db.log({
+                      type: "api-call",
+                      route: context.video_key,
+                      model: gateway?.model || MODEL,
+                      stage: name,
+                      formatRepair: repair
+                    });
+                  }
+                });
+              },
+              abortController.signal
+            );
             break;
           } catch (error) {
             if (error?.code === "SETTINGS_CHANGED" && attempt === 0) {
@@ -19171,6 +19343,9 @@ Content-Type: ${safeType}\r
           stats: await this.db.stats()
         };
       }
+      if (message.type === "ABORT_ANALYZE") {
+        return { aborted: this.service.abort(identity(message.video)) };
+      }
       const ref = this.verify(message.video);
       if (message.type === "GET_PAGE_STATE") {
         assert(
@@ -19208,9 +19383,6 @@ Content-Type: ${safeType}\r
           })
         );
         return { ...result, settings: publicSettings(await this.settings()) };
-      }
-      if (message.type === "ABORT_ANALYZE") {
-        return { aborted: this.service.abort(ref) };
       }
       if (message.type === "UPDATE_RECORD_SEGMENTS") {
         return {
