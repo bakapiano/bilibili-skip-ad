@@ -12,6 +12,7 @@
 - [Chrome 扩展安装、架构和开发说明](extension.md)
 - [油猴安装、构建与代码共享](../userscript/README.md)
 - [共享缓存 API 协议](shared-cache-api.md)
+- [共享缓存 CDN 加速与 GitHub 公开备份容灾方案](cdn-github-backup-plan.md)：读写分离、海外 CDN 主力读、独立公开数据仓库备份与轻量 Inbox 演进草案。
 - [后端运行与管理](../server/README.md)
 - [线上部署配置与操作记录](../server/DEPLOYMENT.md)
 - [线上统计临时空间修复](testing/stats-temp-space-2026-11-01.md)：大payload排序优化、16MiB环境验证、数据备份与仅存储模块发布。
