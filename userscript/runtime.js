@@ -15,6 +15,7 @@ import { GMStore } from "./storage.js";
 import { createGMFetch } from "./network.js";
 import { listGatewayModels, testGatewayConnection } from "../extension/lib/gateway-probe.js";
 import { asrApiConfig, listAsrApiModels, testAsrApiConnection } from "../extension/lib/asr-api.js";
+import { prefetchVideos } from "../extension/lib/prefetch.js";
 import {
   gatewayBase,
   gatewayConfig,
@@ -43,6 +44,7 @@ export class UserscriptRuntime {
   }) {
     Object.assign(this, { gm, location, locks, openOptions, fetcher, asr });
     this.listeners = new Set();
+    this.prefetchByRoute = new Map();
     this.db = new GMStore(gm);
     this.service = new AnalysisService({
       db: this.db,
@@ -62,7 +64,12 @@ export class UserscriptRuntime {
           return false;
         }
       },
-      notify: (route, payload) => this.emit({ type: "BILISKIP_PROGRESS", route, ...payload }),
+      notify: (route, payload) => {
+        if (payload?.prefetch) {
+          this.prefetchByRoute.set(route, payload.prefetch);
+        }
+        this.emit({ type: "BILISKIP_PROGRESS", route, ...payload });
+      },
     });
     const upload = this.service.upload.bind(this.service);
     this.service.upload = (key, options) => this.exclusive("upload", () => upload(key, options));
@@ -317,10 +324,12 @@ export class UserscriptRuntime {
       return {};
     }
     if (message.type === "GET_ACTIVE") {
+      const video = fromUrl(this.location.href);
       return {
-        video: fromUrl(this.location.href),
+        video,
         settings: publicSettings(await this.settings()),
         stats: await this.db.stats(),
+        prefetch: video ? this.prefetchByRoute.get(this.service.route(video)) || null : null,
       };
     }
     if (message.type === "ABORT_ANALYZE") {
@@ -368,6 +377,38 @@ export class UserscriptRuntime {
         }),
       );
       return { ...result, settings: publicSettings(await this.settings()) };
+    }
+    if (message.type === "PREFETCH") {
+      assert(typeof message.transcribe === "boolean", "MESSAGE", "预读参数异常。");
+      assert(
+        message.analyze === undefined || typeof message.analyze === "boolean",
+        "MESSAGE",
+        "预读参数异常。",
+      );
+      assert(
+        message.unlimited === undefined || typeof message.unlimited === "boolean",
+        "MESSAGE",
+        "预读参数异常。",
+      );
+      assert(
+        message.remainingSeconds === undefined ||
+          (typeof message.remainingSeconds === "number" &&
+            Number.isFinite(message.remainingSeconds)),
+        "MESSAGE",
+        "预读参数异常。",
+      );
+
+      // 当前页身份已在 verify 中确认；后续条目逐个用 identity 校验并限制数量。
+      return prefetchVideos(this.service, message.videos, {
+        transcribe: message.transcribe,
+        analyze: message.analyze === true,
+        unlimited: message.unlimited === true,
+        remainingSeconds: message.remainingSeconds,
+        // 逐条回报，面板不必等整个预读结束。
+        onProgress: (summary) =>
+          this.service.notify(this.service.route(message.video), { prefetch: summary }),
+        guard: (target, task) => this.exclusive(`analysis:${this.service.route(target)}`, task),
+      });
     }
     if (message.type === "UPDATE_RECORD_SEGMENTS") {
       return {
