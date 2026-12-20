@@ -22,6 +22,9 @@ test(
       "powershell.exe",
       [
         "-NoProfile",
+        // 部分 Windows 主机的执行策略拒绝未签名脚本，打包脚本本身不含外部输入。
+        "-ExecutionPolicy",
+        "Bypass",
         "-File",
         path.join(root, "scripts/write-extension-zip.ps1"),
         "-ExtensionRoot",
