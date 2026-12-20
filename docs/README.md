@@ -30,6 +30,7 @@
 - [1.2.0更新日志](releases/1.2.0.md)
 - [1.2.1更新日志](releases/1.2.1.md)
 - [1.2.2更新日志](releases/1.2.2.md)
+- [1.3.0更新日志](releases/1.3.0.md)
 - [语音模型自有域名与提前下载验收](testing/model-download-2026-10-01.md)
 - [油猴WASM/VAD资源与SRI瘦身](testing/userscript-sri-2026-10-01.md)
 
