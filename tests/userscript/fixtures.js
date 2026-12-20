@@ -1,23 +1,88 @@
 // Deterministic GM/storage/network/Web Locks stand-ins. No live credentials or API calls.
 import { createHash } from "node:crypto";
-import { body, jsonOutput, jsonZeroOutput, ref, usage, video } from "../extension/fixtures.js";
+import { body, jsonZeroOutput, ref, usage, video } from "../extension/fixtures.js";
+
+export const twoTierOutput = JSON.stringify({
+  topic: "合成测试视频",
+  blocks: [
+    {
+      start: 2,
+      end: 3,
+      type: "ad",
+      subject: "测试品牌",
+      reason: "赞助声明、优惠与购买引导",
+    },
+  ],
+});
 
 export function lockFixture() {
   const held = new Set();
+  const queues = new Map();
+  const wakeNext = (name) => {
+    const queue = queues.get(name);
+    if (queue?.length) {
+      const next = queue.shift();
+      if (!queue.length) {
+        queues.delete(name);
+      }
+      next();
+    }
+  };
   return {
     held,
-    async request(name, options, callback) {
-      if (!options.ifAvailable) {
-        throw new Error("Fixture expects non-blocking locks.");
-      }
-      if (held.has(name)) {
-        return callback(null);
+    async request(name, optionsOrCallback, maybeCallback) {
+      const hasOptions = typeof optionsOrCallback !== "function";
+      const options = hasOptions ? optionsOrCallback || {} : {};
+      const callback = hasOptions ? maybeCallback : optionsOrCallback;
+      if (options.ifAvailable) {
+        if (held.has(name)) {
+          return callback(null);
+        }
+      } else {
+        const signal = options.signal || null;
+        if (signal?.aborted) {
+          throw new DOMException("The lock request is aborted.", "AbortError");
+        }
+        while (held.has(name)) {
+          await new Promise((resolve, reject) => {
+            let queue = queues.get(name);
+            if (!queue) {
+              queue = [];
+              queues.set(name, queue);
+            }
+            const waiter = () => {
+              signal?.removeEventListener("abort", onAbort);
+              resolve();
+            };
+            const onAbort = () => {
+              const idx = queue.indexOf(waiter);
+              if (idx !== -1) {
+                queue.splice(idx, 1);
+                if (!queue.length) {
+                  queues.delete(name);
+                }
+              }
+              reject(new DOMException("The lock request is aborted.", "AbortError"));
+            };
+            if (signal) {
+              signal.addEventListener("abort", onAbort, { once: true });
+            }
+            queue.push(waiter);
+          });
+          if (signal?.aborted) {
+            if (!held.has(name)) {
+              wakeNext(name);
+            }
+            throw new DOMException("The lock request is aborted.", "AbortError");
+          }
+        }
       }
       held.add(name);
       try {
         return await callback({ name });
       } finally {
         held.delete(name);
+        wakeNext(name);
       }
     },
   };
@@ -105,7 +170,7 @@ export function gmFixture({
               choices: [
                 {
                   finish_reason: "stop",
-                  message: { content: zeroAds ? jsonZeroOutput : jsonOutput },
+                  message: { content: zeroAds ? jsonZeroOutput : twoTierOutput },
                 },
               ],
               usage,

@@ -1,10 +1,5 @@
 import { gatewayBase } from "./gateway.js";
-
-// Keep password drafts out of settings messages unless the password itself changed.
-export function bindGatewayAutosave(
-  get,
-  { persist, authorize, current, committed, notify, ready },
-) {
+function bindGatewayAutosave(get, { persist, authorize, current, committed, notify, ready }) {
   const provider = get("provider");
   const url = get("gateway-url");
   const key = get("gateway-key");
@@ -18,11 +13,26 @@ export function bindGatewayAutosave(
     try {
       matching = current().gatewayUrl === gatewayBase(url.value);
     } catch {
-      /* incomplete URL */
     }
     clear.disabled = Boolean(
-      pending || !matching || !current().hasGatewayKey || provider.value !== "compatible",
+      pending || !matching || !current().hasGatewayKey || provider.value !== "compatible"
     );
+  }
+  function buildPayload(kind) {
+    const compatible = provider.value === "compatible";
+    const base = compatible ? gatewayBase(url.value) : null;
+    const settings = compatible ? { modelProvider: "compatible", gatewayUrl: base, gatewayModel: model.value.trim() } : { modelProvider: "deepseek" };
+    const secret = kind === "key" ? key.value.trim() : "";
+    if (kind === "key" && !secret) {
+      return null;
+    }
+    const message = {
+      settings,
+      ...secret ? { gatewayKey: secret } : {},
+      ...kind === "clear" ? { clearGatewayKey: true, gatewayBase: base } : {}
+    };
+    const needsAuth = Boolean(base && settings.gatewayModel && kind === "model");
+    return { base, secret, message, needsAuth };
   }
   async function save(kind) {
     if (!ready()) {
@@ -30,41 +40,27 @@ export function bindGatewayAutosave(
     }
     const ticket = ++revision;
     try {
-      const compatible = provider.value === "compatible";
-      const base = compatible ? gatewayBase(url.value) : null;
-      const settings = compatible
-        ? { modelProvider: "compatible", gatewayUrl: base, gatewayModel: model.value.trim() }
-        : { modelProvider: "deepseek" };
-      const secret = kind === "key" ? key.value.trim() : "";
-      if (kind === "key" && !secret) {
+      const built = buildPayload(kind);
+      if (!built) {
         return;
       }
-      const message = {
-        settings,
-        ...(secret ? { gatewayKey: secret } : {}),
-        ...(kind === "clear" ? { clearGatewayKey: true, gatewayBase: base } : {}),
-      };
-      // Start permission requests inside the gesture, but serialize writes in gesture order.
-      const permission =
-        base && settings.gatewayModel && kind === "model" ? authorize(base) : Promise.resolve(true);
+      const { base, secret, message, needsAuth } = built;
+      const permission = needsAuth ? authorize(base) : Promise.resolve(true);
       pending++;
       refresh();
       const task = tail.then(async () => {
-        if (!(await permission)) {
+        if (!await permission) {
           throw new Error("未获得网关访问权限。");
         }
         return persist(message);
       });
-      tail = task.catch(() => {});
+      tail = task.catch(() => {
+      });
       try {
         const result = await task;
         committed(result);
-        if (
-          kind === "key" &&
-          key.value.trim() === secret &&
-          url.value.trim() &&
-          gatewayBase(url.value) === base
-        ) {
+        const stillSameBase = kind === "key" && key.value.trim() === secret && url.value.trim() && gatewayBase(url.value) === base;
+        if (stillSameBase) {
           key.value = "";
         }
         if (ticket === revision) {
@@ -76,17 +72,18 @@ export function bindGatewayAutosave(
       }
     } catch (error) {
       if (ticket === revision) {
-        notify(error.message, true);
+        notify(error.message || "保存失败。", true);
       }
       refresh();
     }
   }
-  for (const [element, kind] of [
+  const bindings = [
     [provider, "provider"],
     [url, "url"],
     [key, "key"],
-    [model, "model"],
-  ]) {
+    [model, "model"]
+  ];
+  for (const [element, kind] of bindings) {
     element.addEventListener("change", (event) => {
       if (event.isTrusted) {
         return save(kind);
@@ -101,3 +98,6 @@ export function bindGatewayAutosave(
   });
   return { refresh, select: () => save("model"), busy: () => pending > 0 };
 }
+export {
+  bindGatewayAutosave
+};

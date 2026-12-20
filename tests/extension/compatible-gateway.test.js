@@ -14,7 +14,7 @@ import { gatewayHostPattern } from "../../extension/lib/gateway.js";
 import { DeepSeekClient, SharedClient } from "../../extension/lib/providers.js";
 import { TwoTierClient } from "../../extension/lib/two-tier-client.js";
 import { AnalysisService } from "../../extension/lib/service.js";
-import { allowedTarget } from "../../userscript/network.js";
+import { allowedTarget } from "../userscript/src-modules.js";
 import { context, defaults, json, database, ref, v2Bucket } from "./fixtures.js";
 
 const settings = {

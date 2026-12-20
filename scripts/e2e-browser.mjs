@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { BUILD_VERSION, DEFAULT_SETTINGS, SETTINGS_VERSION } from "../extension/lib/constants.js";
 import { isPlaybackPageUrl } from "../extension/lib/core.js";
 import { PET_DIALOGUE_VERSION } from "../extension/lib/pet-config.js";
+import { buildExtension } from "./build-extension.js";
 import {
   playerAssetsSource,
   settingsCssSource,
@@ -48,7 +49,6 @@ const TAMPERMONKEY_IDS = [
   "iikmkjmpaadaobahmlepeloendndfphd",
 ];
 const UI_ASSET_SOURCES = new Set([
-  "extension/popup.html",
   "extension/popup.css",
   "extension/switches.css",
   "extension/player-panel.css",
@@ -415,14 +415,33 @@ export function classifyChangedFile(relativePath) {
     base.endsWith(".swp") ||
     base.endsWith(".swo") ||
     base.endsWith("~") ||
-    normalized.startsWith("extension/asr/vendor/")
+    normalized.startsWith("extension/asr/vendor/") ||
+    normalized === "extension/settings-ui.js" ||
+    normalized === "extension/panel-ui.js"
   ) {
     return null;
   }
-  if (normalized.startsWith("ui/")) {
+  if (normalized.startsWith("src/adapters/userscript/")) {
+    return {
+      file: normalized,
+      rebuildUi: false,
+      rebuildExtension: false,
+      targets: new Set(["userscript"]),
+    };
+  }
+  if (normalized.startsWith("src/ui/")) {
     return {
       file: normalized,
       rebuildUi: true,
+      rebuildExtension: true,
+      targets: new Set(["chrome", "userscript"]),
+    };
+  }
+  if (normalized.startsWith("src/")) {
+    return {
+      file: normalized,
+      rebuildUi: false,
+      rebuildExtension: true,
       targets: new Set(["chrome", "userscript"]),
     };
   }
@@ -432,14 +451,8 @@ export function classifyChangedFile(relativePath) {
     return {
       file: normalized,
       rebuildUi,
+      rebuildExtension: false,
       targets: new Set(["chrome", "userscript"]),
-    };
-  }
-  if (normalized.startsWith("userscript/")) {
-    return {
-      file: normalized,
-      rebuildUi: false,
-      targets: new Set(["userscript"]),
     };
   }
   return null;
@@ -541,6 +554,7 @@ export function createReloadScheduler({
       pending = {
         targets: new Set(),
         rebuildUi: false,
+        rebuildExtension: false,
         files: new Set(),
       };
     }
@@ -549,6 +563,9 @@ export function createReloadScheduler({
     }
     if (event.rebuildUi) {
       pending.rebuildUi = true;
+    }
+    if (event.rebuildExtension) {
+      pending.rebuildExtension = true;
     }
     for (const file of event.files || (event.file ? [event.file] : [])) {
       pending.files.add(file);
@@ -565,6 +582,7 @@ export function createReloadScheduler({
         const batch = {
           targets: new Set(pending.targets),
           rebuildUi: pending.rebuildUi,
+          rebuildExtension: pending.rebuildExtension,
           files: [...pending.files],
         };
         pending = null;
@@ -2274,12 +2292,19 @@ async function runTargetVerification(
     // 3. Run additional modular player scenarios (e.g. playback-urls, long-video-asr) in the same session.
     if (extraPlayerScenarios.length > 0) {
       const hasLongVideoAsr = extraPlayerScenarios.some((item) => item.id === "long-video-asr");
+      const hasCollectionStress = extraPlayerScenarios.some(
+        (item) => item.id === "collection-stress",
+      );
       if (hasLongVideoAsr) {
         await attachClosedShadowTracker(page);
       }
       if (isChrome) {
-        if (hasLongVideoAsr) {
-          await ensureChromeLocalMockPermission(context, extId, [options.asrUrl]);
+        if (hasLongVideoAsr || hasCollectionStress) {
+          await ensureChromeLocalMockPermission(
+            context,
+            extId,
+            hasLongVideoAsr ? [options.asrUrl] : [],
+          );
         }
         if (!runPlayerSkip) {
           if (sharedConfig && localScenarios.length === 0) {
@@ -2908,6 +2933,7 @@ async function runWatchMode(sessions, configState) {
     }
   };
 
+  let rebuildingExtension = false;
   const scheduler = createReloadScheduler({
     delayMs: 350,
     onPendingChange: () => {
@@ -2928,6 +2954,14 @@ async function runWatchMode(sessions, configState) {
         `\n[watch] Change detected (${batch.files.slice(0, 4).join(", ")}${batch.files.length > 4 ? ", ..." : ""}) -> reloading [${targetsToReload.map((s) => s.target).join(", ")}]...`,
       );
       await runBackgroundSync({ force: false, pushToAll: false });
+      if (batch.rebuildExtension) {
+        rebuildingExtension = true;
+        try {
+          await buildExtension();
+        } finally {
+          rebuildingExtension = false;
+        }
+      }
       if (batch.rebuildUi) {
         await syncPlayerAssetsIfChanged();
       }
@@ -2992,10 +3026,13 @@ async function runWatchMode(sessions, configState) {
     }, 100);
   };
 
-  for (const dirName of ["ui", "extension", "userscript"]) {
+  for (const dirName of ["src", "extension"]) {
     const dirPath = path.join(ROOT, dirName);
+    if (!existsSync(dirPath)) {
+      continue;
+    }
     const watcher = watch(dirPath, { recursive: true }, (_eventType, filename) => {
-      if (!filename) {
+      if (!filename || (dirName === "extension" && rebuildingExtension)) {
         return;
       }
       const classified = classifyChangedFile(`${dirName}/${String(filename)}`);

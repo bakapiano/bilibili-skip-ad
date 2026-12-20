@@ -1,5 +1,4 @@
-// User-approved ad-only JSON v2, benchmarked on the frozen 1000-input cohort.
-export const INSTRUCTIONS = String.raw`你负责识别视频中明显的商业广告植入。
+const INSTRUCTIONS = String.raw`你负责识别视频中明显的商业广告植入。
 
 识别目标：
 视频原本围绕一个主题展开，中途明显切换到与该主题无关的商品、平台或服务推广。这类独立插入的商业推广，才是需要标记的广告。
@@ -52,3 +51,6 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 该例应得到：1为ad；2–3为body；4–6为ad；7–8为body。
 
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
+export {
+  INSTRUCTIONS
+};

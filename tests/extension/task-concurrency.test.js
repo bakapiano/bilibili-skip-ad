@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { AnalysisService } from "../../extension/lib/service.js";
 import { AppError, hash, normalize } from "../../extension/lib/core.js";
 import { ASR_VERSION } from "../../extension/lib/asr-config.js";
-import { body, video, defaults, database, labels, deferred, json } from "./fixtures.js";
+import { body, video, defaults, database, labels, deferred, flush, json } from "./fixtures.js";
 
 // Synthetic resource gates keep ASR/model calls pending without network or real workers.
 async function fixture(t) {
@@ -85,13 +85,17 @@ test("subtitle analysis finishes while a different video is still transcribing",
   assert.equal(f.service.inflight.size, 0);
 });
 
-test("cached transcripts bypass an active ASR resource while another ASR request stays exclusive", async (t) => {
+test("cached transcripts bypass an active ASR resource while another ASR request queues in FIFO order", async (t) => {
   const f = await fixture(t);
   const running = f.service.analyze(f.videos[0]);
   await f.asrStarted.promise;
+  let queued;
   try {
-    await assert.rejects(f.service.analyze(f.videos[2]), { code: "BUSY" });
+    queued = f.service.analyze(f.videos[2]);
+    await flush();
     assert.equal(f.events.filter((event) => event === "audio").length, 1);
+    assert.equal(f.service.abort(f.videos[2]), true);
+    await assert.rejects(queued, { code: "CANCELLED" });
     const cached = await normalize(f.videos[2], body, `local-asr:${ASR_VERSION}`);
     await f.db.put("transcripts", {
       key: await hash({ video: f.videos[2], asr: ASR_VERSION }),
@@ -109,29 +113,36 @@ test("cached transcripts bypass an active ASR resource while another ASR request
   }
 });
 
-test("cached subtitle markers remain usable during a pending model request", async (t) => {
+test("cached subtitle markers remain usable during a pending model request while uncached videos queue", async (t) => {
   const f = await fixture(t);
   const cached = await f.service.analyze(f.videos[1]);
   const modelStarted = deferred();
   const modelGate = deferred();
   f.service.model.analyze = async (context) => {
-    modelStarted.resolve();
-    await modelGate.promise;
+    if (context.video.page === 1) {
+      modelStarted.resolve();
+      await modelGate.promise;
+    }
     return { labels: labels(context) };
   };
   f.service.bili.load = async ({ page }) => f.contexts[page - 1];
   const running = f.service.analyze(f.videos[0]);
   await modelStarted.promise;
+  let queued;
   try {
     const result = await f.service.analyze(f.videos[1]);
     assert.equal(result.record.key, cached.record.key);
     assert.equal(result.record.source, "local-cache");
-    await assert.rejects(f.service.analyze(f.videos[2]), { code: "BUSY" });
+    queued = f.service.analyze(f.videos[2]);
+    await flush();
+    assert.equal((await f.db.stats()).apiCalls, 2);
   } finally {
     modelGate.resolve();
     await running;
   }
-  assert.equal((await f.db.stats()).apiCalls, 2);
+  const queuedResult = await queued;
+  assert.equal(queuedResult.record.video.page, 3);
+  assert.equal((await f.db.stats()).apiCalls, 3);
 });
 
 test("failed ASR releases the resource and per-video ownership for a later retry", async (t) => {

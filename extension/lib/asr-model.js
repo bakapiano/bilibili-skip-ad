@@ -1,15 +1,21 @@
-import { ASR_MODEL, allowedModelDownload, modelDownloadCandidates } from "./asr-config.js";
+import {
+  ASR_MODEL,
+  allowedModelDownload,
+  modelDownloadCandidates
+} from "./asr-config.js";
 import { AppError, assert } from "./core.js";
 import { boundedBody } from "./bilibili.js";
-
-export const ASR_CACHE_NAME = "biliskip-asr-model-v1";
-
-export class AsrModelCache {
+const ASR_CACHE_NAME = "biliskip-asr-model-v1";
+class AsrModelCache {
+  fetcher;
+  storage;
+  locks;
+  model;
   constructor({
     fetcher = fetch,
     storage = globalThis.caches,
     locks = globalThis.navigator?.locks,
-    model = ASR_MODEL,
+    model = ASR_MODEL
   } = {}) {
     this.fetcher = fetcher.bind(globalThis);
     this.storage = storage;
@@ -17,7 +23,10 @@ export class AsrModelCache {
     this.model = model;
   }
   async cachedResponse(cache) {
-    for (const key of [this.model.url, this.model.cdnUrl, this.model.legacyUrl].filter(Boolean)) {
+    const keys = [this.model.url, this.model.cdnUrl, this.model.legacyUrl].filter(
+      (k) => Boolean(k)
+    );
+    for (const key of keys) {
       const response = await cache.match(key);
       if (response) {
         return { response, key };
@@ -31,7 +40,8 @@ export class AsrModelCache {
     const { response } = await this.cachedResponse(cache);
     return { cached: Boolean(response), bytes: this.model.bytes };
   }
-  async load(progress = () => {}, signal, sourceId = "biliskip") {
+  async load(progress = () => {
+  }, signal, sourceId = "biliskip") {
     assert(this.storage, "ASR_STORAGE", "浏览器模型缓存暂不可用，请检查站点存储设置。");
     assert(this.locks?.request, "ASR_LOCK", "请使用具备Web Locks的现代浏览器管理模型缓存。");
     signal?.throwIfAborted();
@@ -41,8 +51,8 @@ export class AsrModelCache {
       async (lock) => {
         assert(lock, "BUSY", "另一个页面正在准备语音模型，请完成后点击检查缓存。");
         const controller = new AbortController();
-        const abort = () => controller.abort(signal.reason);
-        const timer = setTimeout(() => controller.abort(), 900000);
+        const abort = () => controller.abort(signal?.reason);
+        const timer = setTimeout(() => controller.abort(), 9e5);
         signal?.addEventListener("abort", abort, { once: true });
         try {
           signal?.throwIfAborted();
@@ -59,19 +69,71 @@ export class AsrModelCache {
           clearTimeout(timer);
           signal?.removeEventListener("abort", abort);
         }
-      },
+      }
     );
   }
-  async verifyBytes(bytes, progress, signal) {
+  async verifyBytes(bytes, notify, signal) {
     signal.throwIfAborted();
-    progress("verify", bytes.length, "正在校验模型 SHA-256…");
+    notify("verify", bytes.length, "正在校验模型 SHA-256…");
     const digest = Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-      (value) => value.toString(16).padStart(2, "0"),
+      (value) => value.toString(16).padStart(2, "0")
     ).join("");
     if (bytes.length !== this.model.bytes || digest !== this.model.sha256) {
       throw new AppError("ASR_HASH", "模型校验失败，异常缓存已移除，请重新下载。");
     }
+  }
+  async downloadFromCandidates(candidates, notify, signal) {
+    let lastError;
+    for (let index = 0; index < candidates.length; index++) {
+      const candidate = candidates[index];
+      let lastPercent = -1;
+      const downloadProgress = (loaded) => {
+        const percent = Math.min(100, Math.floor(loaded / this.model.bytes * 100));
+        if (percent > lastPercent) {
+          lastPercent = percent;
+          notify(
+            "download",
+            loaded,
+            `模型下载 ${percent}%（${(loaded / 1e6).toFixed(1)}/${(this.model.bytes / 1e6).toFixed(1)} MB）`
+          );
+        }
+      };
+      notify(
+        "download",
+        0,
+        index === 0 ? `正在从${candidate.label}下载语音模型…` : `正在切换至${candidate.label}下载语音模型…`
+      );
+      try {
+        const response = await this.fetcher(candidate.url, {
+          credentials: "omit",
+          redirect: candidate.allowRedirect ? "follow" : "error",
+          modelSource: candidate.id,
+          signal,
+          onDownloadProgress: downloadProgress
+        });
+        assert(
+          !response.url || allowedModelDownload(response.url, candidate),
+          "ASR_HOST",
+          "模型地址应匹配内置下载地址。"
+        );
+        const downloaded = await boundedBody(response, this.model.bytes, (loaded) => {
+          signal.throwIfAborted();
+          downloadProgress(loaded);
+        });
+        await this.verifyBytes(downloaded, notify, signal);
+        return downloaded;
+      } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
+        lastError = error;
+        if (index === candidates.length - 1) {
+          throw lastError;
+        }
+      }
+    }
+    throw lastError;
   }
   async read(progress, signal, sourceId) {
     const candidates = modelDownloadCandidates(sourceId, this.model);
@@ -79,8 +141,7 @@ export class AsrModelCache {
     const cache = await this.storage.open(ASR_CACHE_NAME);
     const cached = await this.cachedResponse(cache);
     const hit = Boolean(cached.response);
-    const notify = (stage, loaded, message) =>
-      progress({ stage, loaded, total: this.model.bytes, message });
+    const notify = (stage, loaded, message) => progress({ stage, loaded, total: this.model.bytes, message });
     let bytes;
     if (hit) {
       notify("read", 0, "正在读取本机模型缓存…");
@@ -90,64 +151,14 @@ export class AsrModelCache {
         });
         await this.verifyBytes(bytes, notify, signal);
       } catch (error) {
-        if (error.code === "TOO_LARGE" || error.code === "ASR_HASH") {
+        const code = error?.code;
+        if (code === "TOO_LARGE" || code === "ASR_HASH") {
           await cache.delete(cached.key);
         }
         throw error;
       }
     } else {
-      let lastError;
-      for (let index = 0; index < candidates.length; index++) {
-        const candidate = candidates[index];
-        let lastPercent = -1;
-        const downloadProgress = (loaded) => {
-          const percent = Math.min(100, Math.floor((loaded / this.model.bytes) * 100));
-          if (percent > lastPercent) {
-            lastPercent = percent;
-            notify(
-              "download",
-              loaded,
-              `模型下载 ${percent}%（${(loaded / 1000000).toFixed(1)}/${(this.model.bytes / 1000000).toFixed(1)} MB）`,
-            );
-          }
-        };
-        notify(
-          "download",
-          0,
-          index === 0
-            ? `正在从${candidate.label}下载语音模型…`
-            : `正在切换至${candidate.label}下载语音模型…`,
-        );
-        try {
-          const response = await this.fetcher(candidate.url, {
-            credentials: "omit",
-            redirect: candidate.allowRedirect ? "follow" : "error",
-            modelSource: candidate.id,
-            signal,
-            onDownloadProgress: downloadProgress,
-          });
-          assert(
-            !response.url || allowedModelDownload(response.url, candidate),
-            "ASR_HOST",
-            "模型地址应匹配内置下载地址。",
-          );
-          const downloaded = await boundedBody(response, this.model.bytes, (loaded) => {
-            signal.throwIfAborted();
-            downloadProgress(loaded);
-          });
-          await this.verifyBytes(downloaded, notify, signal);
-          bytes = downloaded;
-          break;
-        } catch (error) {
-          if (signal?.aborted) {
-            throw error;
-          }
-          lastError = error;
-          if (index === candidates.length - 1) {
-            throw lastError;
-          }
-        }
-      }
+      bytes = await this.downloadFromCandidates(candidates, notify, signal);
     }
     signal.throwIfAborted();
     if (!hit || cached.key !== this.model.url) {
@@ -157,9 +168,9 @@ export class AsrModelCache {
         new Response(bytes, {
           headers: {
             "Content-Length": String(bytes.length),
-            "Content-Type": "application/octet-stream",
-          },
-        }),
+            "Content-Type": "application/octet-stream"
+          }
+        })
       );
       if (hit && cached.key !== this.model.url) {
         await cache.delete(cached.key);
@@ -173,3 +184,7 @@ export class AsrModelCache {
     return this.status();
   }
 }
+export {
+  ASR_CACHE_NAME,
+  AsrModelCache
+};

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { JSDOM } from "jsdom";
 import { sharedOrigin } from "../../extension/lib/core.js";
 import { gatewayConfig, gatewayHostPattern } from "../../extension/lib/gateway.js";
 import { bindGatewayPicker } from "../../extension/lib/gateway-picker.js";
@@ -10,8 +11,29 @@ import { bindModelSettings } from "../../extension/lib/model-settings.js";
 import { modelSource } from "../../extension/lib/asr-config.js";
 import { createAutoSave } from "../../extension/lib/auto-save.js";
 
+const panelUiSource = () =>
+  readFileSync(new URL("../../extension/panel-ui.js", import.meta.url), "utf8");
+
+// The popup page only ships <div id="app">; the Preact <PanelApp /> skeleton supplies its ids.
+export function panelSkeletonHtml() {
+  const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', {
+    runScripts: "outside-only",
+  });
+  try {
+    dom.window.eval(panelUiSource());
+    const app = dom.window.document.getElementById("app");
+    dom.window.BiliSkipPanelUi.renderSkeleton(app);
+    return app.innerHTML;
+  } finally {
+    dom.window.close();
+  }
+}
+
 export function uiFixture(name, chrome, extras = {}) {
-  const html = readFileSync(new URL(`../../extension/${name}.html`, import.meta.url), "utf8");
+  const html =
+    name === "popup"
+      ? panelSkeletonHtml()
+      : readFileSync(new URL(`../../extension/${name}.html`, import.meta.url), "utf8");
   class Element {
     constructor(tag = "div") {
       this.tag = tag;
@@ -144,10 +166,7 @@ export function uiFixture(name, chrome, extras = {}) {
   );
   const source = readFileSync(new URL(`../../extension/${name}.js`, import.meta.url), "utf8");
   if (name === "popup") {
-    vm.runInContext(
-      readFileSync(new URL("../../extension/popup-view.js", import.meta.url), "utf8"),
-      sandbox,
-    );
+    vm.runInContext(panelUiSource(), sandbox);
   }
   vm.runInContext(source.replace(/^import .*;\r?\n/gm, ""), sandbox);
   return {

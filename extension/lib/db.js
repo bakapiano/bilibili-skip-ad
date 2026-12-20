@@ -1,4 +1,7 @@
-export class LocalDB {
+class LocalDB {
+  factory;
+  name;
+  pending;
   constructor(factory = globalThis.indexedDB, name = "biliskip-v1") {
     this.factory = factory;
     this.name = name;
@@ -75,7 +78,7 @@ export class LocalDB {
     const rows = await this.all("events");
     if (rows.length > 200) {
       await Promise.all(
-        rows.slice(0, rows.length - 200).map((row) => this.remove("events", row.id)),
+        rows.slice(0, rows.length - 200).map((row) => this.remove("events", row.id))
       );
     }
   }
@@ -87,7 +90,7 @@ export class LocalDB {
           status: "error",
           stage: "interrupted",
           message: "上次分析已中断，请手动重试；此前请求可能产生 API 用量。",
-          updatedAt: Date.now(),
+          updatedAt: Date.now()
         });
       }
     }
@@ -96,21 +99,23 @@ export class LocalDB {
     const [records, events, outbox] = await Promise.all([
       this.all("records"),
       this.all("events"),
-      this.all("outbox"),
+      this.all("outbox")
     ]);
     return {
       records: records.length,
       cacheHits: events.filter((event) => event.type === "cache-hit").length,
       apiCalls: events.filter((event) => event.type === "api-call").length,
-      pendingUploads: outbox.filter((row) => row.status !== "sent").length,
+      pendingUploads: outbox.filter((row) => row.status !== "sent").length
     };
   }
   async clearRecords() {
-    // Secrets/settings are in chrome.storage, outside this database operation.
     await Promise.all(
-      ["records", "contexts", "outbox", "transcripts"].map((store) =>
-        this.execute(store, "readwrite", (object) => object.clear()),
-      ),
+      ["records", "contexts", "outbox", "transcripts"].map(
+        (store) => this.execute(store, "readwrite", (object) => object.clear())
+      )
     );
   }
 }
+export {
+  LocalDB
+};

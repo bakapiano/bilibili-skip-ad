@@ -546,3 +546,197 @@ test("background ABORT_ANALYZE cancels previous SPA route (collection and multi-
     Object.assign(globalThis, original);
   }
 });
+
+test("background ABORT_ANALYZE from Tab 2 does not cancel Tab 1 on the same route, and 2 tabs queue in FIFO order", async () => {
+  const original = {
+    chrome: globalThis.chrome,
+    indexedDB: globalThis.indexedDB,
+    fetch: globalThis.fetch,
+  };
+  const subtitleJson = JSON.stringify({
+    body: [
+      { from: 0, to: 10, content: "大家好欢迎收看" },
+      { from: 10, to: 20, content: "本期视频由测试品牌赞助" },
+      { from: 20, to: 30, content: "点击下方链接领取优惠" },
+      { from: 30, to: 60, content: "回到正文内容" },
+    ],
+  });
+  const modelOkPayload = JSON.stringify({
+    choices: [
+      {
+        finish_reason: "stop",
+        message: {
+          content: JSON.stringify({
+            topic: "多标签测试",
+            blocks: [{ start: 2, end: 3, type: "ad", subject: "测试品牌", reason: "赞助广告" }],
+          }),
+        },
+      },
+    ],
+    usage: { prompt_tokens: 100, completion_tokens: 20 },
+  });
+  const data = {
+    settings: {
+      ...DEFAULT_SETTINGS,
+      consent: true,
+      autoAnalyze: true,
+      autoSkip: true,
+      sharedRead: false,
+      sharedUpload: false,
+      autoUpload: false,
+      asrUpload: false,
+      modelProvider: "compatible",
+      gatewayUrl: "http://127.0.0.1:11434/v1",
+      gatewayModel: "qwen2.5:14b",
+      gatewayNoKey: true,
+    },
+    settingsVersion: 2,
+  };
+  const tabUrls = new Map([
+    [11, "https://www.bilibili.com/video/BV13py9zAEUq/"],
+    [22, "https://www.bilibili.com/video/BV13py9zAEUq/"],
+  ]);
+  const listeners = [];
+  let holdNextModel = false;
+  let releaseHeldModel = null;
+  let notifyModelStarted = null;
+  let modelCalls = 0;
+
+  globalThis.indexedDB = new IDBFactory();
+  globalThis.fetch = async (url) => {
+    const href = String(url);
+    if (href.includes("/x/web-interface/view")) {
+      const bvid = new URL(href).searchParams.get("bvid");
+      const isEp1 = bvid === "BV13py9zAEUq";
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            bvid,
+            aid: isEp1 ? 1001 : 1002,
+            cid: isEp1 ? 2001 : 2002,
+            title: isEp1 ? "Ep1" : "Ep2",
+            duration: 728,
+            pages: [{ page: 1, cid: isEp1 ? 2001 : 2002, part: "P1", duration: 728 }],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (href.includes("/x/player/wbi/v2")) {
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            subtitle: {
+              subtitles: [{ lan: "ai-zh", subtitle_url: "//aisubtitle.hdslb.com/test.json" }],
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (href.includes("aisubtitle.hdslb.com")) {
+      return new Response(subtitleJson, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (href.includes("127.0.0.1:11434")) {
+      modelCalls++;
+      if (holdNextModel) {
+        holdNextModel = false;
+        notifyModelStarted?.();
+        return new Promise((resolve) => {
+          releaseHeldModel = () =>
+            resolve(
+              new Response(modelOkPayload, {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+        });
+      }
+      return new Response(modelOkPayload, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error(`Unexpected fetch URL: ${href}`);
+  };
+  globalThis.chrome = {
+    runtime: {
+      id: "test-extension",
+      getURL: (p) => `chrome-extension://test-extension/${p}`,
+      openOptionsPage: async () => {},
+      onMessage: { addListener: (fn) => listeners.push(fn) },
+      onInstalled: { addListener() {} },
+    },
+    storage: {
+      local: {
+        setAccessLevel: async () => {},
+        get: async (keys) => Object.fromEntries(keys.map((k) => [k, data[k]])),
+        set: async (v) => Object.assign(data, v),
+      },
+      session: { setAccessLevel: async () => {} },
+    },
+    tabs: {
+      onRemoved: { addListener() {} },
+      query: async () => [],
+      get: async (id) => ({ id, url: tabUrls.get(id) }),
+      sendMessage: async () => ({}),
+    },
+    permissions: { contains: async () => true },
+  };
+  try {
+    await import(`../../extension/background.js?multitab-test=${crypto.randomUUID()}`);
+    const sendFromTab = (tabId, message) =>
+      new Promise((resolve) =>
+        listeners[0](
+          message,
+          { id: "test-extension", frameId: 0, tab: { id: tabId }, url: tabUrls.get(tabId) },
+          resolve,
+        ),
+      );
+
+    const ep1 = { bvid: "BV13py9zAEUq", page: 1 };
+    const ep2 = { bvid: "BV1xZWw6yEix", page: 1 };
+    assert.equal((await sendFromTab(11, { type: "GET_PAGE_STATE", video: ep1 })).ok, true);
+    assert.equal((await sendFromTab(22, { type: "GET_PAGE_STATE", video: ep1 })).ok, true);
+
+    holdNextModel = true;
+    const ep1Started = new Promise((resolve) => {
+      notifyModelStarted = resolve;
+    });
+    const tab1Analyze = sendFromTab(11, {
+      type: "ANALYZE",
+      video: ep1,
+      force: false,
+      automatic: true,
+    });
+    await ep1Started;
+
+    // Tab 22 switches away from ep1 to ep2 and sends ABORT_ANALYZE(ep1): must NOT cancel Tab 11.
+    tabUrls.set(22, "https://www.bilibili.com/video/BV1xZWw6yEix/");
+    const tab2Abort = await sendFromTab(22, { type: "ABORT_ANALYZE", video: ep1 });
+    assert.equal(tab2Abort.ok, true);
+    assert.equal(tab2Abort.data.aborted, false);
+
+    // Tab 22 starts analyzing ep2 concurrently: queues via FIFO instead of failing BUSY.
+    const tab2Analyze = sendFromTab(22, {
+      type: "ANALYZE",
+      video: ep2,
+      force: false,
+      automatic: true,
+    });
+    releaseHeldModel?.();
+    const [res1, res2] = await Promise.all([tab1Analyze, tab2Analyze]);
+    assert.equal(res1.ok, true);
+    assert.equal(res1.data.record.segments.length, 1);
+    assert.equal(res2.ok, true);
+    assert.equal(res2.data.record.segments.length, 1);
+    assert.equal(modelCalls, 2);
+  } finally {
+    Object.assign(globalThis, original);
+  }
+});

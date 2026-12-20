@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createModelFetch } from "../../userscript/model-fetch.js";
+import { createModelFetch } from "./src-modules.js";
 import { ASR_MODEL, ASR_MODEL_SOURCES } from "../../extension/lib/asr-config.js";
 
 test("GM model fetch supports both CDN and origin URLs as anonymous non-redirected GET", async () => {

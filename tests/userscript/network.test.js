@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGMFetch, allowedTarget } from "../../userscript/network.js";
+import { createGMFetch, allowedTarget } from "./src-modules.js";
 import { MAX_BYTES } from "../../extension/lib/constants.js";
 import { gmFixture } from "./fixtures.js";
 import { deferred, flush } from "../extension/fixtures.js";

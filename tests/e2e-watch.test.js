@@ -169,16 +169,39 @@ test("classifyChangedFile maps extension, UI asset, userscript and ignored files
   assert.ok(sectionSvg);
   assert.equal(sectionSvg.rebuildUi, true);
 
-  const sharedPreactUi = classifyChangedFile("ui/settings-app.jsx");
+  const sharedPreactUi = classifyChangedFile("src/ui/settings/SettingsApp.tsx");
   assert.ok(sharedPreactUi);
   assert.equal(sharedPreactUi.rebuildUi, true);
   assert.deepEqual([...sharedPreactUi.targets].sort(), ["chrome", "userscript"]);
 
-  const userscriptFile = classifyChangedFile("userscript/main.js");
+  const userscriptFile = classifyChangedFile("src/adapters/userscript/main.ts");
   assert.ok(userscriptFile);
   assert.equal(userscriptFile.rebuildUi, false);
   assert.deepEqual([...userscriptFile.targets], ["userscript"]);
 
+  const srcCoreFile = classifyChangedFile("src/core/service.ts");
+  assert.ok(srcCoreFile);
+  assert.equal(srcCoreFile.rebuildExtension, true);
+  assert.equal(srcCoreFile.rebuildUi, false);
+  assert.deepEqual([...srcCoreFile.targets].sort(), ["chrome", "userscript"]);
+
+  const srcUiFile = classifyChangedFile("src/ui/settings/SettingsApp.tsx");
+  assert.ok(srcUiFile);
+  assert.equal(srcUiFile.rebuildExtension, true);
+  assert.equal(srcUiFile.rebuildUi, true);
+  assert.deepEqual([...srcUiFile.targets].sort(), ["chrome", "userscript"]);
+
+  const srcUserscriptFile = classifyChangedFile("src/adapters/userscript/runtime.ts");
+  assert.ok(srcUserscriptFile);
+  assert.equal(srcUserscriptFile.rebuildExtension, false);
+  assert.equal(srcUserscriptFile.rebuildUi, false);
+  assert.deepEqual([...srcUserscriptFile.targets], ["userscript"]);
+
+  // Legacy ui/ and userscript/*.js sources were retired in favor of src/.
+  assert.equal(classifyChangedFile("ui/settings-app.jsx"), null);
+  assert.equal(classifyChangedFile("userscript/main.js"), null);
+  assert.equal(classifyChangedFile("extension/settings-ui.js"), null);
+  assert.equal(classifyChangedFile("extension/panel-ui.js"), null);
   assert.equal(classifyChangedFile("extension/asr/vendor/onnx.wasm"), null);
   assert.equal(classifyChangedFile("extension/pet.js.tmp"), null);
   assert.equal(classifyChangedFile("extension/pet.js.swp"), null);
@@ -225,7 +248,7 @@ test("createReloadScheduler debounces bursts, serializes mid-flight edits and su
 
   // Schedule another edit while the first reload is still running.
   scheduler.schedule({
-    file: "userscript/main.js",
+    file: "src/adapters/userscript/main.ts",
     rebuildUi: false,
     targets: new Set(["userscript"]),
   });
@@ -410,7 +433,7 @@ test("createReloadScheduler queues edits while paused and flushes once merged on
     targets: new Set(["chrome", "userscript"]),
   });
   scheduler.schedule({
-    file: "userscript/main.js",
+    file: "src/adapters/userscript/main.ts",
     rebuildUi: false,
     targets: new Set(["userscript"]),
   });
@@ -435,12 +458,12 @@ test("createReloadScheduler queues edits while paused and flushes once merged on
     "extension/pet.js",
     "extension/player-panel.css",
     "manual-reload",
-    "userscript/main.js",
+    "src/adapters/userscript/main.ts",
   ]);
 
   // Queue again while still paused, then unpause -> single merged flush.
   scheduler.schedule({
-    file: "ui/settings-app.jsx",
+    file: "src/ui/settings/SettingsApp.tsx",
     rebuildUi: true,
     targets: new Set(["chrome", "userscript"]),
   });
@@ -457,7 +480,10 @@ test("createReloadScheduler queues edits while paused and flushes once merged on
   assert.equal(batches.length, 2);
   assert.equal(scheduler.getQueuedCount(), 0);
   assert.equal(batches[1].rebuildUi, true);
-  assert.deepEqual(batches[1].files.sort(), ["extension/background.js", "ui/settings-app.jsx"]);
+  assert.deepEqual(batches[1].files.sort(), [
+    "extension/background.js",
+    "src/ui/settings/SettingsApp.tsx",
+  ]);
   scheduler.dispose();
 });
 
@@ -503,7 +529,7 @@ test("createDevControlCoordinator handles multi-owner locks, TTL expiry, reload-
       targets: new Set(["chrome", "userscript"]),
     });
     scheduler.schedule({
-      file: "ui/settings-app.jsx",
+      file: "src/ui/settings/SettingsApp.tsx",
       rebuildUi: true,
       targets: new Set(["chrome", "userscript"]),
     });
@@ -524,7 +550,10 @@ test("createDevControlCoordinator handles multi-owner locks, TTL expiry, reload-
     assert.deepEqual(coordinator.getSnapshot().pauseOwners, []);
     assert.equal(batches.length, 1);
     assert.equal(batches[0].rebuildUi, true);
-    assert.deepEqual(batches[0].files.sort(), ["extension/pet.js", "ui/settings-app.jsx"]);
+    assert.deepEqual(batches[0].files.sort(), [
+      "extension/pet.js",
+      "src/ui/settings/SettingsApp.tsx",
+    ]);
 
     // Reload trigger with NO queued files triggers a full rebuild + reload of open sessions.
     await writeReloadTrigger({ devDir, id: "trig-empty", reason: "verify-passed", now: clock });
@@ -538,14 +567,14 @@ test("createDevControlCoordinator handles multi-owner locks, TTL expiry, reload-
     await acquirePauseLock({ devDir, owner: "worker-3", ttlSeconds: 60, now: clock });
     await coordinator.sync();
     scheduler.schedule({
-      file: "userscript/main.js",
+      file: "src/adapters/userscript/main.ts",
       rebuildUi: false,
       targets: new Set(["userscript"]),
     });
     await triggerDevReload({ devDir, owner: "worker-3", reason: "merged", now: clock + 1000 });
     await coordinator.sync();
     assert.equal(batches.length, 3);
-    assert.deepEqual(batches[2].files, ["userscript/main.js"]);
+    assert.deepEqual(batches[2].files, ["src/adapters/userscript/main.ts"]);
     assert.deepEqual([...batches[2].targets], ["userscript"]);
 
     // Manual terminal `p` toggle pauses & flushes cleanly when toggled back off.
@@ -724,6 +753,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
     "playback-urls",
     "manual-mark",
     "long-video-asr",
+    "collection-stress",
   ]);
   assert.deepEqual(
     selectScenarios({ suite: "local", target: "chrome" }).map((s) => s.id),
@@ -731,7 +761,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
   );
   assert.deepEqual(
     selectScenarios({ suite: "player", target: "userscript" }).map((s) => s.id),
-    ["player-skip", "playback-urls", "manual-mark", "long-video-asr"],
+    ["player-skip", "playback-urls", "manual-mark", "long-video-asr", "collection-stress"],
   );
   assert.deepEqual(
     selectScenarios({ suite: "all", only: ["asr-api", "player-skip"], target: "chrome" }).map(

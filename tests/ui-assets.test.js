@@ -15,6 +15,7 @@ import { validateSettings } from "../extension/lib/core.js";
 import { GATEWAY_PRESETS } from "../extension/lib/gateway.js";
 import { publicSettings } from "../extension/lib/messaging.js";
 import { mountSettingsApp } from "../extension/settings-ui.js";
+import { panelSkeletonHtml } from "./extension/ui-fixture.js";
 
 test("checked-in player and settings UI assets match their shared sources", async () => {
   const [playerActual, settingsJsActual, settingsCssActual] = await Promise.all([
@@ -170,7 +171,10 @@ test("project links use symmetric pills in settings sidebar, persistent drawer f
     dom.window.close();
   }
 
-  const settingsCss = await readFile(new URL("../ui/settings.css", import.meta.url), "utf8");
+  const settingsCss = await readFile(
+    new URL("../src/ui/settings/settings.css", import.meta.url),
+    "utf8",
+  );
   assert.match(settingsCss, /html,\s*\nbody\s*\{\s*\n\s*margin:\s*0;/);
   assert.match(
     settingsCss,
@@ -205,11 +209,13 @@ test("project links use symmetric pills in settings sidebar, persistent drawer f
   }
   assert.notEqual(sandbox.BiliSkipPlayerAssets.homeIcon, sandbox.BiliSkipPlayerAssets.githubIcon);
   assert.match(sandbox.BiliSkipPlayerAssets.githubIcon, /Copyright \(c\) 2026 GitHub Inc/);
-  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="mark-hint"/);
-  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="edit-mode-pill"/);
-  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="exit-edit-mode"/);
-  assert.match(sandbox.BiliSkipPlayerAssets.html, /id="auto-skip-wrap"/);
-  assert.doesNotMatch(sandbox.BiliSkipPlayerAssets.html, /·/);
+  // Panel markup now comes from the Preact <PanelApp /> skeleton instead of scraped popup.html.
+  assert.equal(sandbox.BiliSkipPlayerAssets.html, undefined);
+  const skeleton = panelSkeletonHtml();
+  for (const id of ["mark-hint", "edit-mode-pill", "exit-edit-mode", "auto-skip-wrap"]) {
+    assert.match(skeleton, new RegExp(`id="${id}"`));
+  }
+  assert.doesNotMatch(skeleton, /·/);
 });
 
 test("gateway provider preset chips render local decorative inline SVG logos with text labels", async () => {
@@ -300,6 +306,124 @@ test("gateway provider preset chips render local decorative inline SVG logos wit
     globalThis.document = prevDoc;
     dom.window.close();
   }
-  const source = await readFile(new URL("../ui/provider-icons.jsx", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../src/ui/shared/ProviderIcons.tsx", import.meta.url),
+    "utf8",
+  );
   assert.doesNotMatch(source, /https?:\/\/|<script|<foreignObject/i);
+});
+
+test("panel Preact <PanelApp /> mounts into #app and the controller renders live segment cards", async () => {
+  const [coreCode, panelCode] = await Promise.all([
+    readFile(new URL("../extension/player-core.js", import.meta.url), "utf8"),
+    readFile(new URL("../extension/panel-ui.js", import.meta.url), "utf8"),
+  ]);
+  const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', {
+    runScripts: "outside-only",
+  });
+  const { window } = dom;
+  try {
+    window.eval(coreCode);
+    window.eval(panelCode);
+    assert.equal(typeof window.BiliSkipPopup, "function");
+    assert.equal(window.BiliSkipPanelUi.mount, window.BiliSkipPopup);
+    const snapshot = {
+      video: { bvid: "BV1test", route: "BV1test:p1" },
+      recordToken: "record:1",
+      record: {
+        source: "shared",
+        model: "deepseek-chat",
+        elapsedMs: 200,
+        cueCount: 3,
+        video: { bvid: "BV1test", page: 1, title: "测试视频", duration: 600 },
+        segments: [{ start: 60, end: 90, brand: "测试品牌", reason: "测试广告", confidence: 0.98 }],
+      },
+      settings: { hasKey: true, consent: true, autoSkip: true },
+      player: { ready: true, duration: 600 },
+      stage: "ready",
+    };
+    const unmount = window.BiliSkipPopup({
+      root: window.document,
+      background: async () => ({ tabId: 7, video: { bvid: "BV1test" } }),
+      command: async () => ({ ok: true, data: snapshot }),
+      openOptions() {},
+    });
+    const doc = window.document;
+    const main = doc.querySelector("#app > main");
+    assert.ok(main, "PanelApp renders <main> inside #app");
+    assert.equal(doc.querySelector("#app .brand-icon").tagName, "IMG");
+    for (const id of ["source", "toggle", "edit-mode-pill", "options", "status-bar", "segments"]) {
+      assert.ok(doc.getElementById(id), `panel should render #${id}`);
+    }
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+    assert.ok(doc.querySelector("#meter .mark"));
+    assert.ok(doc.querySelector("#meter-flags .meter-flag"));
+    assert.equal(doc.querySelector("#segments .segment .segment-head .seg-idx").textContent, "1");
+    assert.ok(doc.querySelector("#segments .segment .segment-actions .dismiss-btn"));
+    assert.equal(doc.getElementById("toggle").getAttribute("aria-checked"), "true");
+    assert.doesNotMatch(doc.body.textContent, /·/);
+    unmount();
+    assert.equal(doc.querySelector("#app > main"), null);
+  } finally {
+    window.close();
+  }
+});
+test("settings drawer and full-page layouts keep exact shell and stacked header structure", () => {
+  const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>');
+  const prevDoc = globalThis.document;
+  globalThis.document = dom.window.document;
+  try {
+    const drawerApp = mountSettingsApp(dom.window.document.getElementById("app"), {
+      mode: "drawer",
+      version: `${BUILD_VERSION}.1`,
+      brandIconHtml: "<svg></svg>",
+      loadSettings: async () => publicSettings(validateSettings()),
+      saveSettings: async () => publicSettings(validateSettings()),
+    });
+    const drawerRoot = dom.window.document.getElementById("settings-panel");
+    assert.ok(drawerRoot.classList.contains("bs-settings-root"));
+    assert.ok(drawerRoot.classList.contains("is-drawer"));
+    const drawerShell = drawerRoot.firstElementChild;
+    assert.ok(drawerShell && drawerShell.classList.contains("bs-settings-shell"));
+    assert.deepEqual(
+      [...drawerShell.children].map((el) => `${el.tagName.toLowerCase()}.${el.className}`),
+      ["header.bs-drawer-top", "nav.bs-drawer-tabs", "div.bs-main", "footer.bs-drawer-footer"],
+    );
+    const drawerTop = drawerShell.children[0];
+    assert.equal(drawerTop.querySelector(".bs-drawer-tabs"), null);
+    assert.equal(drawerTop.querySelector(".bs-brand-ver"), null);
+    const backBtn = drawerTop.querySelector("#back-to-video");
+    assert.ok(backBtn && backBtn.classList.contains("bs-back-btn"));
+    assert.equal(backBtn.textContent.trim(), "← 当前视频");
+    assert.deepEqual(
+      [...drawerShell.children[1].querySelectorAll(".bs-drawer-tab")].map((el) => el.id),
+      ["jump-general", "jump-model", "jump-assist", "jump-pet", "jump-cache"],
+    );
+    drawerApp.destroy();
+
+    const pageApp = mountSettingsApp(dom.window.document.getElementById("app"), {
+      mode: "page",
+      version: BUILD_VERSION,
+      loadSettings: async () => publicSettings(validateSettings()),
+      saveSettings: async () => publicSettings(validateSettings()),
+    });
+    const pageRoot = dom.window.document.getElementById("settings-panel");
+    assert.ok(pageRoot.classList.contains("bs-settings-root"));
+    assert.ok(pageRoot.classList.contains("is-page"));
+    const pageShell = pageRoot.firstElementChild;
+    assert.ok(pageShell && pageShell.classList.contains("bs-settings-shell"));
+    assert.deepEqual(
+      [...pageShell.children].map((el) => `${el.tagName.toLowerCase()}.${el.className}`),
+      ["aside.bs-sidebar", "div.bs-main"],
+    );
+    assert.equal(pageShell.querySelector(".bs-brand-name").tagName.toLowerCase(), "div");
+    assert.equal(pageShell.querySelector(".bs-brand-ver").tagName.toLowerCase(), "div");
+    assert.equal(pageShell.querySelector(".bs-brand-logo").getAttribute("width"), "24");
+    pageApp.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    dom.window.close();
+  }
 });

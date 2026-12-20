@@ -1,4 +1,5 @@
 import { asrApiScenario } from "./asr-api.mjs";
+import { collectionStressScenario } from "./collection-stress.mjs";
 import { llmGatewayScenario } from "./llm-gateway.mjs";
 import { longVideoAsrScenario } from "./long-video-asr.mjs";
 import { manualMarkScenario } from "./manual-mark.mjs";
@@ -25,6 +26,7 @@ export const PLAYER_SCENARIOS = Object.freeze([
   playbackUrlsScenario,
   manualMarkScenario,
   longVideoAsrScenario,
+  collectionStressScenario,
 ]);
 
 export const ALL_SCENARIOS = Object.freeze([...LOCAL_SCENARIOS, ...PLAYER_SCENARIOS]);

@@ -133,6 +133,18 @@ export const settingsPresetsScenario = {
     assert.equal((await ui.query("#gateway-fields")).hidden, true);
     assertions.push("switch-back-deepseek");
 
+    // Verify local sanitized diagnostic log export button exists and is clickable in cache tab
+    await ui.openTab("cache");
+    await ui.waitFor(async () => (await ui.query("#export-diagnostics")).exists, {
+      label: "#export-diagnostics button visible",
+    });
+    const diagBtn = await ui.query("#export-diagnostics");
+    assert.equal(diagBtn.hidden, false, "Expected #export-diagnostics button to be visible");
+    assert.equal(diagBtn.disabled, false, "Expected #export-diagnostics button to be enabled");
+    assert.match(diagBtn.text, /导出诊断日志/);
+    await ui.click("#export-diagnostics");
+    assertions.push("export-diagnostics-button");
+
     return { assertions };
   },
 };

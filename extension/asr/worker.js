@@ -1,14 +1,13 @@
 import { createSherpa } from "./vendor/runtime.js";
 import { OfflineRecognizer } from "./vendor/sherpa-onnx-asr.js";
 import { Vad } from "./vendor/sherpa-onnx-vad.js";
-const SAMPLE_RATE = 16000;
+const SAMPLE_RATE = 16e3;
 let runtime;
 let recognizer;
 let vad;
 let workerIndex;
 let busy = false;
 const logs = [];
-
 async function load(data) {
   const start = performance.now();
   workerIndex = data.workerIndex;
@@ -17,7 +16,7 @@ async function load(data) {
     wasmBinary: new Uint8Array(data.binary),
     getPreloadedPackage: () => data.model,
     print: (text) => logs.push(String(text)),
-    printErr: (text) => logs.push(String(text)),
+    printErr: (text) => logs.push(String(text))
   });
   recognizer = new OfflineRecognizer(
     {
@@ -29,11 +28,11 @@ async function load(data) {
         senseVoice: {
           model: "./sense-voice.onnx",
           language: "auto",
-          useInverseTextNormalization: 1,
-        },
-      },
+          useInverseTextNormalization: 1
+        }
+      }
     },
-    runtime,
+    runtime
   );
   if (workerIndex === 0) {
     vad = new Vad(
@@ -44,34 +43,31 @@ async function load(data) {
           minSilenceDuration: 0.4,
           minSpeechDuration: 0.2,
           maxSpeechDuration: 12,
-          windowSize: 512,
+          windowSize: 512
         },
         sampleRate: SAMPLE_RATE,
         numThreads: 1,
         provider: "cpu",
         debug: 0,
-        bufferSizeInSeconds: 40,
+        bufferSizeInSeconds: 40
       },
-      runtime,
+      runtime
     );
   }
-  if (!recognizer.handle || (workerIndex === 0 && !vad.handle)) {
+  if (!recognizer.handle || workerIndex === 0 && !vad.handle) {
     throw new Error("ASR or VAD initialization failed");
   }
-  runtime.getPreloadedPackage = undefined;
-  runtime.wasmBinary = undefined;
+  runtime.getPreloadedPackage = void 0;
+  runtime.wasmBinary = void 0;
   return {
     workerIndex,
-    initSeconds: (performance.now() - start) / 1000,
+    initSeconds: (performance.now() - start) / 1e3,
     wasmMemoryBytes: runtime.HEAPU8.buffer.byteLength,
-    sharedWasmMemory:
-      typeof SharedArrayBuffer !== "undefined" &&
-      runtime.HEAPU8.buffer instanceof SharedArrayBuffer,
+    sharedWasmMemory: typeof SharedArrayBuffer !== "undefined" && runtime.HEAPU8.buffer instanceof SharedArrayBuffer,
     requestedModelThreads: 1,
-    logs,
+    logs
   };
 }
-
 function segmentAudio(data) {
   const samples = new Float32Array(data.samples);
   const start = performance.now();
@@ -86,7 +82,7 @@ function segmentAudio(data) {
         index: parts.length,
         startSample: part.start,
         sampleCount: part.samples.length,
-        samples: part.samples.buffer,
+        samples: part.samples.buffer
       });
     }
   }
@@ -95,7 +91,7 @@ function segmentAudio(data) {
     block.set(samples.subarray(position, Math.min(samples.length, position + 512)));
     const before = performance.now();
     vad.acceptWaveform(block);
-    kernelSeconds += (performance.now() - before) / 1000;
+    kernelSeconds += (performance.now() - before) / 1e3;
     drain();
   }
   vad.flush();
@@ -103,10 +99,9 @@ function segmentAudio(data) {
   return {
     parts,
     vadKernelSeconds: kernelSeconds,
-    vadStageSeconds: (performance.now() - start) / 1000,
+    vadStageSeconds: (performance.now() - start) / 1e3
   };
 }
-
 function decode(data) {
   const startedAt = performance.timeOrigin + performance.now();
   const samples = new Float32Array(data.samples);
@@ -125,7 +120,7 @@ function decode(data) {
     start: data.startSample / SAMPLE_RATE + data.offset,
     end: Math.min(
       data.offset + data.audioSeconds,
-      (data.startSample + samples.length) / SAMPLE_RATE + data.offset,
+      (data.startSample + samples.length) / SAMPLE_RATE + data.offset
     ),
     text: (result.text || "").replace(/<\|[^|]*\|>/g, "").trim(),
     tokens: result.tokens || [],
@@ -135,11 +130,10 @@ function decode(data) {
     workerIndex,
     startedAt,
     endedAt,
-    decodeSeconds: (endedAt - startedAt) / 1000,
-    wasmMemoryBytes: runtime.HEAPU8.buffer.byteLength,
+    decodeSeconds: (endedAt - startedAt) / 1e3,
+    wasmMemoryBytes: runtime.HEAPU8.buffer.byteLength
   };
 }
-
 self.onmessage = async ({ data }) => {
   if (busy) {
     self.postMessage({ id: data.id, error: "Worker received overlapping requests" });
@@ -147,18 +141,22 @@ self.onmessage = async ({ data }) => {
   }
   busy = true;
   try {
-    const result =
-      data.type === "load"
-        ? await load(data)
-        : data.type === "vad"
-          ? segmentAudio(data)
-          : decode(data);
-    self.postMessage(
-      { id: data.id, result },
-      data.type === "vad" ? result.parts.map((part) => part.samples) : [],
-    );
+    if (data.type === "load") {
+      const result = await load(data);
+      self.postMessage({ id: data.id, result });
+    } else if (data.type === "vad") {
+      const result = segmentAudio(data);
+      self.postMessage(
+        { id: data.id, result },
+        result.parts.map((part) => part.samples)
+      );
+    } else {
+      const result = decode(data);
+      self.postMessage({ id: data.id, result });
+    }
   } catch (error) {
-    self.postMessage({ id: data.id, error: String(error.message || error), logs });
+    const message = error?.message;
+    self.postMessage({ id: data.id, error: String(message || error), logs });
   } finally {
     busy = false;
   }

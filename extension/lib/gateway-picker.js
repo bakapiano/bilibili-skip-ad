@@ -1,7 +1,6 @@
 import { gatewayBase } from "./gateway.js";
-
-// Model IDs are external data. Construct native options, never HTML.
-export function bindGatewayPicker(get, load, notify, ready, onSelect = () => {}) {
+function bindGatewayPicker(get, load, notify, ready, onSelect = () => {
+}) {
   const url = get("gateway-url");
   const key = get("gateway-key");
   const input = get("gateway-model");
@@ -19,7 +18,7 @@ export function bindGatewayPicker(get, load, notify, ready, onSelect = () => {})
     select.replaceChildren(
       option("", "请选择模型"),
       ...ids.map((id) => option(id, id)),
-      option(manual, "手动填写模型 ID…"),
+      option(manual, "手动填写模型 ID…")
     );
     select.value = selected;
     input.hidden = selected !== manual;
@@ -61,13 +60,14 @@ export function bindGatewayPicker(get, load, notify, ready, onSelect = () => {})
       fill(models, chosen);
       input.value = chosen;
       notify(
-        models.length
-          ? `已获取 ${models.length} 个模型，选择后自动保存。`
-          : "模型目录为空，可手动填写模型 ID。",
+        models.length ? `已获取 ${models.length} 个模型，选择后自动保存。` : "模型目录为空，可手动填写模型 ID。"
       );
     } catch (error) {
       if (revision === version) {
-        notify((error.message || "读取模型目录失败") + " 可手动填写模型 ID。", true);
+        notify(
+          (error.message || "读取模型目录失败") + " 可手动填写模型 ID。",
+          true
+        );
       }
     } finally {
       if (revision === version) {
@@ -77,3 +77,6 @@ export function bindGatewayPicker(get, load, notify, ready, onSelect = () => {})
   });
   return { reset };
 }
+export {
+  bindGatewayPicker
+};

@@ -1,5 +1,3 @@
-// Built-in 1.45s 8kHz ITU-T G.711 mu-law speech clip cropped from video/public/audio/intro.wav
-// ("搓了一个小插件") for real end-to-end ASR API connectivity & transcription self-tests.
 const ASR_TEST_MULAW_8K_BASE64 = [
   "////////////////////////////////////////////////////////////////////////////////////////",
   "////////////////////////////////////////////////////////////////////////////////////////",
@@ -176,9 +174,8 @@ const ASR_TEST_MULAW_8K_BASE64 = [
   "+/v7+vr5+fn4+Pj4+vn5+fj6+fn7+v38/Pz8/Pz8/f76/fv7/fv8/fv9/v3+/Pz8/f38/f7+/n57e3p6e3t8e316",
   "e3l4d3l6d3R3dXV1cnZ3ent7fv/+//98fnt9e317fH14fnl5d3JycnN3dnt8e314fHh3fHV3ent9e3l9eHd6c3x+",
   "fPz7/Pv8fXl2enN6d3d6eP14/3v//v7++vv5/fn2evd9/Xj+fn19fH39/n3+evtwenh8eXx5dn59+nv5ff59eP59",
-  "+/r88/j683vvffx3c3V+dXV8a/Ft9nHw/HnwcvV88PnxfvF8+nf+bntzdHpq8mzwevc=",
+  "+/r88/j683vvffx3c3V+dXV8a/Ft9nHw/HnwcvV88PnxfvF8+nf+bntzdHpq8mzwevc="
 ].join("");
-
 function decodeBase64Bytes(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -187,19 +184,16 @@ function decodeBase64Bytes(base64) {
   }
   return bytes;
 }
-
 function decodeMulawByte(u) {
-  const inv = ~u & 0xff;
-  const sign = inv & 0x80;
-  const exponent = (inv >> 4) & 0x07;
-  const mantissa = inv & 0x0f;
-  const sample = (((mantissa << 3) + 0x84) << exponent) - 0x84;
+  const inv = ~u & 255;
+  const sign = inv & 128;
+  const exponent = inv >> 4 & 7;
+  const mantissa = inv & 15;
+  const sample = ((mantissa << 3) + 132 << exponent) - 132;
   return (sign ? -sample : sample) / 32768;
 }
-
-export function asrTestSamplePcm() {
+function asrTestSamplePcm() {
   const mulaw = decodeBase64Bytes(ASR_TEST_MULAW_8K_BASE64);
-  // Linear 2x upsample from 8kHz to 16kHz mono float32 PCM for encodeWav16kMono().
   const pcm16k = new Float32Array(mulaw.length * 2);
   for (let i = 0; i < mulaw.length; i++) {
     const cur = decodeMulawByte(mulaw[i]);
@@ -209,3 +203,6 @@ export function asrTestSamplePcm() {
   }
   return pcm16k;
 }
+export {
+  asrTestSamplePcm
+};
