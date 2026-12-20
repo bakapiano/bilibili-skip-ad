@@ -28,6 +28,7 @@ import {
 } from "./lib/gateway.js";
 import { listGatewayModels, testGatewayConnection } from "./lib/gateway-probe.js";
 import { asrApiConfig, listAsrApiModels, testAsrApiConnection } from "./lib/asr-api.js";
+import { prefetchVideos } from "./lib/prefetch.js";
 
 const db = new LocalDB();
 let asr;
@@ -39,19 +40,36 @@ function serializeSettings(task) {
   settingsWrite = pending.catch(() => {});
   return pending;
 }
+async function waitForStorage(timeoutMs = 4000) {
+  const started = Date.now();
+  while (typeof chrome.storage?.local?.get !== "function") {
+    if (Date.now() - started > timeoutMs) {
+      throw new Error("浏览器未提供 chrome.storage 接口。");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return chrome.storage;
+}
 const ready = (async () => {
-  await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
-  await chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
-  const saved = await chrome.storage.local.get([
-    "settings",
-    "settingsVersion",
-    "sharedTokenOrigin",
-  ]);
+  // 部分 Chromium 分支（如 CentBrowser）在模块 Service Worker 启动早期只暴露截断的 chrome 对象，
+  // setAccessLevel 此时不存在；API 收紧只是加固，不能在初始化阶段把 ready 打断。
+  const storage = await waitForStorage();
+  for (const area of [storage.local, storage.session]) {
+    if (typeof area?.setAccessLevel !== "function") {
+      continue;
+    }
+    try {
+      await area.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    } catch {
+      // 个别浏览器拒绝收紧访问级别时忽略，不影响后续读写。
+    }
+  }
+  const saved = await storage.local.get(["settings", "settingsVersion", "sharedTokenOrigin"]);
   if (
     saved.settingsVersion !== SETTINGS_VERSION ||
     saved.settings?.petDialogueVersion !== PET_DIALOGUE_VERSION
   ) {
-    await chrome.storage.local.set({
+    await storage.local.set({
       settings: migrateSharedSettings(saved.settings || {}, saved.settingsVersion || 0),
       settingsVersion: SETTINGS_VERSION,
       sharedTokenOrigin: saved.sharedTokenOrigin || saved.settings?.sharedBaseUrl || "",
@@ -386,6 +404,35 @@ async function handle(message, sender) {
   if (message.type === "ABORT_ANALYZE") {
     const ref = await abortIdentity(sender, message.video);
     return { aborted: service.abort(ref) };
+  }
+  if (message.type === "PREFETCH") {
+    await pageIdentity(sender, message.video);
+    assert(typeof message.transcribe === "boolean", "MESSAGE", "预读参数异常。");
+    assert(
+      message.analyze === undefined || typeof message.analyze === "boolean",
+      "MESSAGE",
+      "预读参数异常。",
+    );
+    assert(
+      message.unlimited === undefined || typeof message.unlimited === "boolean",
+      "MESSAGE",
+      "预读参数异常。",
+    );
+    assert(
+      message.remainingSeconds === undefined ||
+        (typeof message.remainingSeconds === "number" && Number.isFinite(message.remainingSeconds)),
+      "MESSAGE",
+      "预读参数异常。",
+    );
+
+    return prefetchVideos(service, message.videos, {
+      transcribe: message.transcribe,
+      analyze: message.analyze === true,
+      unlimited: message.unlimited === true,
+      remainingSeconds: message.remainingSeconds,
+      // 逐条回报，面板不必等整个预读结束。
+      onProgress: (summary) => service.notify(service.route(message.video), { prefetch: summary }),
+    });
   }
   if (message.type === "SET_AUTO_SKIP") {
     await pageIdentity(sender, message.video);

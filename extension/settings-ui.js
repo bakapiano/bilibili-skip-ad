@@ -774,6 +774,12 @@ var DEFAULT_SETTINGS = Object.freeze({
   shortVideoExempt: false,
   shortVideoMinutes: 3,
   confidenceThreshold: 0.9,
+  whitelist: "",
+  prefetchEnabled: false,
+  prefetchTranscribe: false,
+  prefetchAnalyze: false,
+  prefetchLimit: 4,
+  prefetchUnlimited: false,
   sharedBaseUrl: DEFAULT_SHARED_URL,
   sharedRead: true,
   sharedUpload: true,
@@ -2220,6 +2226,7 @@ function SettingsApp({ adapter, controllerRef }) {
   const petBindingRef = _2(null);
   const shortMinutesRef = _2(null);
   const thresholdRef = _2(null);
+  const prefetchLimitRef = _2(null);
   const modelSourceRef = _2(null);
   const gatewayUrlRef = _2(null);
   const asrApiUrlRef = _2(null);
@@ -2358,6 +2365,7 @@ function SettingsApp({ adapter, controllerRef }) {
   const [sharedTokenInput, setSharedTokenInput] = s2("");
   const [shortMinutesInput, setShortMinutesInput] = s2("3");
   const [thresholdInput, setThresholdInput] = s2("0.9");
+  const [whitelistInput, setWhitelistInput] = s2("");
   const [modelStatus, setModelStatus] = s2("正在检查模型缓存…");
   const [modelCached, setModelCached] = s2(false);
   const [modelDownloading, setModelDownloading] = s2(false);
@@ -2451,6 +2459,7 @@ function SettingsApp({ adapter, controllerRef }) {
     });
     setShortMinutesInput(String(next.shortVideoMinutes ?? 3));
     setThresholdInput(String(next.confidenceThreshold ?? 0.9));
+    setWhitelistInput(next.whitelist || "");
     setSharedUrlInput(next.sharedBaseUrl || "");
     setAsrProviderDraft(next.asrProvider === "api" ? "api" : "local");
     setAsrCustomActive(false);
@@ -2684,6 +2693,17 @@ function SettingsApp({ adapter, controllerRef }) {
       }
       return { settings: { [field]: num } };
     });
+  };
+  const handleWhitelistBlur = (event) => {
+    if (!event.isTrusted || !readyRef.current) {
+      return;
+    }
+    const value = String(event.currentTarget?.value ?? whitelistInput).trim();
+    if (value === String(currentRef.current.whitelist || "").trim()) {
+      return;
+    }
+    setWhitelistInput(value);
+    void savePatch("whitelist", async () => ({ settings: { whitelist: value } }));
   };
   const handleApiKeyChange = (event) => {
     if (!event.isTrusted || !readyRef.current) {
@@ -3876,6 +3896,25 @@ function SettingsApp({ adapter, controllerRef }) {
                       )
                     ] })
                   ] }),
+                  /* @__PURE__ */ a3("div", { class: "bs-field-stack", children: [
+                    /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                      /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "识别白名单" }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "每行一个 UP 主或合集的数字 ID / 链接；命中后跳过转写与模型识别，有官方字幕时仍比对公共结果" })
+                    ] }),
+                    /* @__PURE__ */ a3(
+                      "textarea",
+                      {
+                        id: isDrawer ? "setting-whitelist" : "whitelist",
+                        class: "bs-textarea",
+                        rows: "4",
+                        spellcheck: "false",
+                        placeholder: "UP 主：12345678\n合集：https://www.bilibili.com/video/BV1xx411c7mD?sid=1234",
+                        value: whitelistInput,
+                        onInput: (e3) => setWhitelistInput(e3.currentTarget.value),
+                        onBlur: handleWhitelistBlur
+                      }
+                    )
+                  ] }),
                   /* @__PURE__ */ a3("div", { class: "bs-row", children: [
                     /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
                       /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "界面外观" }),
@@ -4863,7 +4902,7 @@ function SettingsApp({ adapter, controllerRef }) {
                             setShowAdvanced((prev) => !prev);
                           }
                         },
-                        children: showAdvanced ? "收起高级选项" : "展开高级选项（共享域名、转写并发、下载源与旧版阈值）"
+                        children: showAdvanced ? "收起高级选项" : "展开高级选项（共享域名、转写并发、下载源、旧版阈值、预读与白名单）"
                       }
                     ),
                     /* @__PURE__ */ a3("div", { class: "bs-adv-box", hidden: !showAdvanced, children: [
@@ -5032,6 +5071,108 @@ function SettingsApp({ adapter, controllerRef }) {
                               0.75,
                               1
                             )
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "预读播放列表" }),
+                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "进入视频后提前准备列表里的后续视频，跳过时不用等待" })
+                        ] }),
+                        /* @__PURE__ */ a3(
+                          "input",
+                          {
+                            id: isDrawer ? "setting-prefetchEnabled" : "prefetch-enabled",
+                            type: "checkbox",
+                            role: "switch",
+                            class: "bs-switch",
+                            checked: Boolean(settings.prefetchEnabled),
+                            onChange: handleToggle("prefetchEnabled")
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "预读时转写无字幕视频" }),
+                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: settings.asrEnabled ? "只转写视频开头一小段并写入共享缓存" : "需要先在“共享与转写”中开启语音转写" })
+                        ] }),
+                        /* @__PURE__ */ a3(
+                          "input",
+                          {
+                            id: isDrawer ? "setting-prefetchTranscribe" : "prefetch-transcribe",
+                            type: "checkbox",
+                            role: "switch",
+                            class: "bs-switch",
+                            disabled: !settings.asrEnabled || !settings.prefetchEnabled,
+                            checked: Boolean(settings.asrEnabled && settings.prefetchTranscribe),
+                            onChange: handleToggle("prefetchTranscribe")
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "预读时识别广告" }),
+                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: settings.autoAnalyze ? "提前调用模型识别后续视频，消耗模型额度" : "需要先开启自动识别" })
+                        ] }),
+                        /* @__PURE__ */ a3(
+                          "input",
+                          {
+                            id: isDrawer ? "setting-prefetchAnalyze" : "prefetch-analyze",
+                            type: "checkbox",
+                            role: "switch",
+                            class: "bs-switch",
+                            disabled: !settings.autoAnalyze || !settings.prefetchEnabled,
+                            checked: Boolean(settings.autoAnalyze && settings.prefetchAnalyze),
+                            onChange: handleToggle("prefetchAnalyze")
+                          }
+                        )
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: settings.prefetchUnlimited ? "bs-row is-muted" : "bs-row", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "预读数量" }),
+                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "每次进入视频时准备后续多少个条目，数量越大占用越多" })
+                        ] }),
+                        /* @__PURE__ */ a3("div", { class: "bs-row-actions", children: [
+                          /* @__PURE__ */ a3(
+                            "input",
+                            {
+                              id: isDrawer ? "setting-prefetchLimit" : "prefetch-limit",
+                              ref: prefetchLimitRef,
+                              type: "number",
+                              class: "bs-num",
+                              min: "1",
+                              max: "50",
+                              step: "1",
+                              required: true,
+                              disabled: Boolean(settings.prefetchUnlimited),
+                              "aria-label": "预读数量",
+                              defaultValue: String(settings.prefetchLimit || 4),
+                              onChange: handleNumberBlurOrChange(
+                                "prefetchLimit",
+                                prefetchLimitRef,
+                                1,
+                                50
+                              )
+                            }
+                          ),
+                          /* @__PURE__ */ a3("span", { style: { fontSize: "12px", color: "var(--s-sub)" }, children: "个" })
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ a3("div", { class: "bs-row", children: [
+                        /* @__PURE__ */ a3("div", { class: "bs-row-text", children: [
+                          /* @__PURE__ */ a3("div", { class: "bs-row-title", children: "预读整个列表" }),
+                          /* @__PURE__ */ a3("div", { class: "bs-row-desc", children: "忽略数量限制，准备列表里所有未处理的后续条目" })
+                        ] }),
+                        /* @__PURE__ */ a3(
+                          "input",
+                          {
+                            id: isDrawer ? "setting-prefetchUnlimited" : "prefetch-unlimited",
+                            type: "checkbox",
+                            role: "switch",
+                            class: "bs-switch",
+                            disabled: !settings.prefetchEnabled,
+                            checked: Boolean(settings.prefetchUnlimited),
+                            onChange: handleToggle("prefetchUnlimited")
                           }
                         )
                       ] })

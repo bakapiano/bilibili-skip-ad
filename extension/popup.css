@@ -902,6 +902,24 @@ a:focus-visible {
 [hidden] {
   display: none !important;
 }
+.prefetch-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.prefetch-bar[data-status="running"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.prefetch-bar[data-status="error"] {
+  color: var(--danger);
+}
+.prefetch-summary {
+  display: block;
+}
 @media (prefers-reduced-motion: reduce) {
   button,
   .mark,

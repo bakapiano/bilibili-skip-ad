@@ -693,6 +693,14 @@ body {
   border-bottom: 0;
 }
 
+.bs-row.is-muted {
+  opacity: 0.45;
+}
+
+.bs-row.is-muted .bs-num {
+  cursor: not-allowed;
+}
+
 .bs-row-text {
   min-width: 0;
   flex: 1;
@@ -990,6 +998,25 @@ body {
 
 .bs-input:disabled {
   opacity: 0.45;
+}
+
+.bs-textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 8px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--s-border-strong);
+  background: var(--s-input);
+  color: var(--s-ink);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.bs-textarea:focus {
+  outline: none;
+  border-color: var(--s-accent);
 }
 
 .bs-num {

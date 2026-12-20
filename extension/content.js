@@ -26,7 +26,13 @@
           async background() {
             // Public in-page snapshot only; credentials and settings writes stay in options.html.
             const state = controller.control({ action: "state" });
-            return { video: state.video, settings: state.settings };
+            // The drawer polls through this callback, so always include the live prefetch
+            // snapshot even when the progress event was emitted before the drawer opened.
+            return {
+              video: state.video,
+              settings: state.settings,
+              prefetch: state.prefetch,
+            };
           },
           command(_tabId, data) {
             try {

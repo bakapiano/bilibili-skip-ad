@@ -67,6 +67,32 @@ globalThis.BiliSkipContent = function startContent(transport) {
   let mutationSeq = 0;
   let mutationFlushing = false;
   let mutationQueue = [];
+  let prefetching = false;
+  let prefetchTimer = 0;
+  let prefetch = {
+    status: "idle",
+    total: 0,
+    done: 0,
+    cached: 0,
+    transcribed: 0,
+    skipped: 0,
+    failed: 0,
+  };
+  const prefetchAttempted = new Set();
+  const prefetchTries = new Map();
+  const PREFETCH_MAX = 50;
+  const VIDEO_HREF = /\/video\/(BV[0-9A-Za-z]{10})/;
+  const PLAYLIST_SELECTORS = [
+    ".video-pod",
+    ".video-pod__list",
+    "#multi_page",
+    ".list-container",
+    ".watch-later-list",
+    "#viewLaterList",
+    ".list-content",
+    ".action-list-container",
+    ".action-list",
+  ];
 
   const MARK_START_SVG =
     '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none">' +
@@ -680,6 +706,207 @@ globalThis.BiliSkipContent = function startContent(transport) {
     }
     render();
     maybeAuto();
+    schedulePrefetch();
+  }
+  // 播放列表里当前视频之后的条目，按页面顺序取前 N 个，避免预读推荐位。
+  // 新版稍后再看与合集的列表项不带 <a> 链接，只用 data-key="BV..." 标记视频。
+  function playlistEntryNodes(root) {
+    const anchors = [...root.querySelectorAll('a[href*="/video/BV"]')];
+    if (anchors.length) {
+      return anchors;
+    }
+    return [...root.querySelectorAll("[data-key]")].filter((node) =>
+      /^BV[0-9A-Za-z]{10}$/.test(node.getAttribute("data-key") || ""),
+    );
+  }
+  function playlistCandidates() {
+    if (!ref) {
+      return [];
+    }
+    const listPage = /\/(list|medialist|watchlater|festival)\//.test(location.pathname);
+    const nodes = [];
+    for (const selector of PLAYLIST_SELECTORS) {
+      for (const root of document.querySelectorAll(selector)) {
+        nodes.push(...playlistEntryNodes(root));
+      }
+    }
+    if (listPage) {
+      // 列表页可能使用别的容器类名，data-key 标记的条目不会出现在推荐位里。
+      nodes.push(...document.querySelectorAll('[data-key^="BV"]'));
+      // 部分列表页（如收藏夹、活动页）仍然只有 <a> 链接，用推荐位特征排除相关推荐。
+      nodes.push(
+        ...[...document.querySelectorAll('a[href*="/video/BV"]')].filter(
+          (anchor) =>
+            !anchor.closest(
+              ".recommend-list-container, .bili-video-card, .video-page-card-small, .rec-list",
+            ),
+        ),
+      );
+    }
+    const seen = new Set();
+    const links = [];
+    for (const node of nodes) {
+      const isAnchor = node.matches('a[href*="/video/BV"]');
+      const anchor = isAnchor ? node : node.querySelector('a[href*="/video/BV"]');
+      const bvid = isAnchor
+        ? node.getAttribute("href")?.match(VIDEO_HREF)?.[1] || null
+        : node.getAttribute("data-key");
+      if (!bvid) {
+        continue;
+      }
+      let page = 1;
+      if (anchor) {
+        try {
+          page = Number(new URL(anchor.href, location.origin).searchParams.get("p")) || 1;
+        } catch {
+          page = 1;
+        }
+      }
+      const key = `${bvid}:${page > 0 ? page : 1}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      links.push({ bvid, page: page > 0 ? page : 1 });
+    }
+    let current = links.findIndex((item) => item.bvid === ref.bvid && item.page === ref.page);
+    if (current < 0) {
+      current = links.findIndex((item) => item.bvid === ref.bvid);
+    }
+    const ordered = (current >= 0 ? links.slice(current + 1) : links).filter(
+      (item) => !(item.bvid === ref.bvid && item.page === ref.page),
+    );
+    if (settings.prefetchUnlimited) {
+      return ordered;
+    }
+    return ordered.slice(
+      0,
+      Math.max(1, Math.min(PREFETCH_MAX, Number(settings.prefetchLimit) || 4)),
+    );
+  }
+  function schedulePrefetch() {
+    if (!ref || !settings.prefetchEnabled || loading || analyzing || prefetching) {
+      return;
+    }
+    if (document.visibilityState === "hidden" || prefetchAttempted.has(ref.route)) {
+      return;
+    }
+    // 列表页先亮出「等待列表」占位，面板打开时就能看到预读入口。
+    if (
+      prefetch.status === "idle" &&
+      /\/(list|medialist|watchlater|festival)\//.test(location.pathname)
+    ) {
+      prefetch = { ...prefetch, status: "waiting" };
+      render();
+    }
+    clearTimeout(prefetchTimer);
+    prefetchTimer = setTimeout(() => {
+      void runPrefetch();
+    }, 1500);
+  }
+  async function runPrefetch() {
+    if (!ref || !settings.prefetchEnabled || loading || analyzing || prefetching) {
+      return;
+    }
+    if (document.visibilityState === "hidden") {
+      return;
+    }
+    const target = ref;
+    const videos = playlistCandidates();
+    if (!videos.length) {
+      // 列表面板通常比播放器晚渲染，取不到条目时先重试几次再放弃。
+      const tries = (prefetchTries.get(target.route) || 0) + 1;
+      prefetchTries.set(target.route, tries);
+      if (tries <= 4 && document.visibilityState !== "hidden") {
+        prefetchTimer = setTimeout(() => {
+          void runPrefetch();
+        }, 1200);
+      } else {
+        prefetchAttempted.add(target.route);
+        prefetch = { ...prefetch, status: "idle" };
+        render();
+      }
+      return;
+    }
+    prefetchAttempted.add(target.route);
+    prefetching = true;
+    prefetch = {
+      status: "running",
+      total: videos.length,
+      done: 0,
+      cached: 0,
+      transcribed: 0,
+      analyzed: 0,
+      skipped: 0,
+      failed: 0,
+      identified: 0,
+      waitingTranscribe: 0,
+      waitingAnalyze: 0,
+      whitelisted: 0,
+      deferred: 0,
+    };
+    render();
+    try {
+      // 当前视频剩余播放时间：后台据此判断新条目能否在切换前完成，超出预算的条目留到下一个视频。
+      const remainingSeconds =
+        video && Number.isFinite(video.duration)
+          ? Math.max(0, video.duration - video.currentTime)
+          : undefined;
+      const result = await send({
+        type: "PREFETCH",
+        video: target,
+        videos,
+        transcribe: Boolean(settings.prefetchTranscribe && settings.asrEnabled),
+        analyze: Boolean(settings.prefetchAnalyze && settings.autoAnalyze),
+        unlimited: Boolean(settings.prefetchUnlimited),
+        remainingSeconds,
+      });
+      if (ref?.route !== target.route) {
+        return;
+      }
+      prefetch = {
+        status: "done",
+        total: videos.length,
+        done: Number(result?.done) || 0,
+        cached: Number(result?.cached) || 0,
+        transcribed: Number(result?.transcribed) || 0,
+        analyzed: Number(result?.analyzed) || 0,
+        skipped: Number(result?.skipped) || 0,
+        failed: Number(result?.failed) || 0,
+        identified: Number(result?.identified) || 0,
+        waitingTranscribe: Number(result?.waitingTranscribe) || 0,
+        waitingAnalyze: Number(result?.waitingAnalyze) || 0,
+        whitelisted: Number(result?.whitelisted) || 0,
+        deferred: Number(result?.deferred) || 0,
+      };
+    } catch (error) {
+      if (ref?.route !== target.route) {
+        return;
+      }
+      prefetch = {
+        status: "error",
+        total: videos.length,
+        done: 0,
+        cached: 0,
+        transcribed: 0,
+        analyzed: 0,
+        skipped: 0,
+        failed: videos.length,
+        identified: 0,
+        waitingTranscribe: 0,
+        waitingAnalyze: 0,
+        whitelisted: 0,
+        deferred: 0,
+        message: error.message || "预读失败",
+      };
+    } finally {
+      prefetching = false;
+      host.dataset.prefetch = prefetch.status;
+      render();
+      if (ref && ref.route !== target.route) {
+        schedulePrefetch();
+      }
+    }
   }
   async function refresh(preferShared = false, transcribeForCache = false) {
     if (!ref || loading || analyzing) {
@@ -729,6 +956,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
         loading = false;
         render();
         maybeAuto();
+        schedulePrefetch();
       }
     }
   }
@@ -771,6 +999,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       if (epoch === generation) {
         analyzing = false;
         render();
+        schedulePrefetch();
       }
     }
   }
@@ -780,6 +1009,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       state.record ||
       (!state.cueCount && !state.asrRequired) ||
       state.exempt ||
+      state.whitelist ||
       loading ||
       analyzing ||
       document.visibilityState !== "visible" ||
@@ -1166,6 +1396,7 @@ globalThis.BiliSkipContent = function startContent(transport) {
       analyzing,
       uploading,
       awaitMedia,
+      prefetch: { ...prefetch },
       recordToken: state.record
         ? `${state.record.key}:${state.record.updatedAt || state.record.createdAt}`
         : "",
@@ -1721,6 +1952,22 @@ globalThis.BiliSkipContent = function startContent(transport) {
       loading = false;
       analyzing = false;
       uploading = false;
+      clearTimeout(prefetchTimer);
+      prefetch = {
+        status: "idle",
+        total: 0,
+        done: 0,
+        cached: 0,
+        transcribed: 0,
+        analyzed: 0,
+        skipped: 0,
+        failed: 0,
+        identified: 0,
+        waitingTranscribe: 0,
+        waitingAnalyze: 0,
+        whitelisted: 0,
+        deferred: 0,
+      };
       ignored.clear();
       completed.clear();
       manualVisit.clear();
@@ -1793,6 +2040,9 @@ globalThis.BiliSkipContent = function startContent(transport) {
   }
   const onMessage = (data) => {
     if (data.type === "BILISKIP_PROGRESS" && data.route === ref?.route) {
+      if (prefetch.status === "running" && data.prefetch && typeof data.prefetch === "object") {
+        prefetch = { ...prefetch, ...data.prefetch, status: "running" };
+      }
       if (data.job) {
         state = { ...state, job: data.job };
       }
@@ -1826,6 +2076,8 @@ globalThis.BiliSkipContent = function startContent(transport) {
       }
       render();
       maybeAuto();
+      // 设置通常异步到达；若首次路由解析时还没拿到预读开关，补偿调度一次。
+      schedulePrefetch();
     }
   };
   const unsubscribe = subscribe(onMessage);

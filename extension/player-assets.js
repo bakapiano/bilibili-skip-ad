@@ -169,6 +169,10 @@ globalThis.BiliSkipPlayerAssets = Object.freeze({
         <div id="error-actions" class="error-actions" hidden></div>
       </section>
 
+      <section id="prefetch-bar" class="prefetch-bar" aria-label="预读进度" hidden>
+        <span id="prefetch-summary" class="prefetch-summary"></span>
+      </section>
+
       <section id="playback-bar" class="playback-bar" aria-label="播放控制" hidden>
         <span id="playback-hint" class="playback-hint"></span>
         <div class="playback-actions">
@@ -1140,6 +1144,24 @@ a:focus-visible {
 }
 [hidden] {
   display: none !important;
+}
+.prefetch-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.prefetch-bar[data-status="running"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.prefetch-bar[data-status="error"] {
+  color: var(--danger);
+}
+.prefetch-summary {
+  display: block;
 }
 @media (prefers-reduced-motion: reduce) {
   button,

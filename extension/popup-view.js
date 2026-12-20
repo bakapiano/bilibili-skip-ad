@@ -885,6 +885,67 @@ globalThis.BiliSkipPopup = function mountPopup({
     target.dataset.theme = resolved;
   }
 
+  // 预读进度：只描述当前列表范围的状态，不暴露其他视频的标题。
+  function renderPrefetch(snapshot, available) {
+    const bar = $("prefetch-bar");
+    const summaryEl = $("prefetch-summary");
+    if (!bar || !summaryEl) {
+      return;
+    }
+    const prefetch = snapshot?.prefetch;
+    const total = Number(prefetch?.total) || 0;
+    // 有范围或正在等待列表解析就显示，预读开始后逐条刷新。
+    const show = Boolean(available && (total > 0 || prefetch?.status === "waiting"));
+    bar.hidden = !show;
+    if (!show) {
+      summaryEl.textContent = "";
+      return;
+    }
+    if (!total) {
+      summaryEl.textContent = "预读等待列表条目…";
+      summaryEl.title = "";
+      bar.dataset.status = "waiting";
+      return;
+    }
+    const identified = Number(prefetch.identified) || 0;
+    const waitingAnalyze = Number(prefetch.waitingAnalyze) || 0;
+    const waitingTranscribe = Number(prefetch.waitingTranscribe) || 0;
+    const whitelisted = Number(prefetch.whitelisted) || 0;
+    const failed = Number(prefetch.failed) || 0;
+    const deferred = Number(prefetch.deferred) || 0;
+    // 与 extension/lib/prefetch.js 的估算系数保持一致；仅用于提示剩余条目的粗略耗时。
+    const duration = Number(snapshot?.player?.duration) || 0;
+    const estimateSeconds = Math.round(
+      waitingTranscribe * (duration * 0.25 + 2) + waitingAnalyze * 8,
+    );
+    const parts = [
+      prefetch.status === "running"
+        ? `预读中 ${Number(prefetch.done) || 0}/${total}`
+        : `预读 ${total} 条`,
+      `已转写 ${Number(prefetch.transcribed) || 0}`,
+      `待转写 ${waitingTranscribe}`,
+      `已识别 ${identified}`,
+      `待识别 ${waitingAnalyze}`,
+    ];
+    if (whitelisted) {
+      parts.push(`白名单 ${whitelisted}`);
+    }
+    if (failed) {
+      parts.push(`失败 ${failed}`);
+    }
+    if (deferred) {
+      parts.push(`延后 ${deferred}`);
+    }
+    if (estimateSeconds > 0) {
+      const minutes = Math.floor(estimateSeconds / 60);
+      const seconds = estimateSeconds % 60;
+      parts.push(`预计剩余约 ${minutes ? `${minutes} 分 ` : ""}${seconds} 秒`);
+    }
+    summaryEl.textContent = parts.join("，");
+    summaryEl.title = prefetch.message || "";
+    bar.dataset.status = prefetch.status || "done";
+  }
+
   function render() {
     if (disposed) {
       return;
@@ -930,6 +991,8 @@ globalThis.BiliSkipPopup = function mountPopup({
       statusBar.classList.toggle("is-error", hasError);
       statusBar.classList.toggle("is-working", isWorking);
     }
+    const prefetchSnapshot = current ?? active;
+    renderPrefetch(prefetchSnapshot, Boolean(prefetchSnapshot?.video));
     const problemLayer = $("problem-layer");
     const problemEl = $("problem");
     const showFloatingProblem = available && Boolean(problem);
