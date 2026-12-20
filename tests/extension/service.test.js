@@ -863,3 +863,88 @@ test("manual records survive NO_SUBTITLE (ASR on/off), SHORT_VIDEO and isolate m
     }
   }
 });
+
+test("whitelisted uploader compares official subtitles without transcription or model", async (t) => {
+  const ctx = await context();
+  let loaded = 0;
+  let sharedLookups = 0;
+  let modelCalls = 0;
+  const db = database();
+  const service = new AnalysisService({
+    db,
+    bili: {
+      metadata: async () => ({ meta: { owner: { mid: 123 }, ugc_season: { id: 9 } }, video }),
+      load: async () => {
+        loaded += 1;
+        return ctx;
+      },
+    },
+    model: {
+      analyze: async () => {
+        modelCalls += 1;
+        throw new Error("whitelist must not call the model");
+      },
+    },
+    shared: {
+      lookup: async () => {
+        sharedLookups += 1;
+        return sharedMatch(ctx);
+      },
+    },
+    settings: async () => ({ ...defaults, sharedRead: true, whitelist: "up:123" }),
+  });
+  t.after(async () => (await db.open()).close());
+  const result = await service.prepare(ref);
+  assert.equal(result.whitelist.kind, "up");
+  assert.equal(result.whitelist.id, "123");
+  assert.equal(result.cueCount, ctx.cues.length);
+  assert.ok(result.record);
+  assert.equal(result.record.source, "shared");
+  const analysis = await service.analyze(ref);
+  assert.equal(analysis.record?.key, result.record.key);
+  assert.equal(modelCalls, 0);
+  assert.equal(loaded, 1);
+  assert.equal(sharedLookups, 1);
+});
+
+test("whitelisted uploader without subtitles never transcribes or recognizes", async (t) => {
+  let loaded = 0;
+  let modelCalls = 0;
+  let sharedLookups = 0;
+  const db = database();
+  const service = new AnalysisService({
+    db,
+    bili: {
+      metadata: async () => ({ meta: { owner: { mid: 123 } }, video }),
+      load: async () => {
+        loaded += 1;
+        throw new AppError("NO_SUBTITLE", "未获取到字幕");
+      },
+    },
+    model: {
+      analyze: async () => {
+        modelCalls += 1;
+        throw new Error("whitelist must not call the model");
+      },
+    },
+    shared: {
+      lookup: async () => {
+        sharedLookups += 1;
+        return null;
+      },
+    },
+    settings: async () => ({ ...defaults, asrEnabled: true, whitelist: "up:123" }),
+  });
+  t.after(async () => (await db.open()).close());
+  const result = await service.prepare(ref);
+  assert.equal(result.whitelist.id, "123");
+  assert.equal(result.asrRequired, true);
+  assert.equal(result.record, null);
+  assert.match(result.notice, /识别白名单/);
+  const analysis = await service.analyze(ref);
+  assert.equal(analysis.record, null);
+  assert.match(analysis.notice, /识别白名单/);
+  assert.equal(modelCalls, 0);
+  assert.equal(sharedLookups, 0);
+  assert.ok(loaded >= 1);
+});

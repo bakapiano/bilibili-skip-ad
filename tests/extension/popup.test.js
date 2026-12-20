@@ -618,3 +618,57 @@ test("popup keeps status-bar visible when awaitMedia is true even after a record
   assert.equal(f.get("status-bar").hidden, false);
   assert.equal(f.get("status").textContent, "视频正在加载，请稍候…");
 });
+
+test("popup shows the prefetch progress line while the list is parsed", async () => {
+  const state = {
+    video: { ...ref, route: `${ref.bvid}:p1` },
+    settings: { hasKey: true, consent: true },
+    prefetch: { status: "waiting", total: 0 },
+    player: { ready: true },
+    stage: "ready",
+    busy: false,
+  };
+  const ui = uiFixture("popup", {
+    runtime: {
+      sendMessage: async () => ({ ok: true, data: { video: ref, tabId: 7, settings: {} } }),
+      openOptionsPage: async () => {},
+    },
+    tabs: { sendMessage: async () => ({ ok: true, data: state }) },
+  });
+  await flush();
+  assert.equal(ui.get("prefetch-bar").hidden, false);
+  assert.match(ui.get("prefetch-summary").textContent, /等待列表/);
+});
+
+test("popup shows prefetch progress from its initial active-page snapshot", async (t) => {
+  const initialPrefetch = {
+    status: "running",
+    total: 4,
+    done: 1,
+    transcribed: 1,
+    identified: 1,
+    waitingTranscribe: 2,
+    waitingAnalyze: 1,
+  };
+  const pendingPoll = deferred();
+  const ui = uiFixture("popup", {
+    runtime: {
+      sendMessage: async () => ({
+        ok: true,
+        data: { video: ref, tabId: 7, settings: {}, prefetch: initialPrefetch },
+      }),
+      openOptionsPage: async () => {},
+    },
+    tabs: { sendMessage: async () => pendingPoll.promise },
+  });
+  t.after(() => ui.close());
+  await flush();
+
+  assert.equal(ui.get("prefetch-bar").hidden, false);
+  assert.match(ui.get("prefetch-summary").textContent, /预读中 1\/4/);
+  assert.match(ui.get("prefetch-summary").textContent, /已转写 1/);
+
+  pendingPoll.resolve({ ok: true, data: { ...sample(), prefetch: initialPrefetch } });
+  await flush();
+  assert.match(ui.get("prefetch-summary").textContent, /待识别 1/);
+});

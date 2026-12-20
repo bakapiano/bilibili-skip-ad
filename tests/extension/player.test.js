@@ -160,6 +160,7 @@ function fixture({
     AbortController,
     Date: { now: () => now },
     setTimeout,
+    clearTimeout,
     setInterval: (fn) => {
       tick = fn;
       return 1;
