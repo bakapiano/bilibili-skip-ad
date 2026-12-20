@@ -82,8 +82,10 @@ export function parseArgs(argv) {
     asrModel: "Qwen/Qwen3-ASR-0.6B",
     asrConcurrency: 4,
     videos: [...DEFAULT_VIDEOS],
+    executablePath: process.env.BILISKIP_CHROME_PATH || "",
   };
-  for (const arg of argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
     if (arg === "--dev") {
       options.dev = true;
       options.keepOpen = true;
@@ -173,6 +175,19 @@ export function parseArgs(argv) {
         throw new Error(`Unsupported --asr-concurrency=${value}. Use 1, 2, 4, 6, or 8.`);
       }
       options.asrConcurrency = value;
+    } else if (arg === "--executable-path") {
+      const value = String(argv[index + 1] || "").trim();
+      if (!value || value.startsWith("--")) {
+        throw new Error("--executable-path requires a browser executable path.");
+      }
+      options.executablePath = value;
+      index += 1;
+    } else if (arg.startsWith("--executable-path=")) {
+      const value = arg.slice("--executable-path=".length).trim();
+      if (!value) {
+        throw new Error("--executable-path requires a browser executable path.");
+      }
+      options.executablePath = value;
     } else if (arg === "--help" || arg === "-h") {
       console.log(
         [
@@ -196,6 +211,7 @@ export function parseArgs(argv) {
           "  --asr-url=<baseUrl>               Custom ASR API base URL (default: local mock server)",
           "  --asr-model=<id>                  ASR model ID for API mode (default: Qwen/Qwen3-ASR-0.6B)",
           "  --asr-concurrency=<1|2|4|6|8>     ASR concurrency (default: 4)",
+          "  --executable-path=<path>          Use a local Chromium-based browser instead of bundled Playwright Chromium",
           "  --fresh                           Reset persistent profile(s) before launch",
           "  --login                           Open persistent browser on bilibili.com to save shared login cookies",
         ].join("\n"),
@@ -1275,7 +1291,11 @@ async function launchProfile(
     await rm(profileDir, { recursive: true, force: true });
   }
   await mkdir(profileDir, { recursive: true });
-  const executablePath = resolveChromiumExecutablePath(chromium);
+  const executablePath = options.executablePath || resolveChromiumExecutablePath(chromium);
+  assert(
+    existsSync(executablePath),
+    `Browser executable not found: ${executablePath}. Install Playwright Chromium or pass --executable-path.`,
+  );
   const context = await chromium.launchPersistentContext(profileDir, {
     executablePath,
     headless: options.headless,
