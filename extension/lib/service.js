@@ -4,6 +4,7 @@ import { asrApiConfig } from "./asr-api.js";
 import { gatewayConfig, gatewayNamespace } from "./gateway.js";
 import { audioTrack } from "./audio.js";
 import { validateConfirmedLabels, TWO_TIER_PROMPT_VERSION } from "./two-tier.js";
+import { whitelistMatch, whitelistNotice, whitelistRules, whitelistSubjects } from "./whitelist.js";
 import {
   AppError,
   assert,
@@ -236,6 +237,7 @@ export class AnalysisService {
       Boolean(settings.asrApiNoKey),
       settings.shortVideoExempt,
       settings.shortVideoMinutes,
+      settings.whitelist || "",
     ]);
     const cached = this.contexts.get(route);
     if (
@@ -255,6 +257,29 @@ export class AnalysisService {
     const progress = (stage, message) => this.notify(route, { stage, message });
     const promise = (async () => {
       const metadata = this.bili.metadata ? await this.bili.metadata(input) : null;
+      const whitelisted = metadata
+        ? whitelistMatch(whitelistSubjects(metadata), whitelistRules(settings))
+        : null;
+      if (whitelisted) {
+        // 识别白名单只比对公共结果：有官方字幕时读取后查询共享缓存，
+        // 但不转写、不调用模型；没有官方字幕时也不为它消耗转写算力。
+        try {
+          const context = await this.bili.load(identity(input), progress, metadata);
+          return { ...context, whitelist: whitelisted };
+        } catch (error) {
+          if (error.code !== "NO_SUBTITLE") {
+            throw error;
+          }
+          return {
+            video: metadata.video,
+            whitelist: whitelisted,
+            asrRequired: true,
+            cues: [],
+            source: "",
+            notice: whitelistNotice(whitelisted),
+          };
+        }
+      }
       if (metadata && exemptVideo(metadata.video, settings)) {
         return {
           video: metadata.video,
@@ -438,6 +463,7 @@ export class AnalysisService {
       subtitleSource: context.source,
       exempt: Boolean(context.exempt),
       asrRequired: Boolean(context.asrRequired),
+      whitelist: context.whitelist || null,
     };
   }
   async metrics(context) {
@@ -697,7 +723,7 @@ export class AnalysisService {
     const found = context.preloadedShared || (await this.findRecord(context, true, preferShared));
     const settings = await this.settings();
     const cacheOnly = !this.hasModelAccess(settings) || !settings.consent;
-    const notice =
+    let notice =
       cacheOnly && !found.record && !found.warning
         ? this.localOnly
           ? "未配置 API Key，请在设置中填写后识别"
@@ -705,6 +731,9 @@ export class AnalysisService {
             ? "线上暂无该视频缓存，配置 API Key 可直接识别"
             : "本地暂无记录，可在设置中开启共享缓存或填写 API Key"
         : "";
+    if (!found.record && context.whitelist) {
+      notice = whitelistNotice(context.whitelist);
+    }
     return {
       ...this.contextInfo(context),
       ...found,
@@ -776,6 +805,17 @@ export class AnalysisService {
         await update({ status: "done", stage: "exempt", message: context.notice });
         return { ...this.contextInfo(context), record: null, notice: context.notice, job };
       }
+      if (context.whitelist && !context.cues.length) {
+        const notice = whitelistNotice(context.whitelist);
+        await update({ status: "done", stage: "whitelist", message: notice });
+        return {
+          ...this.contextInfo(context),
+          record: null,
+          notice,
+          whitelist: context.whitelist,
+          job,
+        };
+      }
       if (!force) {
         const existing = context.preloadedShared || (await this.findRecord(context));
         if (existing.record) {
@@ -791,6 +831,17 @@ export class AnalysisService {
             metrics: await this.metrics(context),
           };
         }
+      }
+      if (context.whitelist) {
+        const notice = whitelistNotice(context.whitelist);
+        await update({ status: "done", stage: "whitelist", message: notice });
+        return {
+          ...this.contextInfo(context),
+          record: null,
+          notice,
+          whitelist: context.whitelist,
+          job,
+        };
       }
       let settings;
       let gateway;

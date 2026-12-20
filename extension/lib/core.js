@@ -16,6 +16,7 @@ import {
   gatewayConfig,
   validGatewayModel,
 } from "./gateway.js";
+import { parseWhitelist } from "./whitelist.js";
 
 export class AppError extends Error {
   constructor(code, message, details = undefined) {
@@ -452,6 +453,10 @@ export function validateSettings(input = {}) {
     "asrEnabled",
     "asrUpload",
     "shortVideoExempt",
+    "prefetchEnabled",
+    "prefetchTranscribe",
+    "prefetchAnalyze",
+    "prefetchUnlimited",
   ]) {
     assert(typeof settings[key] === "boolean", "SETTINGS", "设置项类型异常。");
   }
@@ -475,6 +480,19 @@ export function validateSettings(input = {}) {
       settings.shortVideoMinutes <= 180,
     "SETTINGS",
     "豁免时长应为0至180分钟，可填写小数。",
+  );
+  assert(
+    Number.isSafeInteger(settings.prefetchLimit) &&
+      settings.prefetchLimit >= 1 &&
+      settings.prefetchLimit <= 50,
+    "SETTINGS",
+    "预读数量应为1至50个视频。",
+  );
+  const whitelist = parseWhitelist(settings.whitelist);
+  assert(
+    !whitelist.invalid.length,
+    "SETTINGS",
+    `无法识别的白名单条目：${whitelist.invalid.slice(0, 5).join("、")}。请填写数字 ID 或 B 站链接。`,
   );
   assert(!settings.autoAnalyze || settings.consent, "SETTINGS", "自动分析需要先确认字幕发送授权。");
   assert(
