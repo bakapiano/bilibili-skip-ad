@@ -2,12 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import {
-  readAsrResource,
-  loadAsrResources,
-  AsrResourceGate,
-} from "../../userscript/asr-resources.js";
-import { ASR_ASSETS, asrAssetUrl } from "../../userscript/asr-assets.js";
+import { readAsrResource, loadAsrResources, AsrResourceGate } from "./src-modules.js";
+import { ASR_ASSETS, asrAssetUrl } from "./src-modules.js";
 import { deferred, flush } from "../extension/fixtures.js";
 
 function assetFixture() {

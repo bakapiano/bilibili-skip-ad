@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { ASR_MODEL } from "../extension/lib/asr-config.js";
-import { ASR_ASSETS, ASR_ASSET_BASE } from "../userscript/asr-assets.js";
+import { ASR_ASSETS, ASR_ASSET_BASE } from "./userscript/src-modules.js";
 
 test("model deployment and Nginx expose the exact pinned data path and retain API routing", async () => {
   const nginx = await readFile(new URL("../server/deploy/nginx.conf", import.meta.url), "utf8");

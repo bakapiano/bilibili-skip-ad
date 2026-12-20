@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AnalysisService } from "../../extension/lib/service.js";
+import { BilibiliClient } from "../../extension/lib/bilibili.js";
 import { SharedClient } from "../../extension/lib/providers.js";
 import { AppError, cacheKey } from "../../extension/lib/core.js";
 import { PROMPT_VERSION } from "../../extension/lib/constants.js";
@@ -13,6 +14,7 @@ import {
   defaults,
   database,
   deferred,
+  flush,
   json,
 } from "./fixtures.js";
 
@@ -337,29 +339,46 @@ test("first analysis persists result; reload and non-forced analysis use zero ex
   await db.log({ type: "api-call", route: "unrelated-video" });
   assert.equal((await service.prepare(ref)).metrics.apiCalls, 1);
 });
-test("same-video requests share one in-flight job and model requests stay exclusive", async () => {
-  const gate = deferred();
-  const started = deferred();
+test("same-video requests share one in-flight job and concurrent videos queue in FIFO order", async () => {
+  const gate1 = deferred();
+  const started1 = deferred();
+  const order = [];
   const ctx = await context();
   let calls = 0;
   const { service } = await fixture({
+    bili: {
+      load: async (input) => ({
+        ...ctx,
+        video: { ...ctx.video, page: input.page },
+        video_key: `${ctx.video.bvid}:p${input.page}:${ctx.video.cid}`,
+      }),
+    },
     model: {
-      analyze: async () => {
+      analyze: async (currentCtx) => {
         calls++;
-        started.resolve();
-        await gate.promise;
-        return { labels: labels(ctx) };
+        order.push(currentCtx.video.page);
+        if (currentCtx.video.page === 1) {
+          started1.resolve();
+          await gate1.promise;
+        }
+        return { labels: labels(currentCtx) };
       },
     },
   });
   const a = service.analyze(ref);
   const b = service.analyze(ref);
   assert.equal(a, b);
-  await started.promise;
-  await assert.rejects(service.analyze({ ...ref, page: 2 }), { code: "BUSY" });
-  gate.resolve();
-  await Promise.all([a, b]);
-  assert.equal(calls, 1);
+  await started1.promise;
+  const page2 = service.analyze({ ...ref, page: 2 });
+  await flush();
+  assert.equal(calls, 1, "page 2 waits in FIFO queue while page 1 holds model resource");
+  gate1.resolve();
+  const [res1, res2, res3] = await Promise.all([a, b, page2]);
+  assert.equal(res1.record.video.page, 1);
+  assert.equal(res2.record.video.page, 1);
+  assert.equal(res3.record.video.page, 2);
+  assert.deepEqual(order, [1, 2]);
+  assert.equal(calls, 2);
   assert.equal(service.resources.size, 0);
   assert.equal(service.inflight.size, 0);
 });
@@ -862,4 +881,74 @@ test("manual records survive NO_SUBTITLE (ASR on/off), SHORT_VIDEO and isolate m
       assert.equal(r2.record, null, mode);
     }
   }
+});
+
+test("aborting a queued FIFO waiter removes it cleanly without interrupting active or later waiters", async () => {
+  const gate1 = deferred();
+  const started1 = deferred();
+  const ctx = await context();
+  const order = [];
+  const { service } = await fixture({
+    bili: {
+      load: async (input) => ({
+        ...ctx,
+        video: { ...ctx.video, page: input.page },
+        video_key: `${ctx.video.bvid}:p${input.page}:${ctx.video.cid}`,
+      }),
+    },
+    model: {
+      analyze: async (currentCtx) => {
+        order.push(currentCtx.video.page);
+        if (currentCtx.video.page === 1) {
+          started1.resolve();
+          await gate1.promise;
+        }
+        return { labels: labels(currentCtx) };
+      },
+    },
+  });
+  const p1 = service.analyze({ ...ref, page: 1 });
+  await started1.promise;
+  const p2 = service.analyze({ ...ref, page: 2 });
+  const p3 = service.analyze({ ...ref, page: 3 });
+  await flush();
+  assert.equal(service.abort({ ...ref, page: 2 }), true);
+  await assert.rejects(p2, { code: "CANCELLED" });
+  gate1.resolve();
+  const [r1, r3] = await Promise.all([p1, p3]);
+  assert.equal(r1.record.video.page, 1);
+  assert.equal(r3.record.video.page, 3);
+  assert.deepEqual(order, [1, 3]);
+  assert.equal(service.resources.size, 0);
+  assert.equal(service.resourceQueues.size, 0);
+});
+
+test("BilibiliClient.load aborts mid-fetch with CANCELLED and leaves no leaked locks", async () => {
+  const fetchStarted = deferred();
+  let aborted = false;
+  const bili = new BilibiliClient(async (_url, init) => {
+    fetchStarted.resolve();
+    return new Promise((_resolve, reject) => {
+      const onAbort = () => {
+        aborted = true;
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        reject(err);
+      };
+      if (init.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      init.signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  });
+  const { service } = await fixture({ bili });
+  const pending = service.analyze(ref);
+  await fetchStarted.promise;
+  assert.equal(service.abort(ref), true);
+  await assert.rejects(pending, { code: "CANCELLED" });
+  assert.equal(aborted, true);
+  assert.equal(service.inflight.size, 0);
+  assert.equal(service.loading.size, 0);
+  assert.equal(service.resources.size, 0);
 });

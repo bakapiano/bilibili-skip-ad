@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UserscriptRuntime, SETTINGS_KEY } from "../../userscript/runtime.js";
-import { GMStore } from "../../userscript/storage.js";
+import { UserscriptRuntime, SETTINGS_KEY } from "./src-modules.js";
+import { GMStore } from "./src-modules.js";
 import { normalize, hash } from "../../extension/lib/core.js";
-import { AsrResourceGate, loadAsrResources } from "../../userscript/asr-resources.js";
+import { AsrResourceGate, loadAsrResources } from "./src-modules.js";
 import { ASR_VERSION } from "../../extension/lib/asr-config.js";
 import {
   DEFAULT_CDN_URL,
@@ -11,8 +11,9 @@ import {
   MODEL,
   PROMPT_VERSION,
 } from "../../extension/lib/constants.js";
-import { gmFixture, lockFixture } from "./fixtures.js";
-import { ref, body, video, deferred, flush, jsonOutput, usage } from "../extension/fixtures.js";
+import { TWO_TIER_PROMPT_VERSION } from "../../extension/lib/two-tier.js";
+import { gmFixture, lockFixture, twoTierOutput } from "./fixtures.js";
+import { ref, body, video, deferred, flush, usage } from "../extension/fixtures.js";
 
 function setup(options = {}) {
   const f = gmFixture(options);
@@ -297,7 +298,7 @@ test("failed auto upload preserves validated records and an explicit retry sends
   assert.equal(calls(f, "/chat/completions").length, 1);
 });
 
-test("cross-tab lock prevents concurrent model charges and subsequent tabs reuse saved results", async () => {
+test("cross-tab lock queues same-video tabs in FIFO order and second tab reuses saved results", async () => {
   const gate = deferred();
   const f = setup({
     handler: (details) =>
@@ -310,23 +311,25 @@ test("cross-tab lock prevents concurrent model charges and subsequent tabs reuse
     await flush();
   }
   assert.equal(calls(f, "/chat/completions").length, 1);
-  await assert.rejects(analyze(second.runtime), { code: "BUSY" });
+  const queued = analyze(second.runtime);
+  await flush();
   assert.equal(calls(second, "/chat/completions").length, 0);
   gate.resolve({
     status: 200,
     response: new TextEncoder().encode(
       JSON.stringify({
         usage,
-        choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+        choices: [{ finish_reason: "stop", message: { content: twoTierOutput } }],
       }),
     ).buffer,
   });
   await pending;
-  assert.equal((await analyze(second.runtime)).record.source, "local-cache");
+  const secondResult = await queued;
+  assert.equal(secondResult.record.source, "local-cache");
   assert.equal(calls(second, "/chat/completions").length, 0);
 });
 
-test("cross-tab ASR ownership permits English subtitles and keeps other ASR tasks exclusive", async () => {
+test("cross-tab ASR ownership permits English subtitles and queues other ASR tasks in FIFO order", async () => {
   const started = deferred();
   const gate = deferred();
   let transcribing = false;
@@ -393,6 +396,7 @@ test("cross-tab ASR ownership permits English subtitles and keeps other ASR task
   });
   const pending = analyze(first.runtime);
   await started.promise;
+  let queuedThird;
   try {
     assert.ok(first.locks.held.has("biliskip:userscript:asr"));
     const result = await subtitleTab.runtime.handle({
@@ -407,28 +411,26 @@ test("cross-tab ASR ownership permits English subtitles and keeps other ASR task
     assert.equal(calls(subtitleTab, "/chat/completions").length, 1);
     assert.equal(calls(subtitleTab, "/x/player/playurl").length, 0);
     assert.equal(transcribing, true);
-    await assert.rejects(
-      third.runtime.handle({ type: "ANALYZE", video: thirdRef, force: false, automatic: false }),
-      { code: "BUSY" },
-    );
+    queuedThird = third.runtime.handle({
+      type: "ANALYZE",
+      video: thirdRef,
+      force: false,
+      automatic: false,
+    });
+    await flush();
     assert.equal(calls(third, "/x/player/playurl").length, 0);
     assert.equal(thirdAsrCalls, 0);
   } finally {
     gate.resolve();
     await pending;
   }
-  assert.equal(first.locks.held.size, 0);
-  const resumed = await third.runtime.handle({
-    type: "ANALYZE",
-    video: thirdRef,
-    force: false,
-    automatic: false,
-  });
+  const resumed = await queuedThird;
   assert.equal(resumed.job.status, "done");
   assert.equal(thirdAsrCalls, 1);
+  assert.equal(first.locks.held.size, 0);
 });
 
-test("different-video model contention is guarded before a paid call or API-call event", async () => {
+test("different-video model contention queues in FIFO order without BUSY and runs sequentially", async () => {
   const started = deferred();
   const gate = deferred();
   const first = setup({
@@ -444,35 +446,33 @@ test("different-video model contention is guarded before a paid call or API-call
   const second = setup({ values: first.values, locks: first.locks, ref: otherRef });
   const pending = analyze(first.runtime);
   await started.promise;
+  let queuedSecond;
   try {
-    await assert.rejects(
-      second.runtime.handle({ type: "ANALYZE", video: otherRef, force: false, automatic: false }),
-      { code: "BUSY" },
-    );
+    queuedSecond = second.runtime.handle({
+      type: "ANALYZE",
+      video: otherRef,
+      force: false,
+      automatic: false,
+    });
+    await flush();
     assert.equal(calls(second, "/chat/completions").length, 0);
     assert.equal((await first.runtime.db.stats()).apiCalls, 1);
-    assert.equal(second.runtime.service.resources.size, 0);
   } finally {
     gate.resolve({
       status: 200,
       response: new TextEncoder().encode(
         JSON.stringify({
           usage,
-          choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+          choices: [{ finish_reason: "stop", message: { content: twoTierOutput } }],
         }),
       ).buffer,
     });
     await pending;
   }
-  assert.equal(first.locks.held.size, 0);
-  const result = await second.runtime.handle({
-    type: "ANALYZE",
-    video: otherRef,
-    force: false,
-    automatic: false,
-  });
+  const result = await queuedSecond;
   assert.equal(result.job.status, "done");
   assert.equal(calls(second, "/chat/completions").length, 1);
+  assert.equal(first.locks.held.size, 0);
 });
 
 test("identity, consent, destination and secret validation precede privileged work", async () => {
@@ -594,7 +594,7 @@ test("userscript supports arbitrary HTTPS Anthropic gateway and keyless Ollama g
           response: new TextEncoder().encode(
             JSON.stringify({
               stop_reason: "end_turn",
-              content: [{ type: "text", text: jsonOutput }],
+              content: [{ type: "text", text: twoTierOutput }],
               usage: { input_tokens: 400, output_tokens: 40 },
             }),
           ).buffer,
@@ -632,7 +632,7 @@ test("userscript supports arbitrary HTTPS Anthropic gateway and keyless Ollama g
           status: 200,
           response: new TextEncoder().encode(
             JSON.stringify({
-              choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+              choices: [{ finish_reason: "stop", message: { content: twoTierOutput } }],
             }),
           ).buffer,
         };
@@ -985,7 +985,7 @@ test("userscript ABORT_ANALYZE succeeds after SPA switch (collection and multi-P
           response: new TextEncoder().encode(
             JSON.stringify({
               usage,
-              choices: [{ finish_reason: "stop", message: { content: jsonOutput } }],
+              choices: [{ finish_reason: "stop", message: { content: twoTierOutput } }],
             }),
           ).buffer,
         };
@@ -1032,4 +1032,128 @@ test("userscript ABORT_ANALYZE succeeds after SPA switch (collection and multi-P
   assert.equal(p2Done.job.status, "done");
   assert.equal((await p1Pending).code, "CANCELLED");
   assert.equal(f.locks.held.size, 0);
+});
+
+test("userscript runs TwoTierClient with stream:false (first-pass + thinking-review) and aborts queued cross-tab waiters", async () => {
+  let callIndex = 0;
+  const f = setup({
+    handler: (details) => {
+      if (new URL(details.url).pathname === "/chat/completions") {
+        const bodyData = JSON.parse(details.data);
+        assert.equal(bodyData.stream, false);
+        assert.equal(bodyData.stream_options, undefined);
+        callIndex++;
+        if (callIndex === 1) {
+          return {
+            status: 200,
+            response: new TextEncoder().encode(
+              JSON.stringify({
+                usage,
+                choices: [
+                  {
+                    finish_reason: "stop",
+                    message: {
+                      content: JSON.stringify({
+                        topic: "两阶段测试",
+                        blocks: [
+                          {
+                            start: 2,
+                            end: 2,
+                            type: "ad",
+                            subject: "品牌A",
+                            reason: "口播赞助",
+                          },
+                          {
+                            start: 3,
+                            end: 3,
+                            type: "review",
+                            subject: "品牌B",
+                            reason: "疑似口播",
+                          },
+                        ],
+                      }),
+                    },
+                  },
+                ],
+              }),
+            ).buffer,
+          };
+        }
+        return {
+          status: 200,
+          response: new TextEncoder().encode(
+            JSON.stringify({
+              usage,
+              choices: [
+                {
+                  finish_reason: "stop",
+                  message: {
+                    reasoning_content: "确认是商业推广",
+                    content: JSON.stringify({
+                      decisions: [{ candidate_id: 1, is_ad: true }],
+                    }),
+                  },
+                },
+              ],
+            }),
+          ).buffer,
+        };
+      }
+      return undefined;
+    },
+  });
+  await authorize(f);
+  const res = await analyze(f.runtime);
+  assert.equal(f.runtime.service.model.decisionMode, "two-tier");
+  assert.equal(f.runtime.service.model.stream, false);
+  assert.equal(res.record.decisionMode, "two-tier");
+  assert.equal(res.record.promptVersion, TWO_TIER_PROMPT_VERSION);
+  assert.equal(res.settings.promptVersion, TWO_TIER_PROMPT_VERSION);
+  assert.deepEqual(
+    res.record.segments.map((s) => s.decisionSource),
+    ["first-pass", "thinking-review"],
+  );
+  assert.equal(callIndex, 2);
+
+  // Queued waiter in Tab 2 aborts cleanly via ABORT_ANALYZE without disturbing Tab 1.
+  const started = deferred();
+  const gate = deferred();
+  const tab1 = setup({
+    handler: (details) => {
+      if (new URL(details.url).pathname === "/chat/completions") {
+        started.resolve();
+        return gate.promise;
+      }
+      return undefined;
+    },
+  });
+  await authorize(tab1);
+  const tab2Ref = { bvid: "BV1eVaz6UENn", page: 1 };
+  const tab2 = setup({ values: tab1.values, locks: tab1.locks, ref: tab2Ref });
+  const p1 = analyze(tab1.runtime);
+  await started.promise;
+  const p2 = tab2.runtime.handle({
+    type: "ANALYZE",
+    video: tab2Ref,
+    force: false,
+    automatic: false,
+  });
+  await flush();
+  const abortRes = await tab2.runtime.request({ type: "ABORT_ANALYZE", video: tab2Ref });
+  assert.equal(abortRes.ok, true);
+  assert.equal(abortRes.data.aborted, true);
+  await assert.rejects(p2, { code: "CANCELLED" });
+  assert.equal(calls(tab2, "/chat/completions").length, 0);
+  gate.resolve({
+    status: 200,
+    response: new TextEncoder().encode(
+      JSON.stringify({
+        usage,
+        choices: [{ finish_reason: "stop", message: { content: twoTierOutput } }],
+      }),
+    ).buffer,
+  });
+  const done1 = await p1;
+  assert.equal(done1.job.status, "done");
+  assert.equal(tab1.locks.held.size, 0);
 });

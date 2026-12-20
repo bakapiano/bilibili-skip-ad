@@ -99,9 +99,9 @@ Chrome 扩展与油猴脚本共用线上共享缓存，本地数据各自独立�
 
 #### ZIP / 源码安装
 
-1. 下载顶部 ZIP 包并解压到固定目录，或克隆本仓库（需 Chrome 120+）。
+1. 下载顶部 ZIP 包并解压到固定目录，或克隆本仓库（需 Chrome 120+）。源码用户需先执行 `npm ci --ignore-scripts && npm run build:extension`，将 `src/` TypeScript 源码编译到 `extension/`（编译产物已加入 Git 忽略）。
 2. 打开 `chrome://extensions`，启用右上角「开发者模式」。
-3. 点击「加载已解压的扩展程序」：ZIP 用户选择含 `manifest.json` 的解压目录，源码用户选择仓库中的 `extension/`。
+3. 点击「加载已解压的扩展程序」：ZIP 用户选择含 `manifest.json` 的解压目录，源码用户选择构建后的 `extension/`。
 
 ## 默认设置与工作流程
 
@@ -143,7 +143,8 @@ Chrome 扩展与油猴脚本共用线上共享缓存，本地数据各自独立�
 
 ```powershell
 npm ci --ignore-scripts
-npm run verify            # ESLint + Prettier + 扩展检查 + 全部回归测试
+npm run build:extension   # 将 src/ 编译到 extension/（生成的 JS 与 options.css 已被 Git 忽略）
+npm run verify            # 构建 + 类型检查 + ESLint + Prettier + 扩展检查 + 全部回归测试
 npm run build:userscript  # 构建单文件油猴产物到 dist/biliskip.user.js
 npm run pack              # 校验并打包扩展 ZIP 与 SHA-256 到 dist/
 npm run e2e:local         # 双端本机 Mock 网关设置与测试链路 E2E（0 外网费用）
@@ -155,11 +156,11 @@ npm run prompt            # 启动本机 Prompt 评测界面 (http://127.0.0.1:4
 <summary>查看仓库目录结构</summary>
 
 ```text
-extension/           Chrome 扩展运行代码、页面、播放器控制与本地 ASR
-  lib/               字幕、模型、v2 缓存、校验及消息模块
-  asr/               本地转写引擎、Worker 池与随包 JS/WASM 资源
-ui/                  Preact 设置页与面板源码
-userscript/          油猴入口、GM 网络与存储适配
+src/                 TypeScript + Preact TSX 源码（core、player、ui、adapters/{chrome,userscript}、types）
+extension/           Chrome 扩展静态页面、样式、图标与随包 ASR 资源；运行时 JS 由 build:extension 生成
+  lib/               编译生成的字幕、模型、v2 缓存、校验及消息模块
+  asr/               编译生成的本地转写引擎与 Worker，`vendor/` 存放随包 JS/WASM 资源
+userscript/          油猴说明与验证文档（源码位于 src/adapters/userscript/）
 server/              Node 原生 HTTP + SQLite 共享缓存后端（兼容 v1 与 v2）
   site/              静态官网、隐私说明与公开截图
 scripts/             检查、构建、BSBSB 离线导入、CDN 与 E2E 验收工具

@@ -563,9 +563,10 @@ test("duration mismatch and exclusive segment end prevent accidental seek", asyn
   g.tick();
   assert.equal(g.video.currentTime, 20);
 });
-test("automatic analysis runs once per route only in visible opted-in pages", async () => {
+test("automatic analysis skips idle hidden tabs but runs when visible or actively playing in background", async () => {
   const f = fixture({ record: null, settings: { autoAnalyze: true } });
   f.document.visibilityState = "hidden";
+  f.video.paused = true;
   await flush();
   f.tick();
   assert.equal(f.requests.filter((r) => r.type === "ANALYZE").length, 0);
@@ -575,6 +576,16 @@ test("automatic analysis runs once per route only in visible opted-in pages", as
   f.tick();
   assert.equal(f.requests.filter((r) => r.type === "ANALYZE").length, 1);
   assert.equal(f.requests.find((r) => r.type === "ANALYZE").automatic, true);
+
+  // Actively playing background tab (collection auto-next while user is on another tab)
+  const bg = fixture({ record: null, settings: { autoAnalyze: true } });
+  bg.document.visibilityState = "hidden";
+  bg.video.paused = false;
+  bg.video.readyState = 4;
+  await flush();
+  bg.tick();
+  assert.equal(bg.requests.filter((r) => r.type === "ANALYZE").length, 1);
+  assert.equal(bg.requests.find((r) => r.type === "ANALYZE").automatic, true);
 });
 
 test("keyless primary action refreshes shared markers and cached markers still auto-skip", async () => {
@@ -1424,4 +1435,147 @@ test("unchanged currentSrc MSE transitions self-heal on duration or emptied chan
   assert.equal(f.snapshot().awaitMedia, false);
   assert.equal(f.snapshot().player.ready, true);
   assert.equal(f.video.currentTime, 180.05);
+});
+
+test("awaitMedia escape hatch recovers reused MSE video with near-identical duration once playback advances", async () => {
+  const ep1 = {
+    ...sample(),
+    key: "mse-same-1",
+    video: { bvid: ref.bvid, page: 1, cid: 1, duration: 600 },
+    segments: [{ start: 100, end: 150, confidence: 0.97, brand: "Ep1品牌", reason: "赞助" }],
+  };
+  const ep2 = {
+    ...sample(),
+    key: "mse-same-2",
+    video: { bvid: "BV1pFUDBKE8Y", page: 1, cid: 2, duration: 601 },
+    segments: [{ start: 100, end: 150, confidence: 0.97, brand: "Ep2品牌", reason: "赞助" }],
+  };
+  const f = await ready({ record: ep1, settings: { autoSkip: true } });
+  f.video.duration = 600;
+  f.video.currentSrc = "blob:https://www.bilibili.com/shared-mse";
+  f.video.currentTime = 598;
+  f.video.emit("timeupdate");
+  f.tick(11000);
+
+  // Collection auto-next reuses same MSE blob with near-identical duration (600 -> 601)
+  // and resets currentTime before the 400ms tick.
+  f.setRecord(ep2);
+  f.location.href = "https://www.bilibili.com/video/BV1pFUDBKE8Y/";
+  f.video.duration = 601;
+  f.video.currentTime = 0.2;
+  f.tick(400);
+  await flush();
+  // Rewind check or timeupdate progress recovers awaitMedia immediately once playback moves.
+  f.video.currentTime = 0.8;
+  f.video.emit("timeupdate");
+  f.tick(700);
+  assert.equal(f.snapshot().awaitMedia, false);
+  assert.equal(f.snapshot().player.ready, true);
+
+  // Playback entering Ep2 ad auto-skips cleanly.
+  f.video.currentTime = 110;
+  f.video.emit("timeupdate");
+  assert.equal(f.video.currentTime, 150.05);
+});
+
+test("autoAttempted clears on retryable BUSY/SUBTITLE errors and retries after switching away and back", async () => {
+  let ep1AnalyzeCalls = 0;
+  const ep1Record = {
+    ...sample(),
+    key: "ep1-recovered",
+    video: { bvid: ref.bvid, page: 1, cid: 1, duration: 100 },
+  };
+  const f = fixture({
+    record: null,
+    settings: { autoAnalyze: true, autoSkip: true },
+    handler: async (message) => {
+      if (message.type === "GET_PAGE_STATE") {
+        return {
+          ok: true,
+          data: {
+            record: null,
+            cueCount: 10,
+            subtitleSource: "bilibili:ai-zh",
+            settings: {
+              hasKey: true,
+              consent: true,
+              autoSkip: true,
+              autoAnalyze: true,
+              confidenceThreshold: 0.9,
+            },
+          },
+        };
+      }
+      if (message.type === "ANALYZE" && message.video.bvid === ref.bvid) {
+        ep1AnalyzeCalls++;
+        if (ep1AnalyzeCalls === 1) {
+          return { ok: false, error: { code: "BUSY", message: "另一个任务正在执行" } };
+        }
+        return {
+          ok: true,
+          data: {
+            record: ep1Record,
+            cueCount: 10,
+            subtitleSource: "bilibili:ai-zh",
+            settings: {
+              hasKey: true,
+              consent: true,
+              autoSkip: true,
+              autoAnalyze: true,
+              confidenceThreshold: 0.9,
+            },
+          },
+        };
+      }
+      if (message.type === "ANALYZE") {
+        return {
+          ok: true,
+          data: {
+            record: {
+              ...sample(),
+              key: "ep2",
+              video: { bvid: message.video.bvid, page: 1, cid: 2, duration: 100 },
+              segments: [],
+            },
+            cueCount: 10,
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(ep1AnalyzeCalls, 1);
+  assert.equal(f.host.dataset.errorCode, "BUSY");
+
+  // Switch away to Ep2 then come back to Ep1 -> autoAttempted was cleared so Ep1 auto-analyzes and succeeds.
+  f.location.href = "https://www.bilibili.com/video/BV1pFUDBKE8Y/";
+  f.tick(400);
+  await flush();
+  f.location.href = `https://www.bilibili.com/video/${ref.bvid}/`;
+  f.tick(400);
+  await flush();
+  assert.equal(ep1AnalyzeCalls, 2);
+  assert.equal(f.host.dataset.state, "ready");
+});
+
+test("duration tolerance accepts minor DASH drift while blocking large mismatches and exposes sanitized diagnostics", async () => {
+  const driftRecord = {
+    ...sample(),
+    key: "drift-key",
+    video: { bvid: ref.bvid, page: 1, cid: 1, duration: 300 },
+    segments: [{ start: 60, end: 90, confidence: 0.97, brand: "漂移品牌", reason: "赞助" }],
+  };
+  const f = await ready({ record: driftRecord, settings: { autoSkip: true } });
+  f.video.duration = 302.8;
+  f.video.currentTime = 65;
+  f.video.emit("timeupdate");
+  assert.equal(f.snapshot().player.ready, true);
+  assert.equal(f.video.currentTime, 90.05);
+
+  const diag = f.control({ action: "GET_DIAGNOSTICS" });
+  assert.equal(diag.ok, true);
+  assert.ok(Array.isArray(diag.data.diagnostics));
+  assert.ok(diag.data.diagnostics.some((entry) => entry.type === "auto-skip"));
+  assert.doesNotMatch(JSON.stringify(diag.data), /sk-|cookie|SESSDATA/i);
 });

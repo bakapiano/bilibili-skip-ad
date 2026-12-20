@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { UserscriptRuntime } from "../../userscript/runtime.js";
+import { UserscriptRuntime } from "../userscript/src-modules.js";
 import { gmFixture, lockFixture } from "../userscript/fixtures.js";
 import { DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
 import { deferred, flush, ref } from "./fixtures.js";
@@ -12,7 +12,7 @@ const scripts = await Promise.all(
     "player-core.js",
     "timeline.js",
     "content-controller.js",
-    "popup-view.js",
+    "panel-ui.js",
     "player-assets.js",
     "player-panel.js",
     "pet-state.js",

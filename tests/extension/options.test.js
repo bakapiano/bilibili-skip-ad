@@ -1301,3 +1301,90 @@ test("floating bottom toast stacks multiple notices, supports manual close and a
   assert.equal(notice.querySelectorAll(".bs-toast").length, 0);
   assert.equal(notice.hidden, true);
 });
+
+test("export diagnostics downloads strictly sanitized JSON without keys, custom URLs, or personal data", async (t) => {
+  const saved = {
+    ...publicSettings(
+      validateSettings({
+        modelProvider: "compatible",
+        gatewayUrl: "https://private-proxy.example.com/v1",
+        gatewayModel: "gpt-4.1-mini",
+        sharedBaseUrl: "https://private-shared.example.com",
+        consent: true,
+        autoSkip: true,
+        autoAnalyze: true,
+      }),
+    ),
+    hasKey: true,
+    hasGatewayKey: true,
+    apiKey: "sk-SECRET-KEY-SHOULD-NEVER-EXPORT",
+    sharedToken: "tok-SECRET-TOKEN-SHOULD-NEVER-EXPORT",
+  };
+  let capturedBlob = null;
+  const prevCreateObjectURL = URL.createObjectURL;
+  const prevRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = (blob) => {
+    capturedBlob = blob;
+    return "blob:biliskip-diag-test";
+  };
+  URL.revokeObjectURL = () => {};
+  t.after(() => {
+    URL.createObjectURL = prevCreateObjectURL;
+    URL.revokeObjectURL = prevRevokeObjectURL;
+  });
+
+  const f = optionsFixture({
+    runtime: {
+      sendMessage: async (message) => {
+        if (message.type === "GET_SETTINGS") {
+          return { ok: true, data: saved };
+        }
+        if (message.type === "GET_CACHE") {
+          return {
+            ok: true,
+            data: {
+              records: [],
+              stats: { records: 3, cacheHits: 2, apiCalls: 1, pendingUploads: 0 },
+              events: [
+                {
+                  time: 1700000000000,
+                  type: "analysis-error",
+                  route: "BV1TEST00001:p1",
+                  code: "BUSY",
+                  secretLeak: "sk-SHOULD-STRIP",
+                },
+              ],
+            },
+          };
+        }
+        return { ok: true, data: saved };
+      },
+    },
+  });
+  t.after(() => f.close());
+  await flush();
+
+  const btn = f.get("export-diagnostics");
+  assert.ok(btn, "Expected #export-diagnostics button in cache section");
+  assert.equal(btn.closest("section").id, "cache-section");
+  assert.doesNotMatch(f.get("cache-section").textContent, /·/);
+
+  await btn.emit("click");
+  await flush();
+  assert.ok(capturedBlob, "Expected diagnostic JSON blob download");
+  const raw = await capturedBlob.text();
+  assert.doesNotMatch(raw, /sk-SECRET-KEY-SHOULD-NEVER-EXPORT/);
+  assert.doesNotMatch(raw, /tok-SECRET-TOKEN-SHOULD-NEVER-EXPORT/);
+  assert.doesNotMatch(raw, /sk-SHOULD-STRIP/);
+  assert.doesNotMatch(raw, /private-proxy\.example\.com/);
+  assert.doesNotMatch(raw, /private-shared\.example\.com/);
+
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.settings.modelProvider, "compatible");
+  assert.equal(parsed.settings.autoSkip, true);
+  assert.equal(parsed.settings.hasKey, true);
+  assert.equal(parsed.stats.records, 3);
+  assert.equal(parsed.events.length, 1);
+  assert.equal(parsed.events[0].code, "BUSY");
+  assert.equal(parsed.events[0].secretLeak, undefined);
+});

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { BILIBILI_PAGE_MATCHES, BUILD_VERSION } from "../extension/lib/constants.js";
-import { ASR_ASSETS, asrAssetUrl } from "../userscript/asr-assets.js";
+import { ASR_ASSETS, asrAssetUrl } from "../src/adapters/userscript/asr-assets.ts";
 import assert from "node:assert/strict";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -105,7 +105,7 @@ export async function bundleUserscript({ petPreviewSource } = {}) {
   ].join("\n");
   const result = await build({
     absWorkingDir: root,
-    entryPoints: ["userscript/main.js"],
+    entryPoints: ["src/adapters/userscript/main.ts"],
     bundle: true,
     write: false,
     format: "iife",

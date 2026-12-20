@@ -2,16 +2,25 @@
 
 ## 项目边界
 
-BiliSkip 是原生 JavaScript Chrome Manifest V3 扩展，使用 DeepSeek 分析 B站字幕，
-通过 IndexedDB 保存标记并控制视频跳过。项目同时提供可选的自部署共享缓存后端。
+BiliSkip 是 Chrome Manifest V3 扩展与 Tampermonkey 油猴双端脚本，使用 DeepSeek 及 OpenAI / Anthropic 兼容网关分析 B 站字幕，
+通过 IndexedDB / GM 存储保存标记并控制视频跳过。项目同时提供可选的自部署共享缓存后端。
+源码统一采用严格 TypeScript 与 Preact TSX 维护在 `src/`，通过 `npm run build:extension` 编译输出到 `extension/`，
 保持浏览器直接加载 `extension/` 的工作方式，发布包仅包含该目录。
-油猴版通过 esbuild 打包共享模块，平台适配代码位于 `userscript/`。
+油猴版通过 esbuild 从 `src/adapters/userscript/` 打包共享模块，产物位于 `dist/biliskip.user.js`。
 
 ## 目录约定
 
-- `extension/`：扩展页面、播放器行为和运行时代码。
-- `extension/lib/`：字幕、模型、存储、校验和消息模块。
-- `userscript/`：Tampermonkey 网络、GM 存储、菜单与入口；业务逻辑复用 `extension/`，产物位于 `dist/biliskip.user.js`。
+- `src/`：TypeScript 与 Preact TSX 一手源码目录（严禁使用 `any`、禁用 `@ts-ignore` / `@ts-nocheck` 与规避守卫的 `eslint-disable`）：
+  - `src/core/`：字幕解析、模型网关、两阶段识别、语音转写（含 `src/core/asr/`）、缓存、校验与共享服务工厂。
+  - `src/player/`：播放器核心、进度条色带、原生抽屉宿主、跳过提示、桌宠挂件与页面控制器（`src/player/controller/`）。
+  - `src/ui/`：Preact TSX 设置页（`src/ui/settings/`）、视频操作面板（`src/ui/panel/`）及共用主题/图标组件（`src/ui/shared/`）。
+  - `src/adapters/chrome/`：Chrome 扩展后台 Worker、Offscreen、内容脚本、设置页与弹窗适配入口。
+  - `src/adapters/userscript/`：Tampermonkey 网络、GM 存储、菜单、ASR 资源门控与入口。
+  - `src/types/`：跨模块领域类型与全局声明。
+- `extension/`：Chrome 扩展可直接加载的静态页面、图标、样式及 `npm run build:extension` 生成的运行时产物（`extension/lib/`、`extension/asr/`、`extension/*.js`）。
+  - 生成产物（`extension/lib/*.js`、`extension/asr/*.js`、除 `extension/pet-assets.js` 外的 `extension/*.js`、`extension/options.css`）已加入 `.gitignore`，禁止手工编辑或提交；全新克隆后先执行 `npm run build:extension`（`npm test` 通过 `pretest`、`npm run dev` / `npm run e2e*` 启动时也会自动构建）。
+  - 继续纳入 Git 的静态资源：`manifest.json`、`LICENSE`、`icons/`、`*.html`、手写 CSS（`popup.css`、`player-panel.css`、`switches.css`、`pet-settings.css`、`pet.css`）、`pet-assets.js`（由 `scripts/build-pet-assets.js` 生成）与 `asr/vendor/`。
+- `userscript/`：油猴说明与历史验证文档（如 `userscript/README.md`）；油猴源码位于 `src/adapters/userscript/`，产物位于 `dist/biliskip.user.js`。
 - `tests/userscript/`：油猴适配、构建和端到端模拟回归。
 - `server/`：Node 原生 HTTP + SQLite 共享缓存服务，独立于扩展运行和打包。
 - `server/site/`：官网静态页面与公开截图；`scripts/build-site.js` 构建到 `.tmp/site-build/`，由部署脚本与扩展下载包一起发布。
@@ -31,12 +40,17 @@ BiliSkip 是原生 JavaScript Chrome Manifest V3 扩展，使用 DeepSeek 分析
 根目录 Markdown 保留 `README.md` 和 `AGENTS.md`；新增文档放入 `docs/` 或所属模块目录。
 移动文档时同步更新 Markdown 链接、正文路径引用和文档索引。
 
-## JavaScript 和文件格式
+## TypeScript、JavaScript 和文件格式
 
 - 开发运行时使用 Node.js 22.13+ 的 22.x 或 Node.js 24+，依赖通过 `npm ci --ignore-scripts` 安装。
-- 默认使用 ESM；Chrome 内容脚本保持普通脚本；确需 CommonJS 的文件使用 `.cjs`。
-- ESLint 使用 `eslint.config.js` flat config，覆盖项目的 `.js`、`.cjs`、`.mjs` 源文件。
-- 浏览器页面、扩展 Worker 和 Node 使用各自的全局变量配置。新增运行环境时更新精确文件匹配。
+- `src/` 下统一使用 TypeScript（`.ts`）与 Preact TSX（`.tsx`），由 `tsconfig.json`（`strict`、`verbatimModuleSyntax`、`erasableSyntaxOnly`、`jsxImportSource: "preact"`）进行类型检查，并通过 `npm run build:extension` / `npm run build:userscript` 由 esbuild 编译打包。
+- 其余脚本与测试默认使用 ESM；Chrome 内容脚本编译产物保持普通脚本；确需 CommonJS 的文件使用 `.cjs`。
+- ESLint 使用 `eslint.config.js` flat config，覆盖项目的 `.js`、`.cjs`、`.mjs`、`.ts`、`.tsx` 源文件，并对 `src/**/*.{ts,tsx}` 强制执行质量守卫（`--max-warnings 0`）：
+  - 文件与函数规模：`max-lines: 450`、`max-lines-per-function: 120`（`.ts`）/ `150`（`.tsx`）。
+  - 防压行：`max-statements-per-line: 1`、`max-statements: 40`（`.ts`）/ `50`（`.tsx`）、`curly: "all"`、`one-var: "never"`。
+  - 圈复杂度与嵌套：`complexity: 15`、`max-depth: 4`、`max-nested-callbacks: 3`、`max-params: 5`。
+  - 严格类型与防绕过：`@typescript-eslint/no-explicit-any: "error"`、`@typescript-eslint/consistent-type-imports: "error"`、`@typescript-eslint/ban-ts-comment`（禁止 `@ts-ignore` / `@ts-nocheck`），并禁止在 `src/` 中使用 `eslint-disable` 绕过上述规则。
+- 浏览器页面、扩展 Worker、油猴与 Node 使用各自的全局变量配置。新增运行环境时更新精确文件匹配。
 - Prettier 是排版规则的唯一来源；配置位于 `.prettierrc.json`。
 - UTF-8、LF、文件末尾换行；JavaScript、JSON、HTML、CSS 使用两个空格缩进。
 - PowerShell 使用四个空格缩进。
@@ -54,6 +68,9 @@ BiliSkip 是原生 JavaScript Chrome Manifest V3 扩展，使用 DeepSeek 分析
 ### 1. 静态检查与单元测试（改动必跑）
 
 ```powershell
+npm run build:extension
+npm run build:userscript
+npm run typecheck
 npm run lint
 npm run lint:fix
 npm run format
@@ -62,7 +79,8 @@ npm run verify
 npm run pack
 ```
 
-- `lint:fix` 修复可自动处理的代码问题，`format` 统一排版；提交前必须运行 `npm run verify`。
+- `build:extension` 将 `src/` 编译同步到 `extension/`，`typecheck` 执行全量 `tsc --noEmit`，`lint:fix` 修复可自动处理的代码问题，`format` 统一排版；提交前必须运行 `npm run verify`。
+- **分支与 Pull Request 协作规范**：**所有代码与文档改动一律在独立功能分支开发，并通过 Pull Request（PR）合入 `main`**，禁止直接向 `main` 推送日常改动；PR 合并前需通过 `npm run verify`（及涉及 UI / 播放器 / 双端适配时的真实浏览器 E2E 验收）。
 - 所有自动化单元测试位于 `tests/`（含 `tests/extension/`、`tests/userscript/`）、`prompt/tests/`、`video/tests/`，均使用固定数据和模拟请求，**禁止**在默认测试中触发真实付费模型调用。
 - 新增源文件、脚本和测试时同步确认 ESLint 环境匹配与检查覆盖范围；修复现有问题时必须补充对应回归用例。
 

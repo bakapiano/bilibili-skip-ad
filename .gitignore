@@ -20,3 +20,10 @@ coverage/
 .eslintcache
 prompt/data/
 prompt/runs/
+
+# Generated extension outputs (built from src/ via npm run build:extension)
+extension/lib/*.js
+extension/asr/*.js
+extension/*.js
+!extension/pet-assets.js
+extension/options.css

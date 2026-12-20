@@ -6,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import { JSDOM } from "jsdom";
 import { bundleUserscript, USERSCRIPT_VERSION } from "../../scripts/build-userscript.js";
 import { BILIBILI_PAGE_MATCHES, DEFAULT_SETTINGS } from "../../extension/lib/constants.js";
-import { ASR_ASSETS, asrAssetUrl } from "../../userscript/asr-assets.js";
-import { SETTINGS_KEY } from "../../userscript/runtime.js";
+import { ASR_ASSETS, asrAssetUrl } from "./src-modules.js";
+import { SETTINGS_KEY } from "./src-modules.js";
 import { gmFixture, lockFixture } from "./fixtures.js";
 import { deferred, flush, ref } from "../extension/fixtures.js";
 import { petAssetsSource } from "../../scripts/build-pet-assets.js";
@@ -315,11 +315,11 @@ test("single-file artifact declares scoped grants and bundles shared business/pl
   assert.doesNotThrow(() => new vm.Script(bundle.code));
   for (const file of [
     "extension/content-controller.js",
-    "extension/popup-view.js",
+    "src/ui/panel/index.tsx",
     "extension/timeline.js",
-    "extension/lib/service.js",
-    "extension/lib/providers.js",
-    "extension/lib/bilibili.js",
+    "src/core/service.ts",
+    "src/core/providers.ts",
+    "src/core/bilibili.ts",
     "extension/player-assets.js",
     "extension/player-panel.js",
   ]) {
@@ -967,7 +967,10 @@ test("userscript custom audio uses local files and GM storage, then restores def
 });
 
 test("userscript bundle main entry routes both gateway and asrApi targets through createGMFetch", async () => {
-  const source = await readFile(new URL("../../userscript/main.js", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../../src/adapters/userscript/main.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(source, /asrApi:\s*asrApiConfig\(saved\)/);
   assert.match(source, /gateway:\s*gatewayConfig\(saved\)/);
 });
