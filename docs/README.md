@@ -10,6 +10,7 @@
 - [宠物默认资源](../assets/pet/README.md)：默认角色与音效、校验清单及来源说明。
 - [本地Prompt评测环境](../prompt/README.md)：`prompt/`下的614份有效字幕、三项指标、并发试跑及新旧Prompt回归对比。
 - [Chrome 扩展安装、架构和开发说明](extension.md)
+- [识别白名单与播放列表预读](whitelist-prefetch.md)
 - [油猴安装、构建与代码共享](../userscript/README.md)
 - [共享缓存 API 协议](shared-cache-api.md)
 - [后端运行与管理](../server/README.md)
