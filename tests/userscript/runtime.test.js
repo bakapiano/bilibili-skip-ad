@@ -500,6 +500,14 @@ test("identity, consent, destination and secret validation precede privileged wo
   assert.equal((await f.runtime.settings()).apiKey, "");
 });
 
+test("userscript active snapshot keeps the latest prefetch progress", async () => {
+  const f = setup();
+  const progress = { total: 3, done: 1, identified: 1, waiting: 2 };
+  f.runtime.service.notify(f.runtime.service.route(ref), { prefetch: progress });
+  const active = await f.runtime.handle({ type: "GET_ACTIVE" });
+  assert.deepEqual(active.prefetch, progress);
+});
+
 test("GM database shares individual cache rows while contexts/jobs remain per-tab", async () => {
   const f = gmFixture();
   const first = new GMStore(f.gm);
