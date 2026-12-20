@@ -13,6 +13,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run build:extension",
     "test": "node --test tests/*.test.js tests/extension/*.test.js tests/userscript/*.test.js prompt/tests/*.test.js video/tests/*.test.js",
     "build:extension": "node scripts/build-extension.js",
     "build:userscript": "node scripts/build-userscript.js",

@@ -3188,6 +3188,10 @@ async function main() {
     await runLoginMode(chromium, options);
     return;
   }
+  // Generated extension/ outputs are gitignored; always compile src/ first so fresh clones
+  // and stale working copies load exactly what the TypeScript sources describe.
+  const builtTargets = await buildExtension({ syncUiAssets: true });
+  console.log(`[build] extension outputs ready: ${builtTargets.join(", ")}`);
 
   const sharedConfig = options.noConfig ? null : await readSharedConfigFile();
   const configState = { baseline: sharedConfig };

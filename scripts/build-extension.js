@@ -210,7 +210,8 @@ export async function buildExtension({ syncUiAssets = false } = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const built = await buildExtension();
+  // CLI builds every generated (gitignored) extension output, including player assets and CSS.
+  const built = await buildExtension({ syncUiAssets: true });
   console.log(
     built.length > 0
       ? `Built extension targets: ${built.join(", ")}.`

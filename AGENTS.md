@@ -18,6 +18,8 @@ BiliSkip 是 Chrome Manifest V3 扩展与 Tampermonkey 油猴双端脚本，使�
   - `src/adapters/userscript/`：Tampermonkey 网络、GM 存储、菜单、ASR 资源门控与入口。
   - `src/types/`：跨模块领域类型与全局声明。
 - `extension/`：Chrome 扩展可直接加载的静态页面、图标、样式及 `npm run build:extension` 生成的运行时产物（`extension/lib/`、`extension/asr/`、`extension/*.js`）。
+  - 生成产物（`extension/lib/*.js`、`extension/asr/*.js`、除 `extension/pet-assets.js` 外的 `extension/*.js`、`extension/options.css`）已加入 `.gitignore`，禁止手工编辑或提交；全新克隆后先执行 `npm run build:extension`（`npm test` 通过 `pretest`、`npm run dev` / `npm run e2e*` 启动时也会自动构建）。
+  - 继续纳入 Git 的静态资源：`manifest.json`、`LICENSE`、`icons/`、`*.html`、手写 CSS（`popup.css`、`player-panel.css`、`switches.css`、`pet-settings.css`、`pet.css`）、`pet-assets.js`（由 `scripts/build-pet-assets.js` 生成）与 `asr/vendor/`。
 - `userscript/`：油猴说明与历史验证文档（如 `userscript/README.md`）；油猴源码位于 `src/adapters/userscript/`，产物位于 `dist/biliskip.user.js`。
 - `tests/userscript/`：油猴适配、构建和端到端模拟回归。
 - `server/`：Node 原生 HTTP + SQLite 共享缓存服务，独立于扩展运行和打包。
