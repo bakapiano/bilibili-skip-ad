@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { AnalysisService } from "../../extension/lib/service.js";
 import { AppError, validateSettings } from "../../extension/lib/core.js";
 import { ASR_MODEL, exemptVideo } from "../../extension/lib/asr-config.js";
+import { vendorAssetUrl } from "../../extension/asr/engine.js";
 import {
   AUDIO_RANGE_CHUNK_BYTES,
   audioBytes,
@@ -344,4 +345,15 @@ test("audioBytes handles 200 full-body fallback, fails fast on oversized Content
   );
   assert.deepEqual(triedHosts, ["primary.bilivideo.com", "backup.bilivideo.com"]);
   assert.deepEqual(fromBackup, backupData);
+});
+
+test("vendorAssetUrl resolves /asr/vendor/ from both bundled offscreen.js and extension/asr/engine.js", () => {
+  assert.equal(
+    vendorAssetUrl("runtime.wasm", "chrome-extension://abcdef/offscreen.js").href,
+    "chrome-extension://abcdef/asr/vendor/runtime.wasm",
+  );
+  assert.equal(
+    vendorAssetUrl("support.bin", "chrome-extension://abcdef/asr/engine.js").href,
+    "chrome-extension://abcdef/asr/vendor/support.bin",
+  );
 });

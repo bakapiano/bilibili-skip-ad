@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_SETTINGS } from "../../../extension/lib/constants.js";
 import { fromUrl } from "../../../extension/lib/core.js";
 import { PET_DIALOGUE_VERSION } from "../../../extension/lib/pet-config.js";
-import { MOCK_ASR_TEXT } from "../mock-gateway-server.mjs";
+import { MOCK_AD_RESULT, MOCK_ASR_TEXT } from "../mock-gateway-server.mjs";
 
 const LONG_BVID = "BV1hK4y1b7TJ";
 const LONG_AID = "882939610";
@@ -290,7 +290,7 @@ export const longVideoAsrScenario = {
       autoSkip: true,
       autoAnalyze: false,
       consent: true,
-      sharedRead: true,
+      sharedRead: asrMode !== "local",
       sharedUpload: false,
       autoUpload: false,
       asrUpload: false,
@@ -334,6 +334,16 @@ export const longVideoAsrScenario = {
       await clearVideoCache(LONG_BVID);
       await applySettings(runSettings);
       mockServer.reset();
+      if (asrMode === "local") {
+        // Real SenseVoice cues are ~2-4s each; span cues 2..12 so the mock ad block exceeds the
+        // minimum ad duration threshold during local WASM E2E runs.
+        mockServer.setBehavior({
+          adResult: {
+            ...MOCK_AD_RESULT,
+            blocks: MOCK_AD_RESULT.blocks.map((block) => ({ ...block, start: 2, end: 12 })),
+          },
+        });
+      }
 
       // 2. Open watchlater URL; fall back cleanly to /video/BV1hK4y1b7TJ/ if guest or not in watchlater list.
       console.log(
