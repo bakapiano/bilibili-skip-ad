@@ -14963,7 +14963,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // src/core/constants.ts
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.3.0";
+  var BUILD_VERSION = "1.3.1";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -19547,6 +19547,24 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   }
 
   // src/core/audio.ts
+  var AUDIO_RANGE_CHUNK_BYTES = 16 * 1024 * 1024;
+  var CONTENT_RANGE_RE = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i;
+  function parseContentRange(header) {
+    if (typeof header !== "string") {
+      return null;
+    }
+    const match = header.trim().match(CONTENT_RANGE_RE);
+    if (!match) {
+      return null;
+    }
+    const start2 = Number(match[1]);
+    const end = Number(match[2]);
+    const total = Number(match[3]);
+    if (!Number.isSafeInteger(start2) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total) || start2 < 0 || end < start2 || total <= end) {
+      return null;
+    }
+    return { start: start2, end, total };
+  }
   function audioUrl(value) {
     const url = new URL(value);
     assert(
@@ -19573,25 +19591,119 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     assert(payload.code === 0 && Array.isArray(tracks), "AUDIO", "当前播放权限下未取得可用音轨。");
     const track = [...tracks].filter((item) => /mp4a/.test(item.codecs || "")).sort((a4, b) => a4.bandwidth - b.bandwidth)[0];
     assert(track, "AUDIO", "当前视频缺少浏览器可解码的AAC音轨。");
-    const urls = [
+    const rawUrls = [
       track.baseUrl || track.base_url,
       ...track.backupUrl || track.backup_url || []
     ].filter((item) => typeof item === "string");
-    for (const candidate of urls) {
+    const validUrls = [];
+    for (const candidate of rawUrls) {
       try {
-        return { url: audioUrl(candidate), codec: track.codecs };
+        const normalized = audioUrl(candidate);
+        if (!validUrls.includes(normalized)) {
+          validUrls.push(normalized);
+        }
       } catch {
       }
     }
+    if (validUrls.length) {
+      return { url: validUrls[0], urls: validUrls, codec: track.codecs };
+    }
     throw new AppError("AUDIO_HOST", "当前音轨缺少标准HTTPS下载地址。");
   }
-  async function audioBytes(track, fetcher = fetch, signal) {
-    const response = await fetcher.call(globalThis, audioUrl(track.url), {
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.any([AbortSignal.timeout(18e4), ...signal ? [signal] : []])
-    });
-    return boundedBody(response, ASR_MAX_AUDIO_BYTES);
+  function concatChunks(chunks, totalLength) {
+    if (chunks.length === 1 && chunks[0].byteLength === totalLength) {
+      return chunks[0];
+    }
+    const output2 = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      output2.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return output2;
+  }
+  async function readPartialChunk(response, offset, expectedMax, knownTotal, received) {
+    const remainingLimit = ASR_MAX_AUDIO_BYTES - received;
+    assert(remainingLimit > 0, "TOO_LARGE", "响应超出大小限制。");
+    const range = parseContentRange(response.headers.get("content-range"));
+    if (range) {
+      assert(range.start === offset, "AUDIO", "音轨分段起始偏移异常。");
+      assert(range.total <= ASR_MAX_AUDIO_BYTES, "TOO_LARGE", "响应超出大小限制。");
+      assert(
+        knownTotal === null || range.total === knownTotal,
+        "AUDIO",
+        "音轨总大小在下载中发生变化。"
+      );
+      const chunk2 = await boundedBody(response, Math.min(expectedMax, remainingLimit));
+      assert(chunk2.byteLength === range.end - range.start + 1, "AUDIO", "音轨分段长度与响应头不符。");
+      const nextOffset2 = range.end + 1;
+      return { chunk: chunk2, nextOffset: nextOffset2, total: range.total, done: nextOffset2 >= range.total };
+    }
+    const chunk = await boundedBody(response, Math.min(expectedMax, remainingLimit));
+    const nextOffset = offset + chunk.byteLength;
+    return {
+      chunk,
+      nextOffset,
+      total: knownTotal,
+      done: chunk.byteLength === 0 || chunk.byteLength < expectedMax
+    };
+  }
+  async function downloadAudioRange(url, fetcher, signal, chunkBytes) {
+    const chunks = [];
+    let offset = 0;
+    let received = 0;
+    let total = null;
+    for (; ; ) {
+      const end = total !== null ? Math.min(total - 1, offset + chunkBytes - 1) : offset + chunkBytes - 1;
+      const expectedMax = end - offset + 1;
+      const response = await fetcher.call(globalThis, url, {
+        credentials: "omit",
+        redirect: "error",
+        headers: { Range: `bytes=${offset}-${end}` },
+        signal
+      });
+      if (response.status === 200) {
+        assert(offset === 0, "AUDIO", "音轨分段响应异常。");
+        return boundedBody(response, ASR_MAX_AUDIO_BYTES);
+      }
+      if (response.status !== 206) {
+        await boundedBody(response, ASR_MAX_AUDIO_BYTES);
+      }
+      const step = await readPartialChunk(response, offset, expectedMax, total, received);
+      if (step.chunk.byteLength > 0) {
+        chunks.push(step.chunk);
+        received += step.chunk.byteLength;
+      }
+      offset = step.nextOffset;
+      total = step.total;
+      if (step.done) {
+        break;
+      }
+    }
+    assert(received > 0 && (total === null || received === total), "AUDIO", "音轨下载不完整。");
+    return concatChunks(chunks, received);
+  }
+  async function audioBytes(track, fetcher = fetch, signal, options = {}) {
+    const rawChunkBytes = options.chunkBytes ?? AUDIO_RANGE_CHUNK_BYTES;
+    const chunkBytes = Math.max(1, Math.min(AUDIO_RANGE_CHUNK_BYTES, Math.floor(rawChunkBytes)));
+    const candidates = [...new Set([track.url, ...track.urls || []].filter(Boolean))].map(audioUrl);
+    assert(candidates.length > 0, "AUDIO_HOST", "当前音轨缺少标准HTTPS下载地址。");
+    const combinedSignal = AbortSignal.any([
+      AbortSignal.timeout(18e4),
+      ...signal ? [signal] : []
+    ]);
+    let lastError;
+    for (const url of candidates) {
+      try {
+        return await downloadAudioRange(url, fetcher, combinedSignal, chunkBytes);
+      } catch (error) {
+        lastError = error;
+        if (signal?.aborted || error?.code === "TOO_LARGE") {
+          throw error;
+        }
+      }
+    }
+    throw lastError;
   }
 
   // src/core/service-load.ts
@@ -21021,7 +21133,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     }
     for (const [name, value] of new Headers(options.headers).entries()) {
       assert(
-        ["accept", "content-type", "idempotency-key"].includes(name) || name === "authorization" && (target.model || target.shared) || ["x-api-key", "anthropic-version"].includes(name) && target.model,
+        ["accept", "content-type", "idempotency-key"].includes(name) || name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value) || name === "authorization" && (target.model || target.shared) || ["x-api-key", "anthropic-version"].includes(name) && target.model,
         "HEADERS",
         "请求头超出接口授权范围。"
       );
@@ -21057,9 +21169,17 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     );
     const responseHeaders = {};
     if (typeof response.responseHeaders === "string") {
-      const match = response.responseHeaders.match(/^content-type:\s*([^\r\n]+)/im);
-      if (match) {
-        responseHeaders["Content-Type"] = match[1].trim();
+      for (const [headerName, outputName] of [
+        ["content-type", "Content-Type"],
+        ["content-range", "Content-Range"],
+        ["content-length", "Content-Length"]
+      ]) {
+        const match = response.responseHeaders.match(
+          new RegExp(`^${headerName}:\\s*([^\\r\\n]+)`, "im")
+        );
+        if (match) {
+          responseHeaders[outputName] = match[1].trim();
+        }
       }
     }
     const body = [204, 205, 304].includes(response.status) ? null : bytes;
@@ -23114,7 +23234,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
   // extension/lib/constants.js
-  var BUILD_VERSION2 = "1.3.0";
+  var BUILD_VERSION2 = "1.3.1";
   var DEFAULT_SHARED_URL2 = "https://biliskipad.bakapiano.com";
   var MAX_BYTES2 = 4 * 1024 * 1024;
   var BILIBILI_PAGE_MATCHES2 = Object.freeze([
@@ -28462,6 +28582,10 @@ ${pet_settings_default}`,
 
   // src/core/asr/engine.ts
   var import_meta2 = {};
+  function vendorAssetUrl(file, baseUrl = import_meta2.url) {
+    const relativePath = baseUrl.includes("/asr/") ? `./vendor/${file}` : `./asr/vendor/${file}`;
+    return new URL(relativePath, baseUrl);
+  }
   var AsrEngine = class {
     fetcher;
     models;
@@ -28483,7 +28607,7 @@ ${pet_settings_default}`,
       this.resources = resources || (async () => {
         const buffers = await Promise.all(
           ["runtime.wasm", "support.bin"].map(async (file) => {
-            const response = await fetch(new URL(`./vendor/${file}`, import_meta2.url));
+            const response = await fetch(vendorAssetUrl(file));
             assert(response.ok, "ASR_RESOURCE", "语音运行时资源读取失败。");
             return response.arrayBuffer();
           })
