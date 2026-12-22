@@ -51,7 +51,7 @@ export class AsrEngine {
 
   async decodeTrackPcm(
     video: { duration: number },
-    track: { url: string },
+    track: { url: string; urls?: string[] },
     progress: (message: string) => void,
     signal: AbortSignal,
   ) {
@@ -124,7 +124,7 @@ export class AsrEngine {
 
   async transcribe(
     video: { duration: number },
-    track: { url: string },
+    track: { url: string; urls?: string[] },
     concurrency: number,
     progress: (message: string) => void = () => {},
     ...extra: [

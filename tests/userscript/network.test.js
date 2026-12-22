@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { audioBytes } from "../../extension/lib/audio.js";
 import { createGMFetch, allowedTarget } from "./src-modules.js";
 import { MAX_BYTES } from "../../extension/lib/constants.js";
 import { gmFixture } from "./fixtures.js";
@@ -261,4 +262,53 @@ test("GM adapter preserves HTTP 4xx error body from responseText when response A
   });
   assert.equal(res.status, 400);
   assert.match(await res.text(), /unsupported_api_for_model/);
+});
+
+test("GM adapter allows bounded Range on audio CDN, forwards Content-Range, and rejects invalid Range usage", async () => {
+  const source = new Uint8Array([10, 20, 30, 40, 50, 60, 70]);
+  const seenRanges = [];
+  const f = gmFixture({
+    handler: async (details) => {
+      const range = details.headers?.range;
+      assert.ok(range, "Expected Range header on audio CDN request");
+      seenRanges.push(range);
+      const [, s, e] = range.match(/^bytes=(\d+)-(\d+)$/);
+      const start = Number(s);
+      const end = Math.min(source.length - 1, Number(e));
+      const slice = source.slice(start, end + 1);
+      return {
+        status: 206,
+        responseHeaders: [
+          "content-type: audio/mp4",
+          `content-range: bytes ${start}-${end}/${source.length}`,
+          `content-length: ${slice.byteLength}`,
+        ].join("\r\n"),
+        response: slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength),
+      };
+    },
+  });
+  const fetcher = createGMFetch(f.gm);
+  const downloaded = await audioBytes(
+    { url: "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s" },
+    fetcher,
+    undefined,
+    { chunkBytes: 3 },
+  );
+  assert.deepEqual(seenRanges, ["bytes=0-2", "bytes=3-5", "bytes=6-6"]);
+  assert.deepEqual(downloaded, source);
+
+  await assert.rejects(
+    async () =>
+      fetcher("https://upos-sz-mirrorcosov.bilivideo.com/track.m4s", {
+        headers: { Range: "bytes=0-" },
+      }),
+    { code: "HEADERS" },
+  );
+  await assert.rejects(
+    async () =>
+      fetcher("https://api.bilibili.com/x/web-interface/view?bvid=BV17x411w7KC", {
+        headers: { Range: "bytes=0-10" },
+      }),
+    { code: "HEADERS" },
+  );
 });

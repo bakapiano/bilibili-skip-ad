@@ -8,6 +8,155 @@ const LONG_BVID = "BV1hK4y1b7TJ";
 const LONG_AID = "882939610";
 const WATCHLATER_URL = `https://www.bilibili.com/list/watchlater?oid=${LONG_AID}&bvid=${LONG_BVID}`;
 const FALLBACK_VIDEO_URL = `https://www.bilibili.com/video/${LONG_BVID}/`;
+const MAX_ALLOWED_RANGE_BYTES = 16 * 1024 * 1024;
+const BOUNDED_RANGE_RE = /^bytes=(\d+)-(\d+)$/i;
+
+/**
+ * Intercepts BiliSkip's audio CDN fetches on extension targets (Chrome Offscreen & Tampermonkey
+ * background) and enforces the strict post-2026-12-17 Bilibili CDN rules from Issue #15:
+ * - Missing Range header -> HTTP 567 (Tencent COSOV overseas node behavior)
+ * - Unbounded Range (bytes=0-) or chunk > 16 MiB -> HTTP 403 (Akamai node behavior)
+ * - Valid bounded Range -> continues through to the real Bilibili CDN.
+ */
+async function installStrictAudioRangeGate(context) {
+  const browser = context.browser();
+  if (!browser || typeof browser.newBrowserCDPSession !== "function") {
+    return {
+      records: [],
+      async dispose() {},
+    };
+  }
+  const cdp = await browser.newBrowserCDPSession();
+  const records = [];
+
+  const inspectRangeHeader = (headers) => {
+    const entry = Object.entries(headers || {}).find(([key]) => key.toLowerCase() === "range");
+    const raw = entry ? String(entry[1]).trim() : "";
+    if (!raw) {
+      return { ok: false, status: 567, reason: "missing-range", raw };
+    }
+    const match = raw.match(BOUNDED_RANGE_RE);
+    if (!match) {
+      return { ok: false, status: 403, reason: "unbounded-range", raw };
+    }
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) {
+      return { ok: false, status: 403, reason: "invalid-range", raw };
+    }
+    const span = end - start + 1;
+    if (span > MAX_ALLOWED_RANGE_BYTES) {
+      return { ok: false, status: 403, reason: "range-too-large", raw, span };
+    }
+    return { ok: true, status: 206, reason: "ok", raw, start, end, span };
+  };
+
+  // Attach to existing and future extension targets using dedicated Target.attachToTarget sessions.
+  const sessionClients = new Map();
+  const attachingTargets = new Set();
+  const attachTarget = async (targetInfo) => {
+    const targetId = targetInfo?.targetId;
+    const url = targetInfo?.url || "";
+    if (
+      !targetId ||
+      sessionClients.has(targetId) ||
+      attachingTargets.has(targetId) ||
+      !url.startsWith("chrome-extension://")
+    ) {
+      return;
+    }
+    attachingTargets.add(targetId);
+    try {
+      const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: false });
+      sessionClients.set(targetId, sessionId);
+      await cdp.send("Target.sendMessageToTarget", {
+        sessionId,
+        message: JSON.stringify({
+          id: 1,
+          method: "Fetch.enable",
+          params: {
+            patterns: [
+              { urlPattern: "*bilivideo.com*.m4s*" },
+              { urlPattern: "*bilivideo.cn*.m4s*" },
+              { urlPattern: "*hdslb.com*.m4s*" },
+            ],
+          },
+        }),
+      });
+    } catch {
+      attachingTargets.delete(targetId);
+    }
+  };
+
+  let nextMsgId = 10;
+  cdp.on("Target.receivedMessageFromTarget", async ({ sessionId, message }) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (parsed.method !== "Fetch.requestPaused") {
+      return;
+    }
+    const params = parsed.params;
+    const reqUrl = params.request?.url || "";
+    const verdict = inspectRangeHeader(params.request?.headers);
+    records.push({ url: reqUrl, ...verdict });
+    const reply = verdict.ok
+      ? {
+          id: ++nextMsgId,
+          method: "Fetch.continueRequest",
+          params: { requestId: params.requestId },
+        }
+      : {
+          id: ++nextMsgId,
+          method: "Fetch.fulfillRequest",
+          params: {
+            requestId: params.requestId,
+            responseCode: verdict.status,
+            responsePhrase: verdict.status === 567 ? "Range Required" : "Forbidden",
+            responseHeaders: [
+              { name: "Content-Type", value: "text/plain" },
+              { name: "Access-Control-Allow-Origin", value: "*" },
+            ],
+            body: Buffer.from(`CDN rejected audio request: ${verdict.reason}`).toString("base64"),
+          },
+        };
+    console.log(
+      `[range-gate] ${verdict.ok ? "ALLOW" : `REJECT ${verdict.status}`} (${verdict.reason}, Range="${verdict.raw || "<none>"}") ${reqUrl.slice(0, 90)}`,
+    );
+    await cdp
+      .send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify(reply) })
+      .catch((err) => {
+        console.warn("[range-gate] reply failed:", err?.message || err);
+      });
+  });
+
+  cdp.on("Target.targetCreated", ({ targetInfo }) => {
+    void attachTarget(targetInfo);
+  });
+  cdp.on("Target.targetInfoChanged", ({ targetInfo }) => {
+    void attachTarget(targetInfo);
+  });
+
+  await cdp.send("Target.setDiscoverTargets", { discover: true });
+  const { targetInfos } = await cdp.send("Target.getTargets");
+  for (const info of targetInfos || []) {
+    await attachTarget(info);
+  }
+
+  return {
+    records,
+    async dispose() {
+      for (const sessionId of sessionClients.values()) {
+        await cdp.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+      }
+      sessionClients.clear();
+      await cdp.detach().catch(() => {});
+    },
+  };
+}
 
 function getAttr(node, name) {
   if (!Array.isArray(node?.attributes)) {
@@ -178,6 +327,7 @@ export const longVideoAsrScenario = {
     };
     ctx.context.on("request", onRequest);
     const cdp = await ctx.context.newCDPSession(page);
+    const rangeGate = await installStrictAudioRangeGate(ctx.context);
 
     try {
       // 1. Clear local cache for BV1hK4y1b7TJ and apply isolated zero-upload ASR + mock LLM settings.
@@ -330,6 +480,17 @@ export const longVideoAsrScenario = {
       assert.equal(report.biliskipErrors.length, 0, `[${target}] BiliSkip pageerror detected.`);
       assertions.push("long-video-ready-and-markers");
 
+      assert.ok(
+        rangeGate.records.length >= 1,
+        `[${target}] Expected strict CDN Range gate to observe >= 1 audio .m4s request, got 0.`,
+      );
+      assert.equal(
+        rangeGate.records.every((entry) => entry.ok),
+        true,
+        `[${target}] Strict CDN Range gate rejected audio request(s): ${JSON.stringify(rangeGate.records)}`,
+      );
+      assertions.push("audio-bounded-range-verified");
+
       const llmReqs = mockServer.requests.filter(
         (req) => req.kind === "chat_llm" && req.status === 200,
       );
@@ -431,6 +592,7 @@ export const longVideoAsrScenario = {
       console.log(`[${target}][long-video-asr] Metrics: ${JSON.stringify(metrics)}`);
       return { assertions, metrics };
     } finally {
+      await rangeGate.dispose().catch(() => {});
       await cdp.detach().catch(() => {});
       ctx.context.off("request", onRequest);
       await clearVideoCache(LONG_BVID).catch(() => {});
