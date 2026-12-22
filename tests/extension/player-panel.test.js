@@ -279,7 +279,7 @@ test("Chrome native entry opens a private right drawer with safe settings naviga
     return request(message);
   };
   await f.emit(f.panel().getElementById("options"), "click");
-  assert.equal(messages.at(-1).type, "OPEN_OPTIONS");
+  assert.equal(messages.filter((message) => message.type === "OPEN_OPTIONS").length, 1);
   await f.emit(f.panel(), "keydown", { key: "Escape" });
   assert.equal(f.panel(), undefined);
   assert.equal(button.getAttribute("aria-expanded"), "false");
