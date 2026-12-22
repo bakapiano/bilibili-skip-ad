@@ -148,6 +148,7 @@ function buildValidatedHeaders(
   for (const [name, value] of new Headers(options.headers).entries()) {
     assert(
       ["accept", "content-type", "idempotency-key"].includes(name) ||
+        (name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value)) ||
         (name === "authorization" && (target.model || target.shared)) ||
         (["x-api-key", "anthropic-version"].includes(name) && target.model),
       "HEADERS",
@@ -195,9 +196,17 @@ function toFetchResponse(response: GMXmlHttpRequestResponse, url: URL, audio: bo
   );
   const responseHeaders: Record<string, string> = {};
   if (typeof response.responseHeaders === "string") {
-    const match = response.responseHeaders.match(/^content-type:\s*([^\r\n]+)/im);
-    if (match) {
-      responseHeaders["Content-Type"] = match[1].trim();
+    for (const [headerName, outputName] of [
+      ["content-type", "Content-Type"],
+      ["content-range", "Content-Range"],
+      ["content-length", "Content-Length"],
+    ] as const) {
+      const match = response.responseHeaders.match(
+        new RegExp(`^${headerName}:\\s*([^\\r\\n]+)`, "im"),
+      );
+      if (match) {
+        responseHeaders[outputName] = match[1].trim();
+      }
     }
   }
   const body = [204, 205, 304].includes(response.status) ? null : (bytes as BodyInit);

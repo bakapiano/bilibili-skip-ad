@@ -5,7 +5,13 @@ import { createHash } from "node:crypto";
 import { AnalysisService } from "../../extension/lib/service.js";
 import { AppError, validateSettings } from "../../extension/lib/core.js";
 import { ASR_MODEL, exemptVideo } from "../../extension/lib/asr-config.js";
-import { audioUrl, audioTrack } from "../../extension/lib/audio.js";
+import {
+  AUDIO_RANGE_CHUNK_BYTES,
+  audioBytes,
+  audioTrack,
+  audioUrl,
+  parseContentRange,
+} from "../../extension/lib/audio.js";
 import { LocalDB } from "../../extension/lib/db.js";
 import { IDBFactory } from "fake-indexeddb";
 import {
@@ -250,4 +256,92 @@ test("pinned bundled runtime bytes and public model source match reviewed assets
   ]) {
     assert.throws(() => audioUrl(target));
   }
+});
+
+test("audioBytes downloads multi-chunk bounded Range responses and stitches bytes identically", async () => {
+  assert.equal(AUDIO_RANGE_CHUNK_BYTES, 16 * 1024 * 1024);
+  assert.deepEqual(parseContentRange("bytes 0-9/25"), { start: 0, end: 9, total: 25 });
+  assert.equal(parseContentRange("bytes 0-25/25"), null);
+  assert.equal(parseContentRange("invalid"), null);
+
+  const source = new Uint8Array(25);
+  for (let i = 0; i < source.length; i++) {
+    source[i] = (i * 7 + 3) & 0xff;
+  }
+  const seenRanges = [];
+  const strictCdnFetcher = async (_url, init) => {
+    const range = new Headers(init?.headers).get("range");
+    if (!range) {
+      return new Response("missing range", { status: 567 });
+    }
+    const match = range.match(/^bytes=(\d+)-(\d+)$/);
+    if (!match) {
+      return new Response("unbounded range", { status: 403 });
+    }
+    seenRanges.push(range);
+    const start = Number(match[1]);
+    const end = Math.min(source.length - 1, Number(match[2]));
+    const slice = source.slice(start, end + 1);
+    return new Response(slice, {
+      status: 206,
+      headers: {
+        "Content-Type": "audio/mp4",
+        "Content-Range": `bytes ${start}-${end}/${source.length}`,
+        "Content-Length": String(slice.byteLength),
+      },
+    });
+  };
+
+  const result = await audioBytes(
+    { url: "https://upos-sz-mirrorcosov.bilivideo.com/a.m4s" },
+    strictCdnFetcher,
+    undefined,
+    { chunkBytes: 10 },
+  );
+  assert.deepEqual(seenRanges, ["bytes=0-9", "bytes=10-19", "bytes=20-24"]);
+  assert.deepEqual(result, source);
+});
+
+test("audioBytes handles 200 full-body fallback, fails fast on oversized Content-Range, and retries backup CDN", async () => {
+  const fullBytes = new Uint8Array([1, 2, 3, 4, 5]);
+  const full200 = await audioBytes(
+    { url: "https://cn-test.bilivideo.com/full.m4s" },
+    async () => new Response(fullBytes, { status: 200 }),
+  );
+  assert.deepEqual(full200, fullBytes);
+
+  await assert.rejects(
+    audioBytes(
+      { url: "https://cn-test.bilivideo.com/huge.m4s" },
+      async () =>
+        new Response(new Uint8Array([1]), {
+          status: 206,
+          headers: { "Content-Range": "bytes 0-0/999999999" },
+        }),
+    ),
+    { code: "TOO_LARGE" },
+  );
+
+  const triedHosts = [];
+  const backupData = new Uint8Array([9, 8, 7, 6]);
+  const fromBackup = await audioBytes(
+    {
+      url: "https://primary.bilivideo.com/a.m4s",
+      urls: ["https://primary.bilivideo.com/a.m4s", "https://backup.bilivideo.com/a.m4s"],
+    },
+    async (url, init) => {
+      const host = new URL(url).hostname;
+      triedHosts.push(host);
+      if (host === "primary.bilivideo.com") {
+        return new Response("blocked", { status: 567 });
+      }
+      assert.equal(new Headers(init?.headers).get("range"), "bytes=0-16777215");
+      return new Response(backupData, {
+        status: 206,
+        headers: { "Content-Range": `bytes 0-${backupData.length - 1}/${backupData.length}` },
+      });
+    },
+  );
+  assert.deepEqual(triedHosts, ["primary.bilivideo.com", "backup.bilivideo.com"]);
+  assert.deepEqual(fromBackup, backupData);
 });
