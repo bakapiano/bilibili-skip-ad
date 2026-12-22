@@ -7,6 +7,11 @@ import { RecognitionPool } from "./pool.js";
 import { tokenCues } from "./cues.js";
 import type { Fetcher } from "../types.js";
 
+export function vendorAssetUrl(file: string, baseUrl: string = import.meta.url): URL {
+  const relativePath = baseUrl.includes("/asr/") ? `./vendor/${file}` : `./asr/vendor/${file}`;
+  return new URL(relativePath, baseUrl);
+}
+
 export class AsrEngine {
   fetcher: Fetcher;
   models: AsrModelCache;
@@ -36,7 +41,7 @@ export class AsrEngine {
       (async () => {
         const buffers = await Promise.all(
           ["runtime.wasm", "support.bin"].map(async (file) => {
-            const response = await fetch(new URL(`./vendor/${file}`, import.meta.url));
+            const response = await fetch(vendorAssetUrl(file));
             assert(response.ok, "ASR_RESOURCE", "语音运行时资源读取失败。");
             return response.arrayBuffer();
           }),
