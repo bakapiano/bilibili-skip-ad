@@ -8,7 +8,7 @@ export interface NoticeAction {
 }
 
 export interface NoticeModel {
-  mode: "skipped" | "segment" | "error";
+  mode: "skipped" | "segment" | "error" | "flash";
   key: string;
   timerKind: NoticeTimerKind;
   countdownMs?: number;
@@ -17,7 +17,7 @@ export interface NoticeModel {
   error?: boolean;
   title: string;
   tooltip: string;
-  primary: NoticeAction;
+  primary?: NoticeAction;
   secondary?: NoticeAction;
   onClose: () => void;
 }
@@ -67,6 +67,15 @@ export const NOTICE_STYLES = `
 .notice-title.error {
   color: #fca5a5;
   max-width: 160px;
+}
+.notice-card[data-mode="flash"] {
+  height: 32px;
+  padding: 5px 11px;
+}
+.notice-card[data-mode="flash"] .notice-title {
+  max-width: 240px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .notice-primary-btn {
   font: inherit;
@@ -288,14 +297,18 @@ export function buildNoticeCard(
   title.className = model.error ? "notice-title error" : "notice-title";
   title.textContent = model.title;
   title.title = model.tooltip || model.title;
-  card.append(title, createActionButton(model.primary, "notice-primary-btn"));
+  card.append(title);
+
+  if (model.primary) {
+    card.append(createActionButton(model.primary, "notice-primary-btn"));
+  }
 
   if (model.secondary) {
     card.append(createActionButton(model.secondary, "notice-secondary-btn", ICON_DISMISS));
   }
 
   let timerBtn: HTMLButtonElement | null = null;
-  if (model.timerKind !== "none") {
+  if (model.timerKind !== "none" && model.mode !== "flash") {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "notice-timer";
@@ -313,18 +326,20 @@ export function buildNoticeCard(
     card.append(btn);
   }
 
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "notice-close";
-  closeBtn.setAttribute("aria-label", "关闭提示");
-  closeBtn.textContent = "×";
-  closeBtn.addEventListener("click", (event) => {
-    if (event.isTrusted) {
-      event.stopPropagation();
-      model.onClose();
-    }
-  });
-  card.append(closeBtn);
+  if (model.mode !== "flash") {
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "notice-close";
+    closeBtn.setAttribute("aria-label", "关闭提示");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", (event) => {
+      if (event.isTrusted) {
+        event.stopPropagation();
+        model.onClose();
+      }
+    });
+    card.append(closeBtn);
+  }
 
   return { card, timerBtn };
 }

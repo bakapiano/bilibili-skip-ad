@@ -399,7 +399,7 @@ test("settings drawer and full-page layouts keep exact shell and stacked header 
     assert.equal(backBtn.textContent.trim(), "← 当前视频");
     assert.deepEqual(
       [...drawerShell.children[1].querySelectorAll(".bs-drawer-tab")].map((el) => el.id),
-      ["jump-general", "jump-model", "jump-assist", "jump-pet", "jump-cache"],
+      ["jump-general", "jump-model", "jump-shared", "jump-asr", "jump-cache", "jump-pet"],
     );
     drawerApp.destroy();
 

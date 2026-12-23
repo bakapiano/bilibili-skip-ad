@@ -35,7 +35,13 @@ export function isOwnSeek(ctx: ControllerContext): boolean {
     return true;
   }
   const tolerance =
-    ctx.seekIntent.kind === "preview" || ctx.seekIntent.kind === "inspect" ? 2.0 : 0.35;
+    ctx.seekIntent.kind === "preview" ||
+    ctx.seekIntent.kind === "inspect" ||
+    ctx.seekIntent.kind === "undo" ||
+    ctx.seekIntent.kind === "dismiss" ||
+    ctx.seekIntent.kind === "skip"
+      ? 2.5
+      : 0.35;
   return Math.abs(ctx.video.currentTime - ctx.seekIntent.target) <= tolerance;
 }
 
@@ -75,6 +81,72 @@ export function handleSeeked(ctx: ControllerContext): void {
   ctx.render();
 }
 
+function canChainAutoSkip(
+  prev: ControllerContext["lastSkip"],
+  route: string,
+  index: number,
+  from: number,
+  now: number,
+): prev is NonNullable<ControllerContext["lastSkip"]> {
+  if (!prev || !prev.automatic || prev.route !== route) {
+    return false;
+  }
+  const prevIndices = prev.indices?.length ? prev.indices : [prev.index];
+  if (prevIndices.includes(index)) {
+    return false;
+  }
+  return now - (prev.skippedAt || 0) <= 3000 || Math.abs(from - prev.to) <= 1.5;
+}
+
+function buildNextLastSkip(
+  ctx: ControllerContext,
+  segment: PlayerSegment,
+  index: number,
+  automatic: boolean,
+): NonNullable<ControllerContext["lastSkip"]> {
+  const video = ctx.video as HTMLVideoElement;
+  const route = (ctx.ref as NonNullable<ControllerContext["ref"]>).route;
+  const from = video.currentTime;
+  const to = Math.min(video.duration, segment.end + 0.05);
+  const addedSeconds = Math.max(0, Math.min(video.duration, segment.end) - from);
+  const segBrand = segment.brand || "广告";
+  const now = Date.now();
+  const prev = ctx.lastSkip;
+  if (automatic && canChainAutoSkip(prev, route, index, from, now)) {
+    const prevIndices = prev.indices?.length ? prev.indices : [prev.index];
+    const indices = [...prevIndices, index];
+    const brand = prev.brand === segBrand ? segBrand : `${indices.length} 段广告`;
+    return {
+      id: ++ctx.skipSequence,
+      automatic,
+      index,
+      indices,
+      skippedAt: now,
+      brand,
+      start: Math.min(prev.start, segment.start),
+      end: Math.max(prev.end, segment.end),
+      from: prev.from,
+      to,
+      seconds: prev.seconds + addedSeconds,
+      route,
+    };
+  }
+  return {
+    id: ++ctx.skipSequence,
+    automatic,
+    index,
+    indices: [index],
+    skippedAt: now,
+    brand: segBrand,
+    start: segment.start,
+    end: segment.end,
+    from,
+    to,
+    seconds: addedSeconds,
+    route,
+  };
+}
+
 export function jumpSegment(
   ctx: ControllerContext,
   segment: PlayerSegment,
@@ -84,20 +156,7 @@ export function jumpSegment(
     return;
   }
   const index = ctx.state.record.segments.indexOf(segment);
-  const from = ctx.video.currentTime;
-  const to = Math.min(ctx.video.duration, segment.end + 0.05);
-  ctx.lastSkip = {
-    id: ++ctx.skipSequence,
-    automatic,
-    index,
-    brand: segment.brand || "广告",
-    start: segment.start,
-    end: segment.end,
-    from,
-    to,
-    seconds: Math.max(0, Math.min(ctx.video.duration, segment.end) - from),
-    route: ctx.ref.route,
-  };
+  ctx.lastSkip = buildNextLastSkip(ctx, segment, index, automatic);
   ctx.completed.add(index);
   seekTo(ctx, ctx.lastSkip.to, "skip");
   ctx.host.dataset.lastJump = `${ctx.lastSkip.from.toFixed(3)}:${ctx.lastSkip.to.toFixed(3)}`;
@@ -121,7 +180,10 @@ export function undoSkip(ctx: ControllerContext): void {
   ) {
     return;
   }
-  ctx.ignored.add(ctx.lastSkip.index);
+  const indices = ctx.lastSkip.indices?.length ? ctx.lastSkip.indices : [ctx.lastSkip.index];
+  for (const idx of indices) {
+    ctx.ignored.add(idx);
+  }
   const target = ctx.lastSkip.from;
   ctx.lastSkip = null;
   seekTo(ctx, Math.max(0, target), "undo");

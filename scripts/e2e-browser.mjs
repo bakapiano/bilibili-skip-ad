@@ -1725,10 +1725,18 @@ async function ensureChromeLocalMockPermission(context, extId, extraUrls = []) {
   }
   const extPage = await context.newPage();
   try {
-    await extPage.goto(`chrome://extensions/?id=${extId}`, {
-      waitUntil: "domcontentloaded",
-      timeout: 15000,
-    });
+    try {
+      await extPage.goto(`chrome://extensions/?id=${extId}`, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    } catch {
+      await extPage.waitForTimeout(300);
+      await extPage.goto(`chrome://extensions/?id=${extId}`, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    }
     await extPage.evaluate(
       async ({ id, origins }) => {
         if (chrome?.developerPrivate?.addHostPermission) {
@@ -2291,7 +2299,9 @@ async function runTargetVerification(
 
     // 3. Run additional modular player scenarios (e.g. playback-urls, long-video-asr) in the same session.
     if (extraPlayerScenarios.length > 0) {
-      const hasLongVideoAsr = extraPlayerScenarios.some((item) => item.id === "long-video-asr");
+      const hasLongVideoAsr = extraPlayerScenarios.some(
+        (item) => item.id === "long-video-asr" || item.id === "local-asr",
+      );
       const hasCollectionStress = extraPlayerScenarios.some(
         (item) => item.id === "collection-stress",
       );
@@ -2725,10 +2735,18 @@ export async function reloadUnpackedChromeExtension(context, extId) {
   const extPage = await context.newPage();
   let reloadedVia = "developerPrivate.reload";
   try {
-    await extPage.goto(`chrome://extensions/?id=${extId}`, {
-      waitUntil: "domcontentloaded",
-      timeout: 15000,
-    });
+    try {
+      await extPage.goto(`chrome://extensions/?id=${extId}`, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    } catch {
+      await extPage.waitForTimeout(300);
+      await extPage.goto(`chrome://extensions/?id=${extId}`, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+    }
     const result = await extPage.evaluate(async (id) => {
       if (!chrome?.developerPrivate?.reload) {
         return { supported: false };
@@ -3241,7 +3259,10 @@ async function main() {
 
   const needsMockServer = targets.some((target) =>
     selectScenarios({ suite: options.suite, only: options.only, target }).some(
-      (scenario) => scenario.suite === "local" || scenario.id === "long-video-asr",
+      (scenario) =>
+        scenario.suite === "local" ||
+        scenario.id === "long-video-asr" ||
+        scenario.id === "local-asr",
     ),
   );
   const mockServer = needsMockServer ? await startMockGatewayServer() : null;

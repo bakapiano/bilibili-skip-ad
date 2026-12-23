@@ -108,6 +108,8 @@ export interface LastSkipInfo {
   id: number;
   automatic: boolean;
   index: number;
+  indices?: number[];
+  skippedAt?: number;
   brand: string;
   start: number;
   end: number;
@@ -146,6 +148,8 @@ export interface ControllerJob {
 export interface ControllerSettings extends Partial<PublicSettings> {
   autoSkip: boolean;
   autoAnalyze: boolean;
+  shortcutsEnabled?: boolean;
+  shortcuts?: Record<string, string>;
   confidenceThreshold: number;
   hasKey: boolean;
   consent: boolean;

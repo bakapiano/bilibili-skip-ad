@@ -24,6 +24,13 @@ interface OptimisticOutcome {
   end?: number;
 }
 
+function matchesLastSkip(ctx: ControllerContext, index: number): boolean {
+  if (!ctx.lastSkip || ctx.lastSkip.route !== ctx.ref?.route) {
+    return false;
+  }
+  return ctx.lastSkip.index === index || Boolean(ctx.lastSkip.indices?.includes(index));
+}
+
 function applyDismiss(
   ctx: ControllerContext,
   target: PlayerSegment,
@@ -32,18 +39,13 @@ function applyDismiss(
 ): void {
   target.dismissed = true;
   ctx.ignored.add(index);
-  if (
-    seekBack &&
-    ctx.lastSkip &&
-    ctx.lastSkip.route === ctx.ref?.route &&
-    ctx.lastSkip.index === index
-  ) {
+  if (seekBack && matchesLastSkip(ctx, index) && ctx.lastSkip) {
     const backTo = Math.max(0, ctx.lastSkip.from);
     ctx.lastSkip = null;
     if (ctx.video && !ctx.video.seeking) {
-      ctx.seekTo(backTo, "undo");
+      ctx.seekTo(backTo, "dismiss");
     }
-  } else if (ctx.lastSkip?.index === index) {
+  } else if (matchesLastSkip(ctx, index)) {
     ctx.lastSkip = null;
   }
   ctx.host.dataset.lastAction = "dismiss";

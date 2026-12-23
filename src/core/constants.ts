@@ -1,4 +1,5 @@
 import { DEFAULT_PET_SETTINGS } from "./pet-config.js";
+import { DEFAULT_SHORTCUTS } from "./shortcuts.js";
 
 export const MODEL = "deepseek-flash";
 export const BUILD_VERSION = "1.3.1";
@@ -28,6 +29,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   consent: false,
   autoAnalyze: false,
   autoSkip: false,
+  shortcutsEnabled: true,
+  shortcuts: DEFAULT_SHORTCUTS,
   asrEnabled: false,
   asrProvider: "local",
   asrApiUrl: "",

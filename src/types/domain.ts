@@ -67,6 +67,8 @@ export interface Settings {
   consent: boolean;
   autoAnalyze: boolean;
   autoSkip: boolean;
+  shortcutsEnabled?: boolean;
+  shortcuts?: Record<string, string>;
   asrEnabled: boolean;
   asrProvider: AsrProvider;
   asrApiUrl: string;

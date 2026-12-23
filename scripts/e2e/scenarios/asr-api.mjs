@@ -10,7 +10,7 @@ export const asrApiScenario = {
     const assertions = [];
 
     mockServer.reset();
-    await ui.openTab("assist");
+    await ui.openTab("asr");
     await ui.click("#asr-provider-api");
     await ui.click("#asr-preset-custom");
     await ui.click("#asr-protocol-openai-audio");

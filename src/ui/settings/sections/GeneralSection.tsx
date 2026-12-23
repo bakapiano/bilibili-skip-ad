@@ -1,15 +1,21 @@
 import type { JSX, RefObject } from "preact";
 import type { SettingsModel, ThemePref } from "../../types";
+import { ShortcutSettingsCard } from "../components/ShortcutSettingsCard";
+import type { SavePatchFn } from "../hooks/useSettingsState";
 
 export interface GeneralSectionProps {
   hidden: boolean;
   isDrawer: boolean;
   settings: SettingsModel;
+  setSettings: (updater: (prev: SettingsModel) => SettingsModel) => void;
+  readyRef: { current: boolean };
   compatibleSelected: boolean;
   shortMinutesRef: RefObject<HTMLInputElement | null>;
   shortMinutesInput: string;
   onShortMinutesInput: (val: string) => void;
   onToggle: (field: string) => (event: Event) => void;
+  savePatch: SavePatchFn;
+  setNoticeState: (next: { text: string; error: boolean }) => void;
   onThemeChange: (pref: ThemePref) => (event: Event) => void;
   onNumberChange: (
     field: "shortVideoMinutes" | "confidenceThreshold",
@@ -29,11 +35,15 @@ export function GeneralSection({
   hidden,
   isDrawer,
   settings,
+  setSettings,
+  readyRef,
   compatibleSelected,
   shortMinutesRef,
   shortMinutesInput,
   onShortMinutesInput,
   onToggle,
+  savePatch,
+  setNoticeState,
   onThemeChange,
   onNumberChange,
 }: GeneralSectionProps): JSX.Element {
@@ -136,6 +146,16 @@ export function GeneralSection({
           ))}
         </div>
       </div>
+
+      <ShortcutSettingsCard
+        isDrawer={isDrawer}
+        settings={settings}
+        setSettings={setSettings}
+        readyRef={readyRef}
+        onToggle={onToggle}
+        savePatch={savePatch}
+        setNoticeState={setNoticeState}
+      />
     </section>
   );
 }

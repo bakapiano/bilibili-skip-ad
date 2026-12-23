@@ -1,3 +1,4 @@
+import { formatShortcutDisplay, matchesShortcut, resolveShortcuts } from "../../core/shortcuts.js";
 import type { PlayerError } from "../types.js";
 import { isEditableTarget, isEditingSuppressed, type ControllerContext } from "./playback-state.js";
 
@@ -289,12 +290,23 @@ class ManualMark implements ManualMarkController {
     if (!this.markButton || !this.cancelMarkButton) {
       return;
     }
-    const nextSig = capturing ? "end" : "start";
-    if (this.markButton.dataset.markState !== nextSig) {
-      this.markButton.dataset.markState = nextSig;
+    const markKey =
+      this.ctx.settings.shortcutsEnabled === false
+        ? ""
+        : resolveShortcuts(this.ctx.settings).markToggle;
+    const keySuffix = markKey ? ` (${formatShortcutDisplay(markKey)})` : "";
+    const nextState = capturing ? "end" : "start";
+    if (
+      this.markButton.dataset.markState !== nextState ||
+      this.markButton.dataset.markKey !== markKey
+    ) {
+      this.markButton.dataset.markState = nextState;
+      this.markButton.dataset.markKey = markKey;
       this.markButton.dataset.capturing = String(capturing);
       this.markButton.innerHTML = capturing ? MARK_END_SVG : MARK_START_SVG;
-      this.markButton.title = capturing ? "标记广告终点并保存 (;)" : "标记广告起点 (;)";
+      this.markButton.title = capturing
+        ? `标记广告终点并保存${keySuffix}`
+        : `标记广告起点${keySuffix}`;
       this.markButton.setAttribute("aria-label", capturing ? "标记广告终点" : "标记广告起点");
       this.markButton.style.color = capturing ? "#ffb547" : "#fff";
       this.markButton.style.background = capturing ? "rgba(255,181,71,0.18)" : "transparent";
@@ -347,24 +359,40 @@ class ManualMark implements ManualMarkController {
     );
   }
 
+  private tryHandleMarkToggle(event: KeyboardEvent): boolean {
+    if (!this.ctx.ref || this.ctx.settings.shortcutsEnabled === false) {
+      return false;
+    }
+    const markKey = resolveShortcuts(this.ctx.settings).markToggle;
+    if (!markKey || !matchesShortcut(event, markKey)) {
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      this.ctx.control({ action: "MARK_TOGGLE", route: this.ctx.ref.route, fromPlayer: true });
+    } catch (error) {
+      this.showMarkToast((error as PlayerError)?.message || "打点未完成", true);
+    }
+    return true;
+  }
+
   onKeyDown = (event: KeyboardEvent): void => {
-    if (!this.ctx.ref || !this.isTrustedPlainKey(event)) {
+    if (!this.ctx.ref || !event.isTrusted || event.defaultPrevented) {
       return;
     }
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
       return;
     }
-    if (event.key === ";") {
-      event.preventDefault();
-      event.stopPropagation();
-      try {
-        this.ctx.control({ action: "MARK_TOGGLE", route: this.ctx.ref.route, fromPlayer: true });
-      } catch (error) {
-        this.showMarkToast((error as PlayerError)?.message || "打点未完成", true);
-      }
+    if (this.tryHandleMarkToggle(event)) {
       return;
     }
-    if (event.key === "Escape" && this.ctx.pendingMarkStart !== null && !isDrawerOpen()) {
+    if (
+      this.isTrustedPlainKey(event) &&
+      event.key === "Escape" &&
+      this.ctx.pendingMarkStart !== null &&
+      !isDrawerOpen()
+    ) {
       event.preventDefault();
       event.stopPropagation();
       this.ctx.control({ action: "MARK_CANCEL", route: this.ctx.ref.route, fromPlayer: true });

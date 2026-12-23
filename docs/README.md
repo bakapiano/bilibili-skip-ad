@@ -44,6 +44,7 @@
 
 ## 验证记录
 
+- [双端 E2E 功能验收清单](testing/e2e-checklist.md)：Chrome 扩展与油猴双端 11 项 E2E 场景权威目录、新功能 E2E 补齐约定与 PR 逐项汇报模板。
 - [两档本地试用](testing/two-tier-local-2026-11-08.md)：Chrome扩展接入二元确认、单次格式重试、本地缓存隔离及共享上传硬拦截。
 
 - [共享后端 Node 安全更新](testing/node-security-update-2026-10-23.md)：Node 24.22.1、Brotli 回移修复、数据备份与宿主包后续状态。
