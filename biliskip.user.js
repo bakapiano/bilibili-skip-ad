@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.3.0.1
+// @version      1.4.0.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -7745,7 +7745,7 @@ FunASR 模型开源协议
       if (ctx.settingCurrentTime) {
         return true;
       }
-      const tolerance = ctx.seekIntent.kind === "preview" || ctx.seekIntent.kind === "inspect" ? 2 : 0.35;
+      const tolerance = ctx.seekIntent.kind === "preview" || ctx.seekIntent.kind === "inspect" || ctx.seekIntent.kind === "undo" || ctx.seekIntent.kind === "dismiss" || ctx.seekIntent.kind === "skip" ? 2.5 : 0.35;
       return Math.abs(ctx.video.currentTime - ctx.seekIntent.target) <= tolerance;
     }
     function handleSeeking(ctx) {
@@ -7780,25 +7780,65 @@ FunASR 模型开源协议
       }
       ctx.render();
     }
+    function canChainAutoSkip(prev, route, index, from, now) {
+      if (!prev || !prev.automatic || prev.route !== route) {
+        return false;
+      }
+      const prevIndices = prev.indices?.length ? prev.indices : [prev.index];
+      if (prevIndices.includes(index)) {
+        return false;
+      }
+      return now - (prev.skippedAt || 0) <= 3e3 || Math.abs(from - prev.to) <= 1.5;
+    }
+    function buildNextLastSkip(ctx, segment, index, automatic) {
+      const video = ctx.video;
+      const route = ctx.ref.route;
+      const from = video.currentTime;
+      const to = Math.min(video.duration, segment.end + 0.05);
+      const addedSeconds = Math.max(0, Math.min(video.duration, segment.end) - from);
+      const segBrand = segment.brand || "广告";
+      const now = Date.now();
+      const prev = ctx.lastSkip;
+      if (automatic && canChainAutoSkip(prev, route, index, from, now)) {
+        const prevIndices = prev.indices?.length ? prev.indices : [prev.index];
+        const indices = [...prevIndices, index];
+        const brand = prev.brand === segBrand ? segBrand : `${indices.length} 段广告`;
+        return {
+          id: ++ctx.skipSequence,
+          automatic,
+          index,
+          indices,
+          skippedAt: now,
+          brand,
+          start: Math.min(prev.start, segment.start),
+          end: Math.max(prev.end, segment.end),
+          from: prev.from,
+          to,
+          seconds: prev.seconds + addedSeconds,
+          route
+        };
+      }
+      return {
+        id: ++ctx.skipSequence,
+        automatic,
+        index,
+        indices: [index],
+        skippedAt: now,
+        brand: segBrand,
+        start: segment.start,
+        end: segment.end,
+        from,
+        to,
+        seconds: addedSeconds,
+        route
+      };
+    }
     function jumpSegment(ctx, segment, automatic = false) {
       if (!isPlaybackValid(ctx) || !ctx.video || ctx.video.seeking || !ctx.state.record || !ctx.ref) {
         return;
       }
       const index = ctx.state.record.segments.indexOf(segment);
-      const from = ctx.video.currentTime;
-      const to = Math.min(ctx.video.duration, segment.end + 0.05);
-      ctx.lastSkip = {
-        id: ++ctx.skipSequence,
-        automatic,
-        index,
-        brand: segment.brand || "广告",
-        start: segment.start,
-        end: segment.end,
-        from,
-        to,
-        seconds: Math.max(0, Math.min(ctx.video.duration, segment.end) - from),
-        route: ctx.ref.route
-      };
+      ctx.lastSkip = buildNextLastSkip(ctx, segment, index, automatic);
       ctx.completed.add(index);
       seekTo(ctx, ctx.lastSkip.to, "skip");
       ctx.host.dataset.lastJump = `${ctx.lastSkip.from.toFixed(3)}:${ctx.lastSkip.to.toFixed(3)}`;
@@ -7814,7 +7854,10 @@ FunASR 模型开源协议
       if (!isPlaybackValid(ctx) || !ctx.lastSkip || !ctx.ref || ctx.lastSkip.route !== ctx.ref.route || !ctx.video || ctx.video.seeking) {
         return;
       }
-      ctx.ignored.add(ctx.lastSkip.index);
+      const indices = ctx.lastSkip.indices?.length ? ctx.lastSkip.indices : [ctx.lastSkip.index];
+      for (const idx of indices) {
+        ctx.ignored.add(idx);
+      }
       const target = ctx.lastSkip.from;
       ctx.lastSkip = null;
       seekTo(ctx, Math.max(0, target), "undo");
@@ -8111,9 +8154,32 @@ FunASR 模型开源协议
         fail3("PLAYER", "视频正在加载，请稍候…");
       }
     }
+    function resolveDismissIndices(ctx, data) {
+      const raw = Array.isArray(data.indices) ? data.indices : [data.index];
+      const unique = [];
+      for (const item of raw) {
+        const { index } = requireSegment(ctx, item);
+        if (!unique.includes(index)) {
+          unique.push(index);
+        }
+      }
+      return unique;
+    }
     function handleRecordMutationControl(ctx, data, sync) {
       const action = data.action;
-      if (action === "dismiss" || action === "restore" || action === "edit" || action === "delete") {
+      if (action === "dismiss") {
+        const indices = resolveDismissIndices(ctx, data);
+        const shouldSeekBack = data.seekBack === true;
+        for (const [offset, index] of indices.entries()) {
+          sync.mutateSegment({
+            action: "dismiss",
+            index,
+            seekBack: shouldSeekBack && offset === 0
+          });
+        }
+        return true;
+      }
+      if (action === "restore" || action === "edit" || action === "delete") {
         const { index } = requireSegment(ctx, data.index);
         sync.mutateSegment({
           action,
@@ -8407,6 +8473,255 @@ FunASR 模型开源协议
     function createEditPill(ctx, setPendingMark) {
       return new EditPill(ctx, setPendingMark);
     }
+    var SHORTCUT_ACTIONS3 = Object.freeze([
+      {
+        id: "skip",
+        label: "跳过当前广告",
+        desc: "处于已识别广告段内时立即跳过，非广告段不拦截",
+        defaultKey: "Enter"
+      },
+      {
+        id: "dismiss",
+        label: "不是广告",
+        desc: "刚跳过后标为非广告并跳回（提示条消失后仍有效），段内直接取消标记",
+        defaultKey: "Backspace"
+      },
+      {
+        id: "toggleAutoSkip",
+        label: "切换自动跳过",
+        desc: "一键开启或暂停自动跳过广告，无需打开右侧抽屉",
+        defaultKey: "Shift+S"
+      },
+      {
+        id: "markToggle",
+        label: "标记广告起止点",
+        desc: "快速打点标记广告开始与结束时间",
+        defaultKey: ";"
+      }
+    ]);
+    var DEFAULT_SHORTCUTS3 = Object.freeze({
+      skip: "Enter",
+      dismiss: "Backspace",
+      toggleAutoSkip: "Shift+S",
+      markToggle: ";"
+    });
+    var MODIFIER_ORDER2 = ["Ctrl", "Alt", "Shift", "Meta"];
+    var CODE_TO_KEY3 = Object.freeze({
+      Enter: "Enter",
+      NumpadEnter: "Enter",
+      Backspace: "Backspace",
+      Delete: "Delete",
+      Insert: "Insert",
+      Home: "Home",
+      End: "End",
+      PageUp: "PageUp",
+      PageDown: "PageDown",
+      Semicolon: ";",
+      Quote: "'",
+      BracketLeft: "[",
+      BracketRight: "]",
+      Backslash: "\\",
+      Comma: ",",
+      Period: ".",
+      Slash: "/",
+      Minus: "-",
+      Equal: "=",
+      Backquote: "`"
+    });
+    var NAMED_KEYS3 = Object.freeze({
+      enter: "Enter",
+      backspace: "Backspace",
+      delete: "Delete",
+      del: "Delete",
+      insert: "Insert",
+      home: "Home",
+      end: "End",
+      pageup: "PageUp",
+      pagedown: "PageDown"
+    });
+    var ALLOWED_PUNCTUATION2 = /* @__PURE__ */ new Set([";", "'", "[", "]", "\\", ",", ".", "/", "-", "=", "`"]);
+    var FORBIDDEN_COMBOS2 = /* @__PURE__ */ new Set([
+      "F5",
+      "F11",
+      "F12",
+      "Ctrl+R",
+      "Ctrl+W",
+      "Ctrl+T",
+      "Ctrl+N",
+      "Ctrl+L",
+      "Ctrl+C",
+      "Ctrl+V",
+      "Ctrl+X",
+      "Ctrl+A",
+      "Ctrl+F",
+      "Ctrl+P",
+      "Ctrl+S",
+      "Meta+R",
+      "Meta+W",
+      "Meta+T",
+      "Meta+N",
+      "Meta+L",
+      "Meta+C",
+      "Meta+V",
+      "Meta+X",
+      "Meta+A",
+      "Meta+F",
+      "Meta+P",
+      "Meta+S"
+    ]);
+    var KBD_SYMBOLS3 = Object.freeze({
+      Enter: "↵",
+      Backspace: "⌫",
+      Delete: "Del",
+      Insert: "Ins",
+      PageUp: "PgUp",
+      PageDown: "PgDn"
+    });
+    var MOD_KBD_PREFIX3 = Object.freeze({
+      Ctrl: "^",
+      Alt: "⌥",
+      Shift: "⇧",
+      Meta: "⌘"
+    });
+    function normalizeMainKeyToken2(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        return null;
+      }
+      const lower = trimmed.toLowerCase();
+      if (NAMED_KEYS3[lower]) {
+        return NAMED_KEYS3[lower];
+      }
+      if (/^f(?:[1-9]|1[0-2])$/i.test(trimmed)) {
+        return trimmed.toUpperCase();
+      }
+      if (/^[a-z]$/i.test(trimmed)) {
+        return trimmed.toUpperCase();
+      }
+      if (/^[0-9]$/.test(trimmed)) {
+        return trimmed;
+      }
+      if (ALLOWED_PUNCTUATION2.has(trimmed)) {
+        return trimmed;
+      }
+      return null;
+    }
+    function keyTokenFromCode2(code) {
+      if (!code) {
+        return null;
+      }
+      if (CODE_TO_KEY3[code]) {
+        return CODE_TO_KEY3[code];
+      }
+      if (/^Key[A-Z]$/.test(code)) {
+        return code.slice(3);
+      }
+      if (/^Digit[0-9]$/.test(code)) {
+        return code.slice(5);
+      }
+      if (/^F(?:[1-9]|1[0-2])$/.test(code)) {
+        return code;
+      }
+      return null;
+    }
+    function formatComboParts2(modifiers, mainKey) {
+      const ordered = MODIFIER_ORDER2.filter((mod) => modifiers.has(mod));
+      return ordered.length ? `${ordered.join("+")}+${mainKey}` : mainKey;
+    }
+    var MODIFIER_ALIASES3 = Object.freeze({
+      ctrl: "Ctrl",
+      control: "Ctrl",
+      alt: "Alt",
+      option: "Alt",
+      shift: "Shift",
+      meta: "Meta",
+      cmd: "Meta",
+      command: "Meta"
+    });
+    function parseModifierTokens2(tokens) {
+      const modifiers = /* @__PURE__ */ new Set();
+      for (const part of tokens) {
+        const resolved = MODIFIER_ALIASES3[part.toLowerCase()];
+        if (!resolved) {
+          return null;
+        }
+        modifiers.add(resolved);
+      }
+      return modifiers;
+    }
+    function normalizeShortcutCombo2(raw) {
+      if (raw === "" || raw === null || raw === void 0) {
+        return "";
+      }
+      if (typeof raw !== "string") {
+        return null;
+      }
+      const text = raw.trim();
+      if (!text) {
+        return "";
+      }
+      const parts = text.split("+").map((part) => part.trim());
+      if (parts.some((part) => !part)) {
+        return null;
+      }
+      const mainRaw = parts.pop();
+      const modifiers = parseModifierTokens2(parts);
+      const mainKey = modifiers ? normalizeMainKeyToken2(mainRaw) : null;
+      if (!modifiers || !mainKey) {
+        return null;
+      }
+      const combo = formatComboParts2(modifiers, mainKey);
+      return FORBIDDEN_COMBOS2.has(combo) ? null : combo;
+    }
+    function modifiersFromEvent2(event) {
+      const mods = /* @__PURE__ */ new Set();
+      if (event.ctrlKey) {
+        mods.add("Ctrl");
+      }
+      if (event.altKey) {
+        mods.add("Alt");
+      }
+      if (event.shiftKey) {
+        mods.add("Shift");
+      }
+      if (event.metaKey) {
+        mods.add("Meta");
+      }
+      return mods;
+    }
+    function matchesShortcut(event, combo) {
+      if (!combo) {
+        return false;
+      }
+      const mainKey = keyTokenFromCode2(event.code || "") || normalizeMainKeyToken2(event.key || "");
+      if (!mainKey) {
+        return false;
+      }
+      const actual = formatComboParts2(modifiersFromEvent2(event), mainKey);
+      return actual === combo;
+    }
+    function resolveShortcuts2(settings) {
+      const raw = settings?.shortcuts;
+      const resolved = { ...DEFAULT_SHORTCUTS3 };
+      if (!raw || typeof raw !== "object") {
+        return resolved;
+      }
+      for (const action of SHORTCUT_ACTIONS3) {
+        if (Object.hasOwn(raw, action.id)) {
+          const normalized = normalizeShortcutCombo2(raw[action.id]);
+          if (normalized !== null) {
+            resolved[action.id] = normalized;
+          }
+        }
+      }
+      return resolved;
+    }
+    function formatShortcutDisplay2(combo) {
+      if (!combo) {
+        return "未绑定";
+      }
+      return combo.split("+").join(" + ");
+    }
     var MARK_START_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><path fill="currentColor" d="M5.5 4h2v14h-2V4zm3.5 1.5h7.8l-1.9 3.5 1.9 3.5H9V5.5z"/></svg>';
     var MARK_END_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><rect x="5" y="5" width="12" height="12" rx="2.5" fill="currentColor"/></svg>';
     var MARK_CANCEL_SVG = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display:block;flex:none;width:22px;height:22px;pointer-events:none"><path d="M7 7l8 8M15 7l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -8630,12 +8945,15 @@ FunASR 模型开源协议
         if (!this.markButton || !this.cancelMarkButton) {
           return;
         }
-        const nextSig = capturing ? "end" : "start";
-        if (this.markButton.dataset.markState !== nextSig) {
-          this.markButton.dataset.markState = nextSig;
+        const markKey = this.ctx.settings.shortcutsEnabled === false ? "" : resolveShortcuts2(this.ctx.settings).markToggle;
+        const keySuffix = markKey ? ` (${formatShortcutDisplay2(markKey)})` : "";
+        const nextState = capturing ? "end" : "start";
+        if (this.markButton.dataset.markState !== nextState || this.markButton.dataset.markKey !== markKey) {
+          this.markButton.dataset.markState = nextState;
+          this.markButton.dataset.markKey = markKey;
           this.markButton.dataset.capturing = String(capturing);
           this.markButton.innerHTML = capturing ? MARK_END_SVG : MARK_START_SVG;
-          this.markButton.title = capturing ? "标记广告终点并保存 (;)" : "标记广告起点 (;)";
+          this.markButton.title = capturing ? `标记广告终点并保存${keySuffix}` : `标记广告起点${keySuffix}`;
           this.markButton.setAttribute("aria-label", capturing ? "标记广告终点" : "标记广告起点");
           this.markButton.style.color = capturing ? "#ffb547" : "#fff";
           this.markButton.style.background = capturing ? "rgba(255,181,71,0.18)" : "transparent";
@@ -8679,24 +8997,34 @@ FunASR 模型开源协议
       isTrustedPlainKey(event) {
         return event.isTrusted && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey;
       }
+      tryHandleMarkToggle(event) {
+        if (!this.ctx.ref || this.ctx.settings.shortcutsEnabled === false) {
+          return false;
+        }
+        const markKey = resolveShortcuts2(this.ctx.settings).markToggle;
+        if (!markKey || !matchesShortcut(event, markKey)) {
+          return false;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          this.ctx.control({ action: "MARK_TOGGLE", route: this.ctx.ref.route, fromPlayer: true });
+        } catch (error) {
+          this.showMarkToast(error?.message || "打点未完成", true);
+        }
+        return true;
+      }
       onKeyDown = (event) => {
-        if (!this.ctx.ref || !this.isTrustedPlainKey(event)) {
+        if (!this.ctx.ref || !event.isTrusted || event.defaultPrevented) {
           return;
         }
         if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
           return;
         }
-        if (event.key === ";") {
-          event.preventDefault();
-          event.stopPropagation();
-          try {
-            this.ctx.control({ action: "MARK_TOGGLE", route: this.ctx.ref.route, fromPlayer: true });
-          } catch (error) {
-            this.showMarkToast(error?.message || "打点未完成", true);
-          }
+        if (this.tryHandleMarkToggle(event)) {
           return;
         }
-        if (event.key === "Escape" && this.ctx.pendingMarkStart !== null && !isDrawerOpen()) {
+        if (this.isTrustedPlainKey(event) && event.key === "Escape" && this.ctx.pendingMarkStart !== null && !isDrawerOpen()) {
           event.preventDefault();
           event.stopPropagation();
           this.ctx.control({ action: "MARK_CANCEL", route: this.ctx.ref.route, fromPlayer: true });
@@ -9082,16 +9410,22 @@ FunASR 模型开源协议
     function createRouteWatcher(ctx, deps) {
       return new RouteWatcherImpl(ctx, deps);
     }
+    function matchesLastSkip(ctx, index) {
+      if (!ctx.lastSkip || ctx.lastSkip.route !== ctx.ref?.route) {
+        return false;
+      }
+      return ctx.lastSkip.index === index || Boolean(ctx.lastSkip.indices?.includes(index));
+    }
     function applyDismiss(ctx, target, index, seekBack) {
       target.dismissed = true;
       ctx.ignored.add(index);
-      if (seekBack && ctx.lastSkip && ctx.lastSkip.route === ctx.ref?.route && ctx.lastSkip.index === index) {
+      if (seekBack && matchesLastSkip(ctx, index) && ctx.lastSkip) {
         const backTo = Math.max(0, ctx.lastSkip.from);
         ctx.lastSkip = null;
         if (ctx.video && !ctx.video.seeking) {
-          ctx.seekTo(backTo, "undo");
+          ctx.seekTo(backTo, "dismiss");
         }
-      } else if (ctx.lastSkip?.index === index) {
+      } else if (matchesLastSkip(ctx, index)) {
         ctx.lastSkip = null;
       }
       ctx.host.dataset.lastAction = "dismiss";
@@ -13018,14 +13352,24 @@ main > header,
       const player = video?.closest(".bpx-player-container");
       return player?.querySelector(".bpx-player-control-bottom-right, .bilibili-player-video-btn-right") || null;
     }
+    function isRecordingShortcut(target) {
+      return Boolean(target?.closest?.('[data-shortcut-recording="true"]'));
+    }
+    function handleEditableKeyDown(event, target) {
+      event.stopPropagation();
+      if (event.isTrusted && event.key === "Escape") {
+        event.preventDefault();
+        target?.blur?.();
+      }
+    }
     function handleShadowKeyDown(event, close) {
       const target = event.target;
-      if (isEditable(target)) {
+      if (isRecordingShortcut(target)) {
         event.stopPropagation();
-        if (event.isTrusted && event.key === "Escape") {
-          event.preventDefault();
-          target?.blur?.();
-        }
+        return;
+      }
+      if (isEditable(target)) {
+        handleEditableKeyDown(event, target);
         return;
       }
       if (event.isTrusted && event.key === "Escape") {
@@ -13064,7 +13408,7 @@ main > header,
         (rawEvent) => {
           const event = rawEvent;
           const target = event.target;
-          if (event.button === 0 && target?.closest?.("button") && !isEditable(target)) {
+          if (event.button === 0 && target?.closest?.("button") && !target.closest(".bs-shortcut-key") && !isEditable(target)) {
             event.preventDefault();
           }
           event.stopPropagation();
@@ -13272,6 +13616,357 @@ ${this.options.extraCss}</style>
 
   // extension/skip-notice.js
   (() => {
+    var SHORTCUT_ACTIONS3 = Object.freeze([
+      {
+        id: "skip",
+        label: "跳过当前广告",
+        desc: "处于已识别广告段内时立即跳过，非广告段不拦截",
+        defaultKey: "Enter"
+      },
+      {
+        id: "dismiss",
+        label: "不是广告",
+        desc: "刚跳过后标为非广告并跳回（提示条消失后仍有效），段内直接取消标记",
+        defaultKey: "Backspace"
+      },
+      {
+        id: "toggleAutoSkip",
+        label: "切换自动跳过",
+        desc: "一键开启或暂停自动跳过广告，无需打开右侧抽屉",
+        defaultKey: "Shift+S"
+      },
+      {
+        id: "markToggle",
+        label: "标记广告起止点",
+        desc: "快速打点标记广告开始与结束时间",
+        defaultKey: ";"
+      }
+    ]);
+    var DEFAULT_SHORTCUTS3 = Object.freeze({
+      skip: "Enter",
+      dismiss: "Backspace",
+      toggleAutoSkip: "Shift+S",
+      markToggle: ";"
+    });
+    var MODIFIER_ORDER2 = ["Ctrl", "Alt", "Shift", "Meta"];
+    var CODE_TO_KEY3 = Object.freeze({
+      Enter: "Enter",
+      NumpadEnter: "Enter",
+      Backspace: "Backspace",
+      Delete: "Delete",
+      Insert: "Insert",
+      Home: "Home",
+      End: "End",
+      PageUp: "PageUp",
+      PageDown: "PageDown",
+      Semicolon: ";",
+      Quote: "'",
+      BracketLeft: "[",
+      BracketRight: "]",
+      Backslash: "\\",
+      Comma: ",",
+      Period: ".",
+      Slash: "/",
+      Minus: "-",
+      Equal: "=",
+      Backquote: "`"
+    });
+    var NAMED_KEYS3 = Object.freeze({
+      enter: "Enter",
+      backspace: "Backspace",
+      delete: "Delete",
+      del: "Delete",
+      insert: "Insert",
+      home: "Home",
+      end: "End",
+      pageup: "PageUp",
+      pagedown: "PageDown"
+    });
+    var ALLOWED_PUNCTUATION2 = /* @__PURE__ */ new Set([";", "'", "[", "]", "\\", ",", ".", "/", "-", "=", "`"]);
+    var FORBIDDEN_COMBOS2 = /* @__PURE__ */ new Set([
+      "F5",
+      "F11",
+      "F12",
+      "Ctrl+R",
+      "Ctrl+W",
+      "Ctrl+T",
+      "Ctrl+N",
+      "Ctrl+L",
+      "Ctrl+C",
+      "Ctrl+V",
+      "Ctrl+X",
+      "Ctrl+A",
+      "Ctrl+F",
+      "Ctrl+P",
+      "Ctrl+S",
+      "Meta+R",
+      "Meta+W",
+      "Meta+T",
+      "Meta+N",
+      "Meta+L",
+      "Meta+C",
+      "Meta+V",
+      "Meta+X",
+      "Meta+A",
+      "Meta+F",
+      "Meta+P",
+      "Meta+S"
+    ]);
+    var KBD_SYMBOLS3 = Object.freeze({
+      Enter: "↵",
+      Backspace: "⌫",
+      Delete: "Del",
+      Insert: "Ins",
+      PageUp: "PgUp",
+      PageDown: "PgDn"
+    });
+    var MOD_KBD_PREFIX3 = Object.freeze({
+      Ctrl: "^",
+      Alt: "⌥",
+      Shift: "⇧",
+      Meta: "⌘"
+    });
+    function normalizeMainKeyToken2(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        return null;
+      }
+      const lower = trimmed.toLowerCase();
+      if (NAMED_KEYS3[lower]) {
+        return NAMED_KEYS3[lower];
+      }
+      if (/^f(?:[1-9]|1[0-2])$/i.test(trimmed)) {
+        return trimmed.toUpperCase();
+      }
+      if (/^[a-z]$/i.test(trimmed)) {
+        return trimmed.toUpperCase();
+      }
+      if (/^[0-9]$/.test(trimmed)) {
+        return trimmed;
+      }
+      if (ALLOWED_PUNCTUATION2.has(trimmed)) {
+        return trimmed;
+      }
+      return null;
+    }
+    function keyTokenFromCode2(code) {
+      if (!code) {
+        return null;
+      }
+      if (CODE_TO_KEY3[code]) {
+        return CODE_TO_KEY3[code];
+      }
+      if (/^Key[A-Z]$/.test(code)) {
+        return code.slice(3);
+      }
+      if (/^Digit[0-9]$/.test(code)) {
+        return code.slice(5);
+      }
+      if (/^F(?:[1-9]|1[0-2])$/.test(code)) {
+        return code;
+      }
+      return null;
+    }
+    function formatComboParts2(modifiers, mainKey) {
+      const ordered = MODIFIER_ORDER2.filter((mod) => modifiers.has(mod));
+      return ordered.length ? `${ordered.join("+")}+${mainKey}` : mainKey;
+    }
+    var MODIFIER_ALIASES3 = Object.freeze({
+      ctrl: "Ctrl",
+      control: "Ctrl",
+      alt: "Alt",
+      option: "Alt",
+      shift: "Shift",
+      meta: "Meta",
+      cmd: "Meta",
+      command: "Meta"
+    });
+    function parseModifierTokens2(tokens) {
+      const modifiers = /* @__PURE__ */ new Set();
+      for (const part of tokens) {
+        const resolved = MODIFIER_ALIASES3[part.toLowerCase()];
+        if (!resolved) {
+          return null;
+        }
+        modifiers.add(resolved);
+      }
+      return modifiers;
+    }
+    function normalizeShortcutCombo2(raw) {
+      if (raw === "" || raw === null || raw === void 0) {
+        return "";
+      }
+      if (typeof raw !== "string") {
+        return null;
+      }
+      const text = raw.trim();
+      if (!text) {
+        return "";
+      }
+      const parts = text.split("+").map((part) => part.trim());
+      if (parts.some((part) => !part)) {
+        return null;
+      }
+      const mainRaw = parts.pop();
+      const modifiers = parseModifierTokens2(parts);
+      const mainKey = modifiers ? normalizeMainKeyToken2(mainRaw) : null;
+      if (!modifiers || !mainKey) {
+        return null;
+      }
+      const combo = formatComboParts2(modifiers, mainKey);
+      return FORBIDDEN_COMBOS2.has(combo) ? null : combo;
+    }
+    function modifiersFromEvent2(event) {
+      const mods = /* @__PURE__ */ new Set();
+      if (event.ctrlKey) {
+        mods.add("Ctrl");
+      }
+      if (event.altKey) {
+        mods.add("Alt");
+      }
+      if (event.shiftKey) {
+        mods.add("Shift");
+      }
+      if (event.metaKey) {
+        mods.add("Meta");
+      }
+      return mods;
+    }
+    function matchesShortcut(event, combo) {
+      if (!combo) {
+        return false;
+      }
+      const mainKey = keyTokenFromCode2(event.code || "") || normalizeMainKeyToken2(event.key || "");
+      if (!mainKey) {
+        return false;
+      }
+      const actual = formatComboParts2(modifiersFromEvent2(event), mainKey);
+      return actual === combo;
+    }
+    function resolveShortcuts2(settings) {
+      const raw = settings?.shortcuts;
+      const resolved = { ...DEFAULT_SHORTCUTS3 };
+      if (!raw || typeof raw !== "object") {
+        return resolved;
+      }
+      for (const action of SHORTCUT_ACTIONS3) {
+        if (Object.hasOwn(raw, action.id)) {
+          const normalized = normalizeShortcutCombo2(raw[action.id]);
+          if (normalized !== null) {
+            resolved[action.id] = normalized;
+          }
+        }
+      }
+      return resolved;
+    }
+    function formatShortcutKbd(combo) {
+      if (!combo) {
+        return "";
+      }
+      const parts = combo.split("+");
+      const main = parts.pop();
+      const mainLabel = KBD_SYMBOLS3[main] || main;
+      if (!parts.length) {
+        return mainLabel;
+      }
+      return `${parts.map((mod) => MOD_KBD_PREFIX3[mod] || `${mod}+`).join("")}${mainLabel}`;
+    }
+    function findVideo() {
+      return Array.from(document.querySelectorAll(".bpx-player-container video")).filter((el) => el.getBoundingClientRect().width > 100).sort((a4, b) => {
+        const ar = a4.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        return br.width * br.height - ar.width * ar.height;
+      })[0] || null;
+    }
+    function findMountTarget() {
+      const video = findVideo();
+      return video?.closest(".bpx-player-video-area") || video?.closest(".bpx-player-container") || document.fullscreenElement || null;
+    }
+    function cleanBrand(brand) {
+      const text = String(brand || "").trim();
+      return text && text !== "广告" ? text : "";
+    }
+    function isEditableTarget(target) {
+      if (!target || target.nodeType !== 1) {
+        return false;
+      }
+      const el = target;
+      return Boolean(
+        el.isContentEditable || el.closest("input, textarea, select") || String(el.id || "").toLowerCase().includes("editable")
+      );
+    }
+    function computeMediaRemainingSec(model) {
+      const video = findVideo();
+      const rate = Math.max(0.25, Number(video?.playbackRate) || 1);
+      const current = Number.isFinite(video?.currentTime) ? video.currentTime : Number(model.segmentStart) || 0;
+      const left = Math.max(0, (Number(model.segmentEnd) || 0) - current) / rate;
+      return {
+        seconds: Math.max(1, Math.ceil(left)),
+        paused: Boolean(video?.paused)
+      };
+    }
+    function isDrawerOpen() {
+      return Boolean(
+        document.getElementById("biliskip-extension-panel") || document.getElementById("biliskip-userscript-panel")
+      );
+    }
+    function stopEvent(event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    function trySkipShortcut(event, combo, ctx) {
+      const player = ctx.snap.player;
+      if (!combo || !matchesShortcut(event, combo) || !player?.ready || !player.activeSegment) {
+        return false;
+      }
+      stopEvent(event);
+      ctx.runControl({ action: "skip" });
+      document.querySelector(".bpx-player-dm-input")?.blur?.();
+      return true;
+    }
+    function tryDismissShortcut(event, combo, ctx) {
+      const player = ctx.snap.player;
+      if (!combo || !matchesShortcut(event, combo) || !player?.ready) {
+        return false;
+      }
+      if (player.canUndo && player.lastSkip) {
+        stopEvent(event);
+        ctx.dismissSkip(player.lastSkip.id);
+        ctx.runControl({
+          action: "dismiss",
+          index: player.lastSkip.index,
+          indices: player.lastSkip.indices,
+          seekBack: true
+        });
+        ctx.showFlash("已标记不是广告并跳回");
+        return true;
+      }
+      if (player.activeSegment) {
+        stopEvent(event);
+        ctx.dismissSegment(`${ctx.snap.recordToken}:${player.activeSegment.index}`);
+        ctx.runControl({ action: "dismiss", index: player.activeSegment.index, seekBack: false });
+        ctx.showFlash("已标记不是广告");
+        return true;
+      }
+      return false;
+    }
+    function tryToggleAutoSkipShortcut(event, combo, ctx) {
+      if (!combo || !matchesShortcut(event, combo)) {
+        return false;
+      }
+      stopEvent(event);
+      const nextEnabled = !ctx.snap.settings?.autoSkip;
+      ctx.runControl({ action: "toggle" });
+      ctx.showFlash(nextEnabled ? "已开启自动跳过" : "已暂停自动跳过");
+      return true;
+    }
+    function dispatchPlayerShortcut(event, ctx) {
+      if (ctx.snap.settings?.shortcutsEnabled === false) {
+        return false;
+      }
+      const shortcuts = resolveShortcuts2(ctx.snap.settings);
+      return trySkipShortcut(event, shortcuts.skip, ctx) || tryDismissShortcut(event, shortcuts.dismiss, ctx) || tryToggleAutoSkipShortcut(event, shortcuts.toggleAutoSkip, ctx);
+    }
     function getPlayerCore() {
       return globalThis.BiliSkipPlayer;
     }
@@ -13320,6 +14015,15 @@ ${this.options.extraCss}</style>
 .notice-title.error {
   color: #fca5a5;
   max-width: 160px;
+}
+.notice-card[data-mode="flash"] {
+  height: 32px;
+  padding: 5px 11px;
+}
+.notice-card[data-mode="flash"] .notice-title {
+  max-width: 240px;
+  font-size: 12px;
+  font-weight: 500;
 }
 .notice-primary-btn {
   font: inherit;
@@ -13519,12 +14223,15 @@ ${this.options.extraCss}</style>
       title.className = model.error ? "notice-title error" : "notice-title";
       title.textContent = model.title;
       title.title = model.tooltip || model.title;
-      card.append(title, createActionButton(model.primary, "notice-primary-btn"));
+      card.append(title);
+      if (model.primary) {
+        card.append(createActionButton(model.primary, "notice-primary-btn"));
+      }
       if (model.secondary) {
         card.append(createActionButton(model.secondary, "notice-secondary-btn", ICON_DISMISS));
       }
       let timerBtn = null;
-      if (model.timerKind !== "none") {
+      if (model.timerKind !== "none" && model.mode !== "flash") {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "notice-timer";
@@ -13541,60 +14248,24 @@ ${this.options.extraCss}</style>
         timerBtn = btn;
         card.append(btn);
       }
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.className = "notice-close";
-      closeBtn.setAttribute("aria-label", "关闭提示");
-      closeBtn.textContent = "×";
-      closeBtn.addEventListener("click", (event) => {
-        if (event.isTrusted) {
-          event.stopPropagation();
-          model.onClose();
-        }
-      });
-      card.append(closeBtn);
+      if (model.mode !== "flash") {
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "notice-close";
+        closeBtn.setAttribute("aria-label", "关闭提示");
+        closeBtn.textContent = "×";
+        closeBtn.addEventListener("click", (event) => {
+          if (event.isTrusted) {
+            event.stopPropagation();
+            model.onClose();
+          }
+        });
+        card.append(closeBtn);
+      }
       return { card, timerBtn };
     }
     var SKIP_TOAST_MS = 4e3;
-    function findVideo() {
-      return Array.from(document.querySelectorAll(".bpx-player-container video")).filter((el) => el.getBoundingClientRect().width > 100).sort((a4, b) => {
-        const ar = a4.getBoundingClientRect();
-        const br = b.getBoundingClientRect();
-        return br.width * br.height - ar.width * ar.height;
-      })[0] || null;
-    }
-    function findMountTarget() {
-      const video = findVideo();
-      return video?.closest(".bpx-player-video-area") || video?.closest(".bpx-player-container") || document.fullscreenElement || null;
-    }
-    function cleanBrand(brand) {
-      const text = String(brand || "").trim();
-      return text && text !== "广告" ? text : "";
-    }
-    function isEditableTarget(target) {
-      if (!target || target.nodeType !== 1) {
-        return false;
-      }
-      const el = target;
-      return Boolean(
-        el.isContentEditable || el.closest("input, textarea, select") || String(el.id || "").toLowerCase().includes("editable")
-      );
-    }
-    function computeMediaRemainingSec(model) {
-      const video = findVideo();
-      const rate = Math.max(0.25, Number(video?.playbackRate) || 1);
-      const current = Number.isFinite(video?.currentTime) ? video.currentTime : Number(model.segmentStart) || 0;
-      const left = Math.max(0, (Number(model.segmentEnd) || 0) - current) / rate;
-      return {
-        seconds: Math.max(1, Math.ceil(left)),
-        paused: Boolean(video?.paused)
-      };
-    }
-    function isDrawerOpen() {
-      return Boolean(
-        document.getElementById("biliskip-extension-panel") || document.getElementById("biliskip-userscript-panel")
-      );
-    }
+    var FLASH_TOAST_MS = 2200;
     var SkipNoticeController = class {
       P = getPlayerCore();
       abort = new AbortController();
@@ -13609,6 +14280,9 @@ ${this.options.extraCss}</style>
       dismissedSkipId = 0;
       dismissedSegmentKey = "";
       dismissedErrorKey = "";
+      lastSeenSkipId = 0;
+      flashSeq = 0;
+      flashNotice = null;
       hovered = false;
       pinned = false;
       remainingMs = 0;
@@ -13711,26 +14385,27 @@ ${this.options.extraCss}</style>
         }
         const brand = cleanBrand(skip.brand);
         const span = this.formatRange(skip.start, skip.end);
+        const shortcutsEnabled = snap.settings?.shortcutsEnabled !== false;
+        const shortcuts = resolveShortcuts2(snap.settings);
+        const dismissKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.dismiss) : "";
         return {
           mode: "skipped",
-          key: `skip:${skip.id}`,
+          key: `skip:${skip.id}:${dismissKbd}`,
           timerKind: "countdown",
           countdownMs: SKIP_TOAST_MS,
           title: brand ? `已跳过 ${brand}` : "已跳过广告",
           tooltip: brand ? `已跳过 ${brand} ${span}` : `已跳过广告 ${span}`,
-          primary: {
-            label: "撤销跳过",
-            kbd: "↵",
-            onClick: () => {
-              this.dismissedSkipId = skip.id;
-              this.runControl({ action: "undo" });
-            }
-          },
           secondary: {
             label: "不是广告",
+            kbd: dismissKbd,
             onClick: () => {
               this.dismissedSkipId = skip.id;
-              this.runControl({ action: "dismiss", index: skip.index, seekBack: true });
+              this.runControl({
+                action: "dismiss",
+                index: skip.index,
+                indices: skip.indices,
+                seekBack: true
+              });
             }
           },
           onClose: () => {
@@ -13750,9 +14425,13 @@ ${this.options.extraCss}</style>
         }
         const brand = cleanBrand(seg.brand);
         const span = this.formatRange(seg.start, seg.end);
+        const shortcutsEnabled = snap.settings?.shortcutsEnabled !== false;
+        const shortcuts = resolveShortcuts2(snap.settings);
+        const skipKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.skip) : "";
+        const dismissKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.dismiss) : "";
         return {
           mode: "segment",
-          key: `seg:${segKey}`,
+          key: `seg:${segKey}:${skipKbd}:${dismissKbd}`,
           timerKind: "media",
           segmentEnd: seg.end,
           segmentStart: seg.start,
@@ -13760,13 +14439,14 @@ ${this.options.extraCss}</style>
           tooltip: brand ? `${brand} ${span}` : `恰饭广告 ${span}`,
           primary: {
             label: "跳过广告",
-            kbd: "↵",
+            kbd: skipKbd,
             onClick: () => {
               this.runControl({ action: "skip" });
             }
           },
           secondary: {
             label: "不是广告",
+            kbd: dismissKbd,
             onClick: () => {
               this.dismissedSegmentKey = segKey;
               this.runControl({ action: "dismiss", index: seg.index, seekBack: false });
@@ -13808,21 +14488,54 @@ ${this.options.extraCss}</style>
           }
         };
       }
+      showFlash = (text) => {
+        this.flashSeq += 1;
+        this.flashNotice = { id: this.flashSeq, text };
+        if (this.latest) {
+          this.render(this.latest);
+        }
+      };
+      computeFlashModel() {
+        if (!this.flashNotice) {
+          return null;
+        }
+        const flash = this.flashNotice;
+        return {
+          mode: "flash",
+          key: `flash:${flash.id}`,
+          timerKind: "countdown",
+          countdownMs: FLASH_TOAST_MS,
+          title: flash.text,
+          tooltip: flash.text,
+          onClose: () => {
+            if (this.flashNotice?.id === flash.id) {
+              this.flashNotice = null;
+            }
+            this.clearCard();
+            if (this.latest) {
+              this.render(this.latest);
+            }
+          }
+        };
+      }
       computeModel(snap) {
         if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
           return null;
         }
-        return this.computeSkippedModel(snap) || this.computeSegmentModel(snap) || this.computeErrorModel(snap);
+        return this.computeFlashModel() || this.computeSkippedModel(snap) || this.computeSegmentModel(snap) || this.computeErrorModel(snap);
       }
       startCountdown(model, timerBtn) {
         if (this.timer) {
           clearInterval(this.timer);
           this.timer = null;
         }
-        if (model.timerKind === "none" || !timerBtn) {
+        if (model.timerKind === "none") {
           return;
         }
         if (model.timerKind === "media") {
+          if (!timerBtn) {
+            return;
+          }
           const tickMedia = () => {
             if (this.destroyed) {
               this.clearCard();
@@ -13852,15 +14565,24 @@ ${this.options.extraCss}</style>
             model.onClose();
             return;
           }
-          const seconds = Math.max(1, Math.ceil(this.remainingMs / 1e3));
-          const state = this.pinned ? "stopped" : this.hovered ? "paused" : "running";
-          updateTimerUi(timerBtn, state, seconds);
+          if (timerBtn) {
+            const seconds = Math.max(1, Math.ceil(this.remainingMs / 1e3));
+            const state = this.pinned ? "stopped" : this.hovered ? "paused" : "running";
+            updateTimerUi(timerBtn, state, seconds);
+          }
         };
-        updateTimerUi(timerBtn, "running", Math.max(1, Math.ceil(this.remainingMs / 1e3)));
+        if (timerBtn) {
+          updateTimerUi(timerBtn, "running", Math.max(1, Math.ceil(this.remainingMs / 1e3)));
+        }
         this.timer = setInterval(tickCountdown, 100);
       }
       render = (snap) => {
         this.latest = snap;
+        const skipId = snap.player?.lastSkip?.id || 0;
+        if (skipId && skipId !== this.lastSeenSkipId) {
+          this.lastSeenSkipId = skipId;
+          this.flashNotice = null;
+        }
         if (this.destroyed) {
           return;
         }
@@ -13887,39 +14609,44 @@ ${this.options.extraCss}</style>
         this.wrap.replaceChildren(card);
         this.startCountdown(model, timerBtn);
       };
-      handleHotkeyAction(event, model) {
-        if (event.key === "Escape") {
+      isPlainEscape(event) {
+        return event.key === "Escape" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      }
+      getKeyDownSnapshot(event) {
+        if (this.destroyed || !event.isTrusted || event.defaultPrevented) {
+          return null;
+        }
+        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement) || isDrawerOpen()) {
+          return null;
+        }
+        const snap = this.latest;
+        if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
+          return null;
+        }
+        return snap;
+      }
+      onKeyDown = (event) => {
+        const snap = this.getKeyDownSnapshot(event);
+        if (!snap) {
+          return;
+        }
+        const model = this.computeModel(snap);
+        if (this.isPlainEscape(event) && model) {
           event.preventDefault();
           model.onClose();
           return;
         }
-        if (event.key === "Enter" && !event.shiftKey) {
-          if (model.mode === "skipped" || model.mode === "segment") {
-            event.preventDefault();
-            event.stopPropagation();
-            model.primary.onClick();
-            if (model.mode === "segment") {
-              document.querySelector(".bpx-player-dm-input")?.blur?.();
-            }
-          }
-          return;
-        }
-        if ((event.key === "Backspace" || event.key === "Z" && event.shiftKey) && model.mode === "skipped") {
-          event.preventDefault();
-          model.primary.onClick();
-        }
-      }
-      onKeyDown = (event) => {
-        if (this.destroyed || !event.isTrusted || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-          return;
-        }
-        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement) || isDrawerOpen()) {
-          return;
-        }
-        const model = this.computeModel(this.latest);
-        if (model) {
-          this.handleHotkeyAction(event, model);
-        }
+        dispatchPlayerShortcut(event, {
+          snap,
+          runControl: (payload) => this.runControl(payload),
+          dismissSkip: (skipId) => {
+            this.dismissedSkipId = skipId;
+          },
+          dismissSegment: (segKey) => {
+            this.dismissedSegmentKey = segKey;
+          },
+          showFlash: this.showFlash
+        });
       };
       destroy() {
         this.destroyed = true;
@@ -14906,6 +15633,300 @@ ${this.options.extraCss}</style>
     check2(valid, "音频内容与格式不匹配，请重新选择。");
   }
 
+  // src/core/shortcuts.ts
+  var SHORTCUT_ACTIONS = Object.freeze([
+    {
+      id: "skip",
+      label: "跳过当前广告",
+      desc: "处于已识别广告段内时立即跳过，非广告段不拦截",
+      defaultKey: "Enter"
+    },
+    {
+      id: "dismiss",
+      label: "不是广告",
+      desc: "刚跳过后标为非广告并跳回（提示条消失后仍有效），段内直接取消标记",
+      defaultKey: "Backspace"
+    },
+    {
+      id: "toggleAutoSkip",
+      label: "切换自动跳过",
+      desc: "一键开启或暂停自动跳过广告，无需打开右侧抽屉",
+      defaultKey: "Shift+S"
+    },
+    {
+      id: "markToggle",
+      label: "标记广告起止点",
+      desc: "快速打点标记广告开始与结束时间",
+      defaultKey: ";"
+    }
+  ]);
+  var DEFAULT_SHORTCUTS = Object.freeze({
+    skip: "Enter",
+    dismiss: "Backspace",
+    toggleAutoSkip: "Shift+S",
+    markToggle: ";"
+  });
+  var MODIFIER_ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
+  var MODIFIER_KEYS = /* @__PURE__ */ new Set(["Shift", "Control", "Alt", "Meta"]);
+  var CODE_TO_KEY = Object.freeze({
+    Enter: "Enter",
+    NumpadEnter: "Enter",
+    Backspace: "Backspace",
+    Delete: "Delete",
+    Insert: "Insert",
+    Home: "Home",
+    End: "End",
+    PageUp: "PageUp",
+    PageDown: "PageDown",
+    Semicolon: ";",
+    Quote: "'",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    Minus: "-",
+    Equal: "=",
+    Backquote: "`"
+  });
+  var NAMED_KEYS = Object.freeze({
+    enter: "Enter",
+    backspace: "Backspace",
+    delete: "Delete",
+    del: "Delete",
+    insert: "Insert",
+    home: "Home",
+    end: "End",
+    pageup: "PageUp",
+    pagedown: "PageDown"
+  });
+  var ALLOWED_PUNCTUATION = /* @__PURE__ */ new Set([";", "'", "[", "]", "\\", ",", ".", "/", "-", "=", "`"]);
+  var FORBIDDEN_UNMODIFIED = /* @__PURE__ */ new Set([
+    "Escape",
+    "Tab",
+    " ",
+    "Space",
+    "Spacebar",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight"
+  ]);
+  var FORBIDDEN_COMBOS = /* @__PURE__ */ new Set([
+    "F5",
+    "F11",
+    "F12",
+    "Ctrl+R",
+    "Ctrl+W",
+    "Ctrl+T",
+    "Ctrl+N",
+    "Ctrl+L",
+    "Ctrl+C",
+    "Ctrl+V",
+    "Ctrl+X",
+    "Ctrl+A",
+    "Ctrl+F",
+    "Ctrl+P",
+    "Ctrl+S",
+    "Meta+R",
+    "Meta+W",
+    "Meta+T",
+    "Meta+N",
+    "Meta+L",
+    "Meta+C",
+    "Meta+V",
+    "Meta+X",
+    "Meta+A",
+    "Meta+F",
+    "Meta+P",
+    "Meta+S"
+  ]);
+  var BILIBILI_NATIVE_KEYS = /* @__PURE__ */ new Set(["F", "W", "T", "D", "M", "Q", "E", "R", "L", "[", "]"]);
+  var KBD_SYMBOLS = Object.freeze({
+    Enter: "↵",
+    Backspace: "⌫",
+    Delete: "Del",
+    Insert: "Ins",
+    PageUp: "PgUp",
+    PageDown: "PgDn"
+  });
+  var MOD_KBD_PREFIX = Object.freeze({
+    Ctrl: "^",
+    Alt: "⌥",
+    Shift: "⇧",
+    Meta: "⌘"
+  });
+  function normalizeMainKeyToken(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return null;
+    }
+    const lower = trimmed.toLowerCase();
+    if (NAMED_KEYS[lower]) {
+      return NAMED_KEYS[lower];
+    }
+    if (/^f(?:[1-9]|1[0-2])$/i.test(trimmed)) {
+      return trimmed.toUpperCase();
+    }
+    if (/^[a-z]$/i.test(trimmed)) {
+      return trimmed.toUpperCase();
+    }
+    if (/^[0-9]$/.test(trimmed)) {
+      return trimmed;
+    }
+    if (ALLOWED_PUNCTUATION.has(trimmed)) {
+      return trimmed;
+    }
+    return null;
+  }
+  function keyTokenFromCode(code) {
+    if (!code) {
+      return null;
+    }
+    if (CODE_TO_KEY[code]) {
+      return CODE_TO_KEY[code];
+    }
+    if (/^Key[A-Z]$/.test(code)) {
+      return code.slice(3);
+    }
+    if (/^Digit[0-9]$/.test(code)) {
+      return code.slice(5);
+    }
+    if (/^F(?:[1-9]|1[0-2])$/.test(code)) {
+      return code;
+    }
+    return null;
+  }
+  function formatComboParts(modifiers, mainKey) {
+    const ordered = MODIFIER_ORDER.filter((mod) => modifiers.has(mod));
+    return ordered.length ? `${ordered.join("+")}+${mainKey}` : mainKey;
+  }
+  var MODIFIER_ALIASES = Object.freeze({
+    ctrl: "Ctrl",
+    control: "Ctrl",
+    alt: "Alt",
+    option: "Alt",
+    shift: "Shift",
+    meta: "Meta",
+    cmd: "Meta",
+    command: "Meta"
+  });
+  function parseModifierTokens(tokens) {
+    const modifiers = /* @__PURE__ */ new Set();
+    for (const part of tokens) {
+      const resolved = MODIFIER_ALIASES[part.toLowerCase()];
+      if (!resolved) {
+        return null;
+      }
+      modifiers.add(resolved);
+    }
+    return modifiers;
+  }
+  function normalizeShortcutCombo(raw) {
+    if (raw === "" || raw === null || raw === void 0) {
+      return "";
+    }
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const text = raw.trim();
+    if (!text) {
+      return "";
+    }
+    const parts = text.split("+").map((part) => part.trim());
+    if (parts.some((part) => !part)) {
+      return null;
+    }
+    const mainRaw = parts.pop();
+    const modifiers = parseModifierTokens(parts);
+    const mainKey = modifiers ? normalizeMainKeyToken(mainRaw) : null;
+    if (!modifiers || !mainKey) {
+      return null;
+    }
+    const combo = formatComboParts(modifiers, mainKey);
+    return FORBIDDEN_COMBOS.has(combo) ? null : combo;
+  }
+  function modifiersFromEvent(event) {
+    const mods = /* @__PURE__ */ new Set();
+    if (event.ctrlKey) {
+      mods.add("Ctrl");
+    }
+    if (event.altKey) {
+      mods.add("Alt");
+    }
+    if (event.shiftKey) {
+      mods.add("Shift");
+    }
+    if (event.metaKey) {
+      mods.add("Meta");
+    }
+    return mods;
+  }
+  function shortcutFromEvent(event) {
+    if (MODIFIER_KEYS.has(event.key)) {
+      return { ok: false, reason: "请配合普通按键一起按下" };
+    }
+    const mods = modifiersFromEvent(event);
+    if (mods.size === 0 && FORBIDDEN_UNMODIFIED.has(event.key)) {
+      return { ok: false, reason: "该按键保留给播放器或页面导航，无法绑定" };
+    }
+    const mainKey = keyTokenFromCode(event.code || "") || normalizeMainKeyToken(event.key || "");
+    if (!mainKey) {
+      return { ok: false, reason: "暂不支持该按键，请换用字母、数字、常用符号或 Enter / Backspace" };
+    }
+    const combo = formatComboParts(mods, mainKey);
+    if (FORBIDDEN_COMBOS.has(combo)) {
+      return { ok: false, reason: `${formatShortcutDisplay(combo)} 为浏览器保留快捷键，无法绑定` };
+    }
+    const warning = mods.size === 0 && BILIBILI_NATIVE_KEYS.has(mainKey) ? `${mainKey} 为 B 站常用播放热键，可能会产生冲突` : void 0;
+    return { ok: true, combo, warning };
+  }
+  function resolveShortcuts(settings) {
+    const raw = settings?.shortcuts;
+    const resolved = { ...DEFAULT_SHORTCUTS };
+    if (!raw || typeof raw !== "object") {
+      return resolved;
+    }
+    for (const action of SHORTCUT_ACTIONS) {
+      if (Object.hasOwn(raw, action.id)) {
+        const normalized = normalizeShortcutCombo(raw[action.id]);
+        if (normalized !== null) {
+          resolved[action.id] = normalized;
+        }
+      }
+    }
+    return resolved;
+  }
+  function validateShortcutSettings(input, check2) {
+    if (input === void 0 || input === null) {
+      return { ...DEFAULT_SHORTCUTS };
+    }
+    check2(typeof input === "object" && !Array.isArray(input), "快捷键配置格式异常。");
+    const record = input;
+    const result = { ...DEFAULT_SHORTCUTS };
+    const used = /* @__PURE__ */ new Map();
+    for (const action of SHORTCUT_ACTIONS) {
+      const raw = Object.hasOwn(record, action.id) ? record[action.id] : action.defaultKey;
+      const normalized = normalizeShortcutCombo(raw);
+      check2(normalized !== null, `「${action.label}」快捷键格式无效或为系统保留键。`);
+      const combo = normalized;
+      if (combo) {
+        const conflictLabel = used.get(combo);
+        check2(!conflictLabel, `快捷键 ${formatShortcutDisplay(combo)} 与「${conflictLabel}」重复。`);
+        used.set(combo, action.label);
+      }
+      result[action.id] = combo;
+    }
+    return result;
+  }
+  function formatShortcutDisplay(combo) {
+    if (!combo) {
+      return "未绑定";
+    }
+    return combo.split("+").join(" + ");
+  }
+
   // src/core/ad-instructions.ts
   var INSTRUCTIONS = String.raw`你负责识别视频中明显的商业广告植入。
 
@@ -14963,7 +15984,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // src/core/constants.ts
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.3.1";
+  var BUILD_VERSION = "1.4.0";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -14988,6 +16009,8 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     consent: false,
     autoAnalyze: false,
     autoSkip: false,
+    shortcutsEnabled: true,
+    shortcuts: DEFAULT_SHORTCUTS,
     asrEnabled: false,
     asrProvider: "local",
     asrApiUrl: "",
@@ -16293,6 +17316,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       "consent",
       "autoAnalyze",
       "autoSkip",
+      "shortcutsEnabled",
       "gatewayNoKey",
       "asrApiNoKey",
       "sharedRead",
@@ -16329,6 +17353,10 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     );
     return {
       ...settings,
+      shortcuts: validateShortcutSettings(
+        settings.shortcuts,
+        (condition, message) => assert(condition, "SETTINGS", message)
+      ),
       ...validatePetSettings(input, (condition, message) => assert(condition, "SETTINGS", message))
     };
   }
@@ -21709,7 +22737,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   };
 
   // src/ui/settings/settings.css
-  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-deepseek: #7a94ff;\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-deepseek: #4d6bfe;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: flex;\n  gap: 2px;\n  padding: 5px 8px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  flex: 1 1 0;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 2px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-protocol-group {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-protocol-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 29px;\n  padding: 0 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-protocol-btn:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-protocol-btn[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-endpoint-group {\n  order: 0;\n}\n\n.bs-endpoint-group.is-collapsed-tail {\n  order: 3;\n}\n\n.bs-endpoint-direct {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n}\n\n.bs-disclosure-toggle {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  width: 100%;\n  padding: 7px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-disclosure-toggle:hover {\n  background: var(--s-btn);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-disclosure-left {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.bs-disclosure-chevron {\n  width: 13px;\n  height: 13px;\n  flex: none;\n  transition: transform 140ms ease;\n}\n\n.bs-disclosure-toggle[aria-expanded="true"] .bs-disclosure-chevron {\n  transform: rotate(90deg);\n}\n\n.bs-disclosure-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-disclosure-body {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  margin-top: 8px;\n  padding: 10px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
+  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-deepseek: #7a94ff;\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-deepseek: #4d6bfe;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: grid;\n  grid-template-columns: repeat(6, minmax(0, 1fr));\n  gap: 2px;\n  padding: 5px 6px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 1px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 10.5px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-protocol-group {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-protocol-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 29px;\n  padding: 0 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-protocol-btn:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-protocol-btn[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-endpoint-group {\n  order: 0;\n}\n\n.bs-endpoint-group.is-collapsed-tail {\n  order: 3;\n}\n\n.bs-endpoint-direct {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n}\n\n.bs-disclosure-toggle {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  width: 100%;\n  padding: 7px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-disclosure-toggle:hover {\n  background: var(--s-btn);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-disclosure-left {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.bs-disclosure-chevron {\n  width: 13px;\n  height: 13px;\n  flex: none;\n  transition: transform 140ms ease;\n}\n\n.bs-disclosure-toggle[aria-expanded="true"] .bs-disclosure-chevron {\n  transform: rotate(90deg);\n}\n\n.bs-disclosure-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-disclosure-body {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  margin-top: 8px;\n  padding: 10px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n/* Shortcut Recorder Block */\n.bs-shortcut-block {\n  margin-top: 2px;\n}\n\n.bs-shortcut-head {\n  border-bottom: 0;\n  padding-bottom: 8px;\n}\n\n.bs-shortcut-list {\n  border: 1px solid var(--s-border);\n  border-radius: 8px;\n  background: var(--s-hover);\n  overflow: hidden;\n}\n\n.bs-shortcut-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-shortcut-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-shortcut-label {\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  line-height: 1.35;\n}\n\n.bs-shortcut-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.bs-shortcut-key {\n  min-width: 88px;\n  height: 28px;\n  padding: 0 10px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 6px;\n  background: var(--s-input);\n  color: var(--s-ink);\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    border-color 120ms ease,\n    background-color 120ms ease,\n    color 120ms ease,\n    box-shadow 120ms ease;\n}\n\n.bs-shortcut-key:hover:not(:disabled) {\n  border-color: var(--s-accent);\n  background: var(--s-surface);\n}\n\n.bs-shortcut-key[data-empty="true"] {\n  font-family: inherit;\n  font-weight: 500;\n  color: var(--s-muted);\n}\n\n.bs-shortcut-key[data-recording="true"] {\n  font-family: inherit;\n  border-color: var(--s-accent);\n  background: var(--s-accent-soft);\n  color: var(--s-accent-text);\n  box-shadow: 0 0 0 2px var(--s-accent-border);\n}\n\n.bs-shortcut-key:disabled {\n  cursor: not-allowed;\n}\n\n.bs-shortcut-clear {\n  width: 24px;\n  height: 28px;\n  padding: 0;\n  border: 1px solid transparent;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-muted);\n  font: inherit;\n  font-size: 15px;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-shortcut-clear:hover:not(:disabled) {\n  background: var(--s-active);\n  color: var(--s-ink);\n}\n\n.is-drawer .bs-shortcut-row {\n  padding: 8px 10px;\n  gap: 8px;\n}\n\n.is-drawer .bs-shortcut-key {\n  min-width: 74px;\n  padding: 0 8px;\n  font-size: 11px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
 
   // extension/pet-settings.css
   var pet_settings_default = `.pet-preferences {
@@ -23009,7 +24037,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     {
       id: "general",
       label: "常规与跳过",
-      sub: "最常用的识别、跳过与外观设置",
+      sub: "最常用的识别、跳过、快捷键与外观设置",
       icon: "M3 4.5l5 3.5-5 3.5v-7zm6 0l5 3.5-5 3.5v-7z"
     },
     {
@@ -23019,22 +24047,28 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       icon: "M8 1.5l1.8 4.2 4.7.4-3.6 3.1 1.1 4.6L8 11.4l-4 2.4 1.1-4.6L1.5 6.1l4.7-.4L8 1.5z"
     },
     {
-      id: "assist",
-      label: "共享与转写",
-      sub: "复用社区缓存或处理无字幕视频",
+      id: "shared",
+      label: "共享缓存",
+      sub: "复用社区已有标记与自定义共享服务",
       icon: "M4.5 12.5h7.2a2.8 2.8 0 0 0 .3-5.6A4 4 0 0 0 4.3 5.7 3.2 3.2 0 0 0 4.5 12.5z"
     },
     {
-      id: "pet",
-      label: "桌宠挂件",
-      sub: "播放器角落的可选陪伴提示",
-      icon: "M5 5.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-5.5 5c.7.9 1.6 1.3 2.5 1.3s1.8-.4 2.5-1.3"
+      id: "asr",
+      label: "语音转写",
+      sub: "无字幕视频的本地离线或在线接口转写",
+      icon: "M8 2a2.5 2.5 0 0 0-2.5 2.5v3a2.5 2.5 0 0 0 5 0v-3A2.5 2.5 0 0 0 8 2zm-4.2 5.5a.7.7 0 0 1 1.4 0 2.8 2.8 0 0 0 5.6 0 .7.7 0 0 1 1.4 0 4.2 4.2 0 0 1-3.5 4.14V13h1.8a.7.7 0 0 1 0 1.4h-5a.7.7 0 0 1 0-1.4h1.8v-1.36a4.2 4.2 0 0 1-3.5-4.14z"
     },
     {
       id: "cache",
       label: "本地记录",
       sub: "查看和管理已缓存的视频广告标记",
       icon: "M3 4.2C3 3 5.2 2 8 2s5 1 5 2.2v7.6C13 13 10.8 14 8 14s-5-1-5-2.2V4.2z"
+    },
+    {
+      id: "pet",
+      label: "桌宠挂件",
+      sub: "播放器角落的可选陪伴提示",
+      icon: "M5 5.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-5.5 5c.7.9 1.6 1.3 2.5 1.3s1.8-.4 2.5-1.3"
     }
   ];
   var ICON_GITHUB = "M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656";
@@ -23178,6 +24212,97 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     );
   }
 
+  // extension/lib/shortcuts.js
+  var SHORTCUT_ACTIONS2 = Object.freeze([
+    {
+      id: "skip",
+      label: "跳过当前广告",
+      desc: "处于已识别广告段内时立即跳过，非广告段不拦截",
+      defaultKey: "Enter"
+    },
+    {
+      id: "dismiss",
+      label: "不是广告",
+      desc: "刚跳过后标为非广告并跳回（提示条消失后仍有效），段内直接取消标记",
+      defaultKey: "Backspace"
+    },
+    {
+      id: "toggleAutoSkip",
+      label: "切换自动跳过",
+      desc: "一键开启或暂停自动跳过广告，无需打开右侧抽屉",
+      defaultKey: "Shift+S"
+    },
+    {
+      id: "markToggle",
+      label: "标记广告起止点",
+      desc: "快速打点标记广告开始与结束时间",
+      defaultKey: ";"
+    }
+  ]);
+  var DEFAULT_SHORTCUTS2 = Object.freeze({
+    skip: "Enter",
+    dismiss: "Backspace",
+    toggleAutoSkip: "Shift+S",
+    markToggle: ";"
+  });
+  var CODE_TO_KEY2 = Object.freeze({
+    Enter: "Enter",
+    NumpadEnter: "Enter",
+    Backspace: "Backspace",
+    Delete: "Delete",
+    Insert: "Insert",
+    Home: "Home",
+    End: "End",
+    PageUp: "PageUp",
+    PageDown: "PageDown",
+    Semicolon: ";",
+    Quote: "'",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    Minus: "-",
+    Equal: "=",
+    Backquote: "`"
+  });
+  var NAMED_KEYS2 = Object.freeze({
+    enter: "Enter",
+    backspace: "Backspace",
+    delete: "Delete",
+    del: "Delete",
+    insert: "Insert",
+    home: "Home",
+    end: "End",
+    pageup: "PageUp",
+    pagedown: "PageDown"
+  });
+  var KBD_SYMBOLS2 = Object.freeze({
+    Enter: "↵",
+    Backspace: "⌫",
+    Delete: "Del",
+    Insert: "Ins",
+    PageUp: "PgUp",
+    PageDown: "PgDn"
+  });
+  var MOD_KBD_PREFIX2 = Object.freeze({
+    Ctrl: "^",
+    Alt: "⌥",
+    Shift: "⇧",
+    Meta: "⌘"
+  });
+  var MODIFIER_ALIASES2 = Object.freeze({
+    ctrl: "Ctrl",
+    control: "Ctrl",
+    alt: "Alt",
+    option: "Alt",
+    shift: "Shift",
+    meta: "Meta",
+    cmd: "Meta",
+    command: "Meta"
+  });
+
   // extension/lib/ad-instructions.js
   var INSTRUCTIONS2 = String.raw`你负责识别视频中明显的商业广告植入。
 
@@ -23234,7 +24359,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
   // extension/lib/constants.js
-  var BUILD_VERSION2 = "1.3.1";
+  var BUILD_VERSION2 = "1.4.0";
   var DEFAULT_SHARED_URL2 = "https://biliskipad.bakapiano.com";
   var MAX_BYTES2 = 4 * 1024 * 1024;
   var BILIBILI_PAGE_MATCHES2 = Object.freeze([
@@ -23257,6 +24382,8 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     consent: false,
     autoAnalyze: false,
     autoSkip: false,
+    shortcutsEnabled: true,
+    shortcuts: DEFAULT_SHORTCUTS2,
     asrEnabled: false,
     asrProvider: "local",
     asrApiUrl: "",
@@ -26505,275 +27632,24 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     ] });
   }
 
-  // src/ui/settings/sections/AssistSection.tsx
+  // src/ui/settings/sections/AsrSection.tsx
   var CONCURRENCY_OPTIONS = [1, 2, 4, 6, 8];
-  function SharedServerFields(props) {
-    const {
-      isDrawer,
-      adapter,
-      settings,
-      readyRef,
-      savePatch,
-      sharedUrlInput,
-      setSharedUrlInput,
-      sharedTokenInput,
-      setSharedTokenInput
-    } = props;
-    if (isDrawer) {
-      return null;
-    }
+  function AsrSection({
+    hidden,
+    isDrawer,
+    adapter,
+    settings,
+    setSettings,
+    readyRef,
+    asr,
+    onToggle,
+    savePatch,
+    onCheckAsrResources,
+    setNoticeState
+  }) {
+    const [showAdvanced, setShowAdvanced] = s2(false);
     const localOnly = Boolean(settings.localOnly);
-    return /* @__PURE__ */ a2($, { children: [
-      /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "10px" }, children: [
-        /* @__PURE__ */ a2("label", { for: "shared-url", children: "自定义共享服务地址" }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: "shared-url",
-            type: "url",
-            class: "bs-input",
-            disabled: localOnly,
-            placeholder: "https://biliskipad.bakapiano.com",
-            value: sharedUrlInput,
-            onInput: (e3) => setSharedUrlInput(e3.currentTarget.value),
-            onChange: (e3) => {
-              if (!e3.isTrusted || !readyRef.current) {
-                return;
-              }
-              const raw = e3.currentTarget.value.trim();
-              void savePatch("sharedBaseUrl", async () => {
-                const origin = sharedOrigin2(raw);
-                if (adapter.authorizeShared && !await adapter.authorizeShared(origin)) {
-                  throw new Error("共享域名授权尚未完成，请重试");
-                }
-                return { settings: { sharedBaseUrl: origin } };
-              });
-            }
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "10px" }, children: [
-        /* @__PURE__ */ a2("label", { for: "shared-token", children: "共享服务访问令牌（可选）" }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: "shared-token",
-            type: "password",
-            class: "bs-input",
-            disabled: localOnly,
-            autocomplete: "off",
-            placeholder: settings.hasSharedToken ? "共享令牌已配置，留空保留" : "可选，与 DeepSeek Key 独立",
-            value: sharedTokenInput,
-            onInput: (e3) => setSharedTokenInput(e3.currentTarget.value),
-            onChange: (e3) => {
-              if (!e3.isTrusted || !readyRef.current) {
-                return;
-              }
-              const val = e3.currentTarget.value.trim();
-              if (!val) {
-                return;
-              }
-              void savePatch(
-                "sharedToken",
-                async () => ({ settings: {}, sharedToken: val }),
-                () => setSharedTokenInput("")
-              );
-            }
-          }
-        )
-      ] })
-    ] });
-  }
-  function AdvancedAssistBox(props) {
-    const {
-      isDrawer,
-      adapter,
-      settings,
-      setSettings,
-      readyRef,
-      asr,
-      showAdvanced,
-      onToggle,
-      savePatch,
-      thresholdRef,
-      thresholdInput,
-      setThresholdInput,
-      onNumberChange
-    } = props;
-    const localOnly = Boolean(settings.localOnly);
-    return /* @__PURE__ */ a2("div", { class: "bs-adv-box", hidden: !showAdvanced, children: [
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "上传转写字幕用于准确度评估" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "独立于广告标记上传" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: isDrawer ? "setting-asrUpload" : "asr-upload",
-            type: "checkbox",
-            role: "switch",
-            class: "bs-switch",
-            disabled: localOnly,
-            checked: Boolean(settings.asrUpload),
-            onChange: onToggle("asrUpload")
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "转写 CPU 并发数" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "每路约占 512 MB 内存" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "select",
-          {
-            id: "asr-concurrency",
-            class: "bs-input",
-            style: { width: "84px" },
-            disabled: asr.asrPaused,
-            value: String(settings.asrConcurrency ?? 2),
-            onChange: (e3) => {
-              if (!e3.isTrusted || !readyRef.current) {
-                return;
-              }
-              const num = Number(e3.currentTarget.value);
-              setSettings((prev) => ({ ...prev, asrConcurrency: num }));
-              void savePatch("asrConcurrency", async () => ({ settings: { asrConcurrency: num } }));
-            },
-            children: CONCURRENCY_OPTIONS.map((num) => /* @__PURE__ */ a2("option", { value: String(num), children: num }, num))
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "模型下载源" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "校验 SHA-256 后跨源复用" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "select",
-          {
-            id: "model-source",
-            ref: asr.modelSourceRef,
-            class: "bs-input",
-            style: { width: "148px" },
-            disabled: asr.asrPaused,
-            value: settings.asrModelSource || "biliskip",
-            onChange: (e3) => {
-              if (!e3.isTrusted || !readyRef.current) {
-                return;
-              }
-              const val = e3.currentTarget.value;
-              setSettings((prev) => ({ ...prev, asrModelSource: val }));
-              void savePatch("asrModelSource", async () => {
-                if (adapter.beforeModelDownload) {
-                  await adapter.beforeModelDownload(val);
-                }
-                return { settings: { asrModelSource: val } };
-              });
-            },
-            children: [
-              /* @__PURE__ */ a2("option", { value: "biliskip", children: "BiliSkip 本站" }),
-              /* @__PURE__ */ a2("option", { value: "hf-mirror", children: "HF-Mirror 镜像" }),
-              /* @__PURE__ */ a2("option", { value: "huggingface", children: "Hugging Face 原站" })
-            ]
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2(SharedServerFields, { ...props }),
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "旧版缓存自评分阈值" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "仅用于兼容旧版共享缓存（0.75 至 1.00）" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: isDrawer ? "confidence" : "threshold",
-            ref: thresholdRef,
-            type: "number",
-            class: "bs-num",
-            min: "0.75",
-            max: "1",
-            step: "0.01",
-            required: true,
-            disabled: localOnly,
-            value: thresholdInput,
-            onInput: (e3) => setThresholdInput(e3.currentTarget.value),
-            onChange: onNumberChange("confidenceThreshold", thresholdRef, 0.75, 1)
-          }
-        )
-      ] })
-    ] });
-  }
-  function AssistSection(props) {
-    const {
-      hidden,
-      isDrawer,
-      settings,
-      asr,
-      showAdvanced,
-      onToggleAdvanced,
-      onToggle,
-      onCheckAsrResources,
-      setNoticeState
-    } = props;
-    const localOnly = Boolean(settings.localOnly);
-    return /* @__PURE__ */ a2("section", { id: "assist-section", hidden, children: [
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "查询线上共享缓存" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "优先复用社区已有标记，命中时无需调用 AI 模型" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: isDrawer ? "setting-sharedRead" : "shared-read",
-            type: "checkbox",
-            role: "switch",
-            class: "bs-switch",
-            disabled: localOnly,
-            checked: Boolean(settings.sharedRead),
-            onChange: onToggle("sharedRead")
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "允许上传广告标记" }),
-          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "将通过校验的广告区间分享给其他用户（仅上传时间段与模型名）" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: isDrawer ? "setting-sharedUpload" : "shared-upload",
-            type: "checkbox",
-            role: "switch",
-            class: "bs-switch",
-            disabled: localOnly,
-            checked: Boolean(settings.sharedUpload),
-            onChange: onToggle("sharedUpload")
-          }
-        )
-      ] }),
-      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
-        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
-          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "识别完成后自动上传" }),
-          /* @__PURE__ */ a2("div", { id: "auto-upload-hint", class: "bs-row-desc", children: localOnly ? "当前结果仅保存在本机" : settings.sharedUpload ? "先保存在本机，再自动提交到共享缓存" : "需先开启「允许上传广告标记」" })
-        ] }),
-        /* @__PURE__ */ a2(
-          "input",
-          {
-            id: isDrawer ? "setting-autoUpload" : "auto-upload",
-            type: "checkbox",
-            role: "switch",
-            class: "bs-switch",
-            disabled: !settings.sharedUpload || localOnly,
-            checked: Boolean(settings.autoUpload),
-            onChange: onToggle("autoUpload")
-          }
-        )
-      ] }),
+    return /* @__PURE__ */ a2("section", { id: "asr-section", hidden, children: [
       /* @__PURE__ */ a2(
         AsrCard,
         {
@@ -26789,18 +27665,100 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
         /* @__PURE__ */ a2(
           "button",
           {
+            id: "asr-advanced-toggle",
             type: "button",
             class: "bs-btn bs-btn-sm bs-btn-ghost",
             "aria-expanded": showAdvanced ? "true" : "false",
             onClick: (e3) => {
               if (e3.isTrusted) {
-                onToggleAdvanced();
+                setShowAdvanced((prev) => !prev);
               }
             },
-            children: showAdvanced ? "收起高级选项" : "展开高级选项（共享域名、转写并发、下载源与旧版阈值）"
+            children: showAdvanced ? "收起高级选项" : "展开高级选项（转写并发、下载源与字幕上传）"
           }
         ),
-        /* @__PURE__ */ a2(AdvancedAssistBox, { ...props })
+        /* @__PURE__ */ a2("div", { class: "bs-adv-box", hidden: !showAdvanced, children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+            /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+              /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "上传转写字幕用于准确度评估" }),
+              /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "独立于广告标记上传" })
+            ] }),
+            /* @__PURE__ */ a2(
+              "input",
+              {
+                id: isDrawer ? "setting-asrUpload" : "asr-upload",
+                type: "checkbox",
+                role: "switch",
+                class: "bs-switch",
+                disabled: localOnly,
+                checked: Boolean(settings.asrUpload),
+                onChange: onToggle("asrUpload")
+              }
+            )
+          ] }),
+          /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+            /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+              /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "转写 CPU 并发数" }),
+              /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "每路约占 512 MB 内存" })
+            ] }),
+            /* @__PURE__ */ a2(
+              "select",
+              {
+                id: "asr-concurrency",
+                class: "bs-input",
+                style: { width: "84px" },
+                disabled: asr.asrPaused,
+                value: String(settings.asrConcurrency ?? 2),
+                onChange: (e3) => {
+                  if (!e3.isTrusted || !readyRef.current) {
+                    return;
+                  }
+                  const num = Number(e3.currentTarget.value);
+                  setSettings((prev) => ({ ...prev, asrConcurrency: num }));
+                  void savePatch("asrConcurrency", async () => ({
+                    settings: { asrConcurrency: num }
+                  }));
+                },
+                children: CONCURRENCY_OPTIONS.map((num) => /* @__PURE__ */ a2("option", { value: String(num), children: num }, num))
+              }
+            )
+          ] }),
+          /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+            /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+              /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "模型下载源" }),
+              /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "校验 SHA-256 后跨源复用" })
+            ] }),
+            /* @__PURE__ */ a2(
+              "select",
+              {
+                id: "model-source",
+                ref: asr.modelSourceRef,
+                class: "bs-input",
+                style: { width: "148px" },
+                disabled: asr.asrPaused,
+                value: settings.asrModelSource || "biliskip",
+                onChange: (e3) => {
+                  if (!e3.isTrusted || !readyRef.current) {
+                    return;
+                  }
+                  const val = e3.currentTarget.value;
+                  setSettings((prev) => ({ ...prev, asrModelSource: val }));
+                  void savePatch("asrModelSource", async () => {
+                    if (adapter.beforeModelDownload) {
+                      await adapter.beforeModelDownload(val);
+                    }
+                    return { settings: { asrModelSource: val } };
+                  });
+                },
+                children: [
+                  /* @__PURE__ */ a2("option", { value: "biliskip", children: "BiliSkip 本站" }),
+                  /* @__PURE__ */ a2("option", { value: "hf-mirror", children: "HF-Mirror 镜像" }),
+                  /* @__PURE__ */ a2("option", { value: "huggingface", children: "Hugging Face 原站" })
+                ]
+              }
+            )
+          ] })
+        ] })
       ] })
     ] });
   }
@@ -26990,6 +27948,214 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     ] });
   }
 
+  // src/ui/settings/components/ShortcutSettingsCard.tsx
+  function isDefaultShortcuts(map) {
+    return SHORTCUT_ACTIONS.every((action) => map[action.id] === DEFAULT_SHORTCUTS[action.id]);
+  }
+  function findConflictLabel(map, targetAction, combo) {
+    if (!combo) {
+      return null;
+    }
+    const conflict = SHORTCUT_ACTIONS.find(
+      (item) => item.id !== targetAction && map[item.id] === combo
+    );
+    return conflict ? conflict.label : null;
+  }
+  var STANDALONE_MODIFIERS = /* @__PURE__ */ new Set(["Shift", "Control", "Alt", "Meta"]);
+  function useShortcutRecorder(params) {
+    const latestRef = _2(params);
+    latestRef.current = params;
+    d2(() => {
+      if (!params.recordingId) {
+        return;
+      }
+      const doc = latestRef.current.blockRef.current?.ownerDocument || document;
+      const onCaptureKeyDown = (rawEvent) => {
+        const cur = latestRef.current;
+        if (!cur.recordingId) {
+          return;
+        }
+        rawEvent.preventDefault();
+        rawEvent.stopImmediatePropagation?.();
+        rawEvent.stopPropagation();
+        if (!rawEvent.isTrusted) {
+          return;
+        }
+        if (rawEvent.key === "Escape") {
+          cur.setRecordingId(null);
+          cur.recordingBtnRef.current?.blur?.();
+          return;
+        }
+        if (STANDALONE_MODIFIERS.has(rawEvent.key)) {
+          return;
+        }
+        const result = shortcutFromEvent(rawEvent);
+        if (!result.ok) {
+          cur.setNoticeState({ text: result.reason, error: true });
+          return;
+        }
+        const conflict = findConflictLabel(cur.shortcuts, cur.recordingId, result.combo);
+        if (conflict) {
+          cur.setNoticeState({
+            text: `快捷键 ${formatShortcutDisplay(result.combo)} 已被「${conflict}」占用`,
+            error: true
+          });
+          return;
+        }
+        const targetAction = cur.recordingId;
+        cur.setRecordingId(null);
+        cur.recordingBtnRef.current?.blur?.();
+        cur.commitShortcuts({ ...cur.shortcuts, [targetAction]: result.combo });
+        if (result.warning) {
+          cur.setNoticeState({ text: result.warning, error: false });
+        }
+      };
+      doc.addEventListener("keydown", onCaptureKeyDown, true);
+      return () => {
+        doc.removeEventListener("keydown", onCaptureKeyDown, true);
+      };
+    }, [params.recordingId]);
+  }
+  function ShortcutSettingsCard({
+    isDrawer,
+    settings,
+    setSettings,
+    readyRef,
+    onToggle,
+    savePatch,
+    setNoticeState
+  }) {
+    const [recordingId, setRecordingId] = s2(null);
+    const blockRef = _2(null);
+    const recordingBtnRef = _2(null);
+    const enabled = settings.shortcutsEnabled !== false;
+    const shortcuts = resolveShortcuts(settings);
+    const atDefault = isDefaultShortcuts(shortcuts);
+    const commitShortcuts = (nextMap) => {
+      setSettings((prev) => ({ ...prev, shortcuts: nextMap }));
+      void savePatch("shortcuts", async () => ({ settings: { shortcuts: nextMap } }));
+    };
+    useShortcutRecorder({
+      recordingId,
+      setRecordingId,
+      blockRef,
+      recordingBtnRef,
+      shortcuts,
+      commitShortcuts,
+      setNoticeState
+    });
+    const handleClear = (actionId) => (event) => {
+      if (!event.isTrusted || !readyRef.current) {
+        return;
+      }
+      setRecordingId(null);
+      commitShortcuts({ ...shortcuts, [actionId]: "" });
+    };
+    const handleReset = (event) => {
+      if (!event.isTrusted || !readyRef.current) {
+        return;
+      }
+      setRecordingId(null);
+      commitShortcuts({ ...DEFAULT_SHORTCUTS });
+      setNoticeState({ text: "已恢复默认快捷键", error: false });
+    };
+    return /* @__PURE__ */ a2("div", { id: "shortcuts-card", ref: blockRef, class: "bs-shortcut-block", children: [
+      /* @__PURE__ */ a2("div", { class: "bs-row bs-shortcut-head", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "播放器快捷键" }),
+          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "点击右侧按键即可录制自定义组合键，输入框内自动屏蔽" })
+        ] }),
+        /* @__PURE__ */ a2("div", { class: "bs-row-actions", children: [
+          /* @__PURE__ */ a2(
+            "button",
+            {
+              id: "reset-shortcuts",
+              type: "button",
+              class: "bs-btn bs-btn-sm bs-btn-ghost",
+              disabled: !enabled || atDefault,
+              onClick: handleReset,
+              children: "恢复默认"
+            }
+          ),
+          /* @__PURE__ */ a2(
+            "input",
+            {
+              id: isDrawer ? "setting-shortcutsEnabled" : "shortcuts-enabled",
+              type: "checkbox",
+              role: "switch",
+              class: "bs-switch",
+              checked: enabled,
+              onChange: (event) => {
+                setRecordingId(null);
+                onToggle("shortcutsEnabled")(event);
+              }
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ a2("div", { class: "bs-shortcut-list bs-muted", "data-muted": String(!enabled), children: SHORTCUT_ACTIONS.map((action) => {
+        const combo = shortcuts[action.id];
+        const isRecording = recordingId === action.id;
+        return /* @__PURE__ */ a2("div", { class: "bs-shortcut-row", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+            /* @__PURE__ */ a2("div", { class: "bs-shortcut-label", children: action.label }),
+            /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: action.desc })
+          ] }),
+          /* @__PURE__ */ a2("div", { class: "bs-shortcut-controls", children: [
+            /* @__PURE__ */ a2(
+              "button",
+              {
+                id: `shortcut-${action.id}`,
+                type: "button",
+                class: "bs-shortcut-key",
+                disabled: !enabled,
+                "data-recording": String(isRecording),
+                "data-shortcut-recording": isRecording ? "true" : void 0,
+                "data-empty": String(!combo),
+                "aria-label": `${action.label}快捷键：${isRecording ? "等待按键输入" : formatShortcutDisplay(combo)}`,
+                title: isRecording ? "按 Esc 取消录制" : "点击录制快捷键",
+                onClick: (event) => {
+                  if (!event.isTrusted || !readyRef.current || !enabled) {
+                    return;
+                  }
+                  const btn = event.currentTarget;
+                  if (isRecording) {
+                    setRecordingId(null);
+                    btn.blur?.();
+                  } else {
+                    recordingBtnRef.current = btn;
+                    btn.focus?.();
+                    setRecordingId(action.id);
+                  }
+                },
+                onBlur: () => {
+                  if (isRecording) {
+                    setRecordingId(null);
+                  }
+                },
+                children: isRecording ? "请按快捷键…" : formatShortcutDisplay(combo)
+              }
+            ),
+            /* @__PURE__ */ a2(
+              "button",
+              {
+                id: `shortcut-clear-${action.id}`,
+                type: "button",
+                class: "bs-shortcut-clear",
+                disabled: !enabled,
+                hidden: !combo || isRecording,
+                "aria-label": `清空${action.label}快捷键`,
+                title: "清空（禁用此快捷键）",
+                onClick: handleClear(action.id),
+                children: "×"
+              }
+            )
+          ] })
+        ] }, action.id);
+      }) })
+    ] });
+  }
+
   // src/ui/settings/sections/GeneralSection.tsx
   var THEME_OPTIONS = [
     ["auto", "跟随系统"],
@@ -27000,11 +28166,15 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     hidden,
     isDrawer,
     settings,
+    setSettings,
+    readyRef,
     compatibleSelected,
     shortMinutesRef,
     shortMinutesInput,
     onShortMinutesInput,
     onToggle,
+    savePatch,
+    setNoticeState,
     onThemeChange,
     onNumberChange
   }) {
@@ -27110,7 +28280,19 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
           },
           val
         )) })
-      ] })
+      ] }),
+      /* @__PURE__ */ a2(
+        ShortcutSettingsCard,
+        {
+          isDrawer,
+          settings,
+          setSettings,
+          readyRef,
+          onToggle,
+          savePatch,
+          setNoticeState
+        }
+      )
     ] });
   }
 
@@ -27584,6 +28766,198 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     return /* @__PURE__ */ a2("section", { id: "pet-section", hidden, children: /* @__PURE__ */ a2("div", { id: "pet-settings", ref: hostRef }) });
   }
 
+  // src/ui/settings/sections/SharedSection.tsx
+  function SharedServerFields(props) {
+    const {
+      isDrawer,
+      adapter,
+      settings,
+      readyRef,
+      savePatch,
+      sharedUrlInput,
+      setSharedUrlInput,
+      sharedTokenInput,
+      setSharedTokenInput
+    } = props;
+    if (isDrawer) {
+      return null;
+    }
+    const localOnly = Boolean(settings.localOnly);
+    return /* @__PURE__ */ a2($, { children: [
+      /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "10px" }, children: [
+        /* @__PURE__ */ a2("label", { for: "shared-url", children: "自定义共享服务地址" }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: "shared-url",
+            type: "url",
+            class: "bs-input",
+            disabled: localOnly,
+            placeholder: "https://biliskipad.bakapiano.com",
+            value: sharedUrlInput,
+            onInput: (e3) => setSharedUrlInput(e3.currentTarget.value),
+            onChange: (e3) => {
+              if (!e3.isTrusted || !readyRef.current) {
+                return;
+              }
+              const raw = e3.currentTarget.value.trim();
+              void savePatch("sharedBaseUrl", async () => {
+                const origin = sharedOrigin2(raw);
+                if (adapter.authorizeShared && !await adapter.authorizeShared(origin)) {
+                  throw new Error("共享域名授权尚未完成，请重试");
+                }
+                return { settings: { sharedBaseUrl: origin } };
+              });
+            }
+          }
+        )
+      ] }),
+      /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "10px" }, children: [
+        /* @__PURE__ */ a2("label", { for: "shared-token", children: "共享服务访问令牌（可选）" }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: "shared-token",
+            type: "password",
+            class: "bs-input",
+            disabled: localOnly,
+            autocomplete: "off",
+            placeholder: settings.hasSharedToken ? "共享令牌已配置，留空保留" : "可选，与 DeepSeek Key 独立",
+            value: sharedTokenInput,
+            onInput: (e3) => setSharedTokenInput(e3.currentTarget.value),
+            onChange: (e3) => {
+              if (!e3.isTrusted || !readyRef.current) {
+                return;
+              }
+              const val = e3.currentTarget.value.trim();
+              if (!val) {
+                return;
+              }
+              void savePatch(
+                "sharedToken",
+                async () => ({ settings: {}, sharedToken: val }),
+                () => setSharedTokenInput("")
+              );
+            }
+          }
+        )
+      ] })
+    ] });
+  }
+  function SharedSection(props) {
+    const {
+      hidden,
+      isDrawer,
+      settings,
+      onToggle,
+      thresholdRef,
+      thresholdInput,
+      setThresholdInput,
+      onNumberChange
+    } = props;
+    const [showAdvanced, setShowAdvanced] = s2(false);
+    const localOnly = Boolean(settings.localOnly);
+    return /* @__PURE__ */ a2("section", { id: "shared-section", hidden, children: [
+      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "查询线上共享缓存" }),
+          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "优先复用社区已有标记，命中时无需调用 AI 模型" })
+        ] }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: isDrawer ? "setting-sharedRead" : "shared-read",
+            type: "checkbox",
+            role: "switch",
+            class: "bs-switch",
+            disabled: localOnly,
+            checked: Boolean(settings.sharedRead),
+            onChange: onToggle("sharedRead")
+          }
+        )
+      ] }),
+      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "允许上传广告标记" }),
+          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "将通过校验的广告区间分享给其他用户（仅上传时间段与模型名）" })
+        ] }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: isDrawer ? "setting-sharedUpload" : "shared-upload",
+            type: "checkbox",
+            role: "switch",
+            class: "bs-switch",
+            disabled: localOnly,
+            checked: Boolean(settings.sharedUpload),
+            onChange: onToggle("sharedUpload")
+          }
+        )
+      ] }),
+      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "识别完成后自动上传" }),
+          /* @__PURE__ */ a2("div", { id: "auto-upload-hint", class: "bs-row-desc", children: localOnly ? "当前结果仅保存在本机" : settings.sharedUpload ? "先保存在本机，再自动提交到共享缓存" : "需先开启「允许上传广告标记」" })
+        ] }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: isDrawer ? "setting-autoUpload" : "auto-upload",
+            type: "checkbox",
+            role: "switch",
+            class: "bs-switch",
+            disabled: !settings.sharedUpload || localOnly,
+            checked: Boolean(settings.autoUpload),
+            onChange: onToggle("autoUpload")
+          }
+        )
+      ] }),
+      /* @__PURE__ */ a2("div", { style: { paddingTop: "10px" }, children: [
+        /* @__PURE__ */ a2(
+          "button",
+          {
+            id: "shared-advanced-toggle",
+            type: "button",
+            class: "bs-btn bs-btn-sm bs-btn-ghost",
+            "aria-expanded": showAdvanced ? "true" : "false",
+            onClick: (e3) => {
+              if (e3.isTrusted) {
+                setShowAdvanced((prev) => !prev);
+              }
+            },
+            children: showAdvanced ? "收起高级选项" : "展开高级选项（共享域名、访问令牌与旧版阈值）"
+          }
+        ),
+        /* @__PURE__ */ a2("div", { class: "bs-adv-box", hidden: !showAdvanced, children: [
+          /* @__PURE__ */ a2(SharedServerFields, { ...props }),
+          /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+            /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+              /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "旧版缓存自评分阈值" }),
+              /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "仅用于兼容旧版共享缓存（0.75 至 1.00）" })
+            ] }),
+            /* @__PURE__ */ a2(
+              "input",
+              {
+                id: isDrawer ? "confidence" : "threshold",
+                ref: thresholdRef,
+                type: "number",
+                class: "bs-num",
+                min: "0.75",
+                max: "1",
+                step: "0.01",
+                required: true,
+                disabled: localOnly,
+                value: thresholdInput,
+                onInput: (e3) => setThresholdInput(e3.currentTarget.value),
+                onChange: onNumberChange("confidenceThreshold", thresholdRef, 0.75, 1)
+              }
+            )
+          ] })
+        ] })
+      ] })
+    ] });
+  }
+
   // src/ui/settings/SettingsApp.tsx
   function getPetAssets() {
     const globalAssets = globalThis.BiliSkipPetAssets;
@@ -27695,11 +29069,15 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
               hidden: activeTab !== "general",
               isDrawer,
               settings: state.settings,
+              setSettings: state.setSettings,
+              readyRef: state.readyRef,
               compatibleSelected: gw.compatibleSelected,
               shortMinutesRef: props.shortMinutesRef,
               shortMinutesInput: state.shortMinutesInput,
               onShortMinutesInput: state.setShortMinutesInput,
               onToggle: state.handleToggle,
+              savePatch: state.savePatch,
+              setNoticeState,
               onThemeChange: state.handleThemeChange,
               onNumberChange: state.handleNumberBlurOrChange
             }
@@ -27715,22 +29093,15 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
             }
           ),
           /* @__PURE__ */ a2(
-            AssistSection,
+            SharedSection,
             {
-              hidden: activeTab !== "assist",
+              hidden: activeTab !== "shared",
               isDrawer,
               adapter,
               settings: state.settings,
-              setSettings: state.setSettings,
               readyRef: state.readyRef,
-              asr,
-              showAdvanced: props.showAdvanced,
-              onToggleAdvanced: props.onToggleAdvanced,
               onToggle: state.handleToggle,
               savePatch: state.savePatch,
-              onCheckAsrResources: () => void adapter.asrAvailability?.load?.({ retry: true })?.catch(() => {
-              }),
-              setNoticeState,
               sharedUrlInput: state.sharedUrlInput,
               setSharedUrlInput: state.setSharedUrlInput,
               sharedTokenInput: state.sharedTokenInput,
@@ -27741,7 +29112,23 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
               onNumberChange: state.handleNumberBlurOrChange
             }
           ),
-          /* @__PURE__ */ a2(PetSection, { hidden: activeTab !== "pet", hostRef: props.petHostRef }),
+          /* @__PURE__ */ a2(
+            AsrSection,
+            {
+              hidden: activeTab !== "asr",
+              isDrawer,
+              adapter,
+              settings: state.settings,
+              setSettings: state.setSettings,
+              readyRef: state.readyRef,
+              asr,
+              onToggle: state.handleToggle,
+              savePatch: state.savePatch,
+              onCheckAsrResources: () => void adapter.asrAvailability?.load?.({ retry: true })?.catch(() => {
+              }),
+              setNoticeState
+            }
+          ),
           /* @__PURE__ */ a2(
             CacheSection,
             {
@@ -27750,7 +29137,8 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
               cache,
               setNoticeState
             }
-          )
+          ),
+          /* @__PURE__ */ a2(PetSection, { hidden: activeTab !== "pet", hostRef: props.petHostRef })
         ]
       }
     );
@@ -27767,7 +29155,6 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
   function SettingsApp({ adapter, rootEl, controllerRef }) {
     const isDrawer = adapter.mode === "drawer";
     const [activeTab, setActiveTab] = s2("general");
-    const [showAdvanced, setShowAdvanced] = s2(false);
     const shellRef = _2(null);
     const shortMinutesRef = _2(null);
     const thresholdRef = _2(null);
@@ -27896,8 +29283,6 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
                 gw,
                 asr,
                 cache,
-                showAdvanced,
-                onToggleAdvanced: () => setShowAdvanced((prev) => !prev),
                 setNoticeState: toast.setNoticeState,
                 shortMinutesRef,
                 thresholdRef,
