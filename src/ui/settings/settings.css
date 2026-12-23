@@ -343,28 +343,28 @@ body {
 }
 
 .bs-drawer-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
-  padding: 5px 8px;
+  padding: 5px 6px;
   background: var(--s-side);
   border-bottom: 1px solid var(--s-border);
 }
 
 .bs-drawer-tab {
-  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  padding: 5px 2px;
+  padding: 5px 1px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--s-sub);
   font: inherit;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
@@ -1335,6 +1335,133 @@ body {
 .bs-drawer-links .bs-project-link {
   height: 27px;
   padding: 0 9px;
+  font-size: 11px;
+}
+
+/* Shortcut Recorder Block */
+.bs-shortcut-block {
+  margin-top: 2px;
+}
+
+.bs-shortcut-head {
+  border-bottom: 0;
+  padding-bottom: 8px;
+}
+
+.bs-shortcut-list {
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: var(--s-hover);
+  overflow: hidden;
+}
+
+.bs-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--s-border);
+}
+
+.bs-shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.bs-shortcut-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--s-ink);
+  line-height: 1.35;
+}
+
+.bs-shortcut-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.bs-shortcut-key {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--s-border-strong);
+  border-radius: 6px;
+  background: var(--s-input);
+  color: var(--s-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.bs-shortcut-key:hover:not(:disabled) {
+  border-color: var(--s-accent);
+  background: var(--s-surface);
+}
+
+.bs-shortcut-key[data-empty="true"] {
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--s-muted);
+}
+
+.bs-shortcut-key[data-recording="true"] {
+  font-family: inherit;
+  border-color: var(--s-accent);
+  background: var(--s-accent-soft);
+  color: var(--s-accent-text);
+  box-shadow: 0 0 0 2px var(--s-accent-border);
+}
+
+.bs-shortcut-key:disabled {
+  cursor: not-allowed;
+}
+
+.bs-shortcut-clear {
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--s-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.bs-shortcut-clear:hover:not(:disabled) {
+  background: var(--s-active);
+  color: var(--s-ink);
+}
+
+.is-drawer .bs-shortcut-row {
+  padding: 8px 10px;
+  gap: 8px;
+}
+
+.is-drawer .bs-shortcut-key {
+  min-width: 74px;
+  padding: 0 8px;
   font-size: 11px;
 }
 

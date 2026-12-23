@@ -133,6 +133,55 @@ export const settingsPresetsScenario = {
     assert.equal((await ui.query("#gateway-fields")).hidden, true);
     assertions.push("switch-back-deepseek");
 
+    // Verify split Shared / ASR tabs and Pet moved to the final slot
+    await ui.openTab("shared");
+    await ui.waitFor(async () => !(await ui.query("#shared-section")).hidden, {
+      label: "#shared-section visible",
+    });
+    await ui.openTab("asr");
+    await ui.waitFor(async () => !(await ui.query("#asr-section")).hidden, {
+      label: "#asr-section visible",
+    });
+    await ui.openTab("pet");
+    await ui.waitFor(async () => !(await ui.query("#pet-section")).hidden, {
+      label: "#pet-section visible",
+    });
+    assertions.push("split-shared-asr-and-pet-last");
+
+    // Verify customizable shortcut recording, reload persistence, and reset on general tab
+    await ui.openTab("general");
+    await ui.waitFor(async () => (await ui.query("#shortcut-dismiss")).exists, {
+      label: "#shortcut-dismiss visible",
+    });
+    assert.equal((await ui.query("#shortcut-skip")).text.trim(), "Enter");
+    assert.equal((await ui.query("#shortcut-dismiss")).text.trim(), "Backspace");
+    assert.equal((await ui.query("#shortcut-toggleAutoSkip")).text.trim(), "Shift + S");
+    assert.equal((await ui.query("#shortcut-markToggle")).text.trim(), ";");
+
+    await ui.click("#shortcut-dismiss");
+    await ui.waitFor(async () => /请按快捷键/.test((await ui.query("#shortcut-dismiss")).text), {
+      label: "#shortcut-dismiss recording mode",
+    });
+    await ctx.page.keyboard.press("Alt+KeyU");
+    await ui.waitFor(async () => (await ui.query("#shortcut-dismiss")).text.trim() === "Alt + U", {
+      label: "#shortcut-dismiss recorded Alt + U",
+    });
+    await ui.waitForSaved();
+    await ui.reloadSettings();
+    await ui.openTab("general");
+    await ui.waitFor(async () => (await ui.query("#shortcut-dismiss")).text.trim() === "Alt + U", {
+      label: "persisted custom shortcut after reload",
+    });
+    await ui.click("#reset-shortcuts");
+    await ui.waitFor(
+      async () => (await ui.query("#shortcut-dismiss")).text.trim() === "Backspace",
+      {
+        label: "reset shortcuts back to Backspace",
+      },
+    );
+    await ui.waitForSaved();
+    assertions.push("custom-shortcuts-record-persist-reset");
+
     // Verify local sanitized diagnostic log export button exists and is clickable in cache tab
     await ui.openTab("cache");
     await ui.waitFor(async () => (await ui.query("#export-diagnostics")).exists, {

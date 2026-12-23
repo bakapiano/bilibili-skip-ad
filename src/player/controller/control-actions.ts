@@ -276,13 +276,37 @@ export function validateControlGuards(ctx: ControllerContext, data: Record<strin
   }
 }
 
+function resolveDismissIndices(ctx: ControllerContext, data: Record<string, unknown>): number[] {
+  const raw = Array.isArray(data.indices) ? data.indices : [data.index];
+  const unique: number[] = [];
+  for (const item of raw) {
+    const { index } = requireSegment(ctx, item);
+    if (!unique.includes(index)) {
+      unique.push(index);
+    }
+  }
+  return unique;
+}
+
 function handleRecordMutationControl(
   ctx: ControllerContext,
   data: Record<string, unknown>,
   sync: SyncBridge,
 ): boolean {
   const action = data.action as string;
-  if (action === "dismiss" || action === "restore" || action === "edit" || action === "delete") {
+  if (action === "dismiss") {
+    const indices = resolveDismissIndices(ctx, data);
+    const shouldSeekBack = data.seekBack === true;
+    for (const [offset, index] of indices.entries()) {
+      sync.mutateSegment({
+        action: "dismiss",
+        index,
+        seekBack: shouldSeekBack && offset === 0,
+      });
+    }
+    return true;
+  }
+  if (action === "restore" || action === "edit" || action === "delete") {
     const { index } = requireSegment(ctx, data.index);
     sync.mutateSegment({
       action,

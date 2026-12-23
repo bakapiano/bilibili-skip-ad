@@ -1,6 +1,6 @@
 export type ThemePref = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
-export type SettingsTabId = "general" | "model" | "assist" | "pet" | "cache";
+export type SettingsTabId = "general" | "model" | "shared" | "asr" | "cache" | "pet";
 
 export interface SettingsModel {
   theme?: ThemePref;
@@ -13,6 +13,8 @@ export interface SettingsModel {
   consent?: boolean;
   autoAnalyze?: boolean;
   autoSkip?: boolean;
+  shortcutsEnabled?: boolean;
+  shortcuts?: Record<string, string>;
   asrEnabled?: boolean;
   asrProvider?: "local" | "api";
   asrApiUrl?: string;
@@ -149,4 +151,4 @@ export interface SettingsUiAdapter {
   clearCache?: () => Promise<void>;
 }
 
-export type NavSectionId = "general" | "model" | "assist" | "pet" | "cache";
+export type NavSectionId = SettingsTabId;

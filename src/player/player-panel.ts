@@ -42,14 +42,26 @@ function findControls(): Element | null {
   );
 }
 
+function isRecordingShortcut(target: HTMLElement | null): boolean {
+  return Boolean(target?.closest?.('[data-shortcut-recording="true"]'));
+}
+
+function handleEditableKeyDown(event: KeyboardEvent, target: HTMLElement | null): void {
+  event.stopPropagation();
+  if (event.isTrusted && event.key === "Escape") {
+    event.preventDefault();
+    target?.blur?.();
+  }
+}
+
 function handleShadowKeyDown(event: KeyboardEvent, close: () => void): void {
   const target = event.target as HTMLElement | null;
-  if (isEditable(target)) {
+  if (isRecordingShortcut(target)) {
     event.stopPropagation();
-    if (event.isTrusted && event.key === "Escape") {
-      event.preventDefault();
-      target?.blur?.();
-    }
+    return;
+  }
+  if (isEditable(target)) {
+    handleEditableKeyDown(event, target);
     return;
   }
   if (event.isTrusted && event.key === "Escape") {
@@ -90,8 +102,14 @@ function bindShadowEvents(root: ShadowRoot, close: () => void): void {
     (rawEvent) => {
       const event = rawEvent as MouseEvent;
       const target = event.target as HTMLElement | null;
-      // Keep button clicks inside the drawer from stealing Space/Arrow focus from the player.
-      if (event.button === 0 && target?.closest?.("button") && !isEditable(target)) {
+      // Keep button clicks inside the drawer from stealing Space/Arrow focus from the player,
+      // except shortcut recorder buttons which need focus while capturing a key combo.
+      if (
+        event.button === 0 &&
+        target?.closest?.("button") &&
+        !target.closest(".bs-shortcut-key") &&
+        !isEditable(target)
+      ) {
         event.preventDefault();
       }
       event.stopPropagation();

@@ -752,7 +752,9 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
     "player-skip",
     "playback-urls",
     "manual-mark",
+    "player-shortcuts",
     "long-video-asr",
+    "local-asr",
     "collection-stress",
   ]);
   assert.deepEqual(
@@ -761,7 +763,15 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
   );
   assert.deepEqual(
     selectScenarios({ suite: "player", target: "userscript" }).map((s) => s.id),
-    ["player-skip", "playback-urls", "manual-mark", "long-video-asr", "collection-stress"],
+    [
+      "player-skip",
+      "playback-urls",
+      "manual-mark",
+      "player-shortcuts",
+      "long-video-asr",
+      "local-asr",
+      "collection-stress",
+    ],
   );
   assert.deepEqual(
     selectScenarios({ suite: "all", only: ["asr-api", "player-skip"], target: "chrome" }).map(

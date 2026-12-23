@@ -19,11 +19,12 @@ import { useCacheRecords } from "./hooks/useCacheRecords";
 import { useGatewayConfig } from "./hooks/useGatewayConfig";
 import { useSettingsState } from "./hooks/useSettingsState";
 import { useToastQueue } from "./hooks/useToastQueue";
-import { AssistSection } from "./sections/AssistSection";
+import { AsrSection } from "./sections/AsrSection";
 import { CacheSection } from "./sections/CacheSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { ModelSection } from "./sections/ModelSection";
 import { PetSection } from "./sections/PetSection";
+import { SharedSection } from "./sections/SharedSection";
 
 export interface SettingsControllerHandle {
   reload: () => Promise<void>;
@@ -164,8 +165,6 @@ function SettingsSectionsForm(props: {
   gw: ReturnType<typeof useGatewayConfig>;
   asr: ReturnType<typeof useAsrConfig>;
   cache: ReturnType<typeof useCacheRecords>;
-  showAdvanced: boolean;
-  onToggleAdvanced: () => void;
   setNoticeState: (next: { text: string; error: boolean }) => void;
   shortMinutesRef: { current: HTMLInputElement | null };
   thresholdRef: { current: HTMLInputElement | null };
@@ -188,11 +187,15 @@ function SettingsSectionsForm(props: {
         hidden={activeTab !== "general"}
         isDrawer={isDrawer}
         settings={state.settings}
+        setSettings={state.setSettings}
+        readyRef={state.readyRef}
         compatibleSelected={gw.compatibleSelected}
         shortMinutesRef={props.shortMinutesRef}
         shortMinutesInput={state.shortMinutesInput}
         onShortMinutesInput={state.setShortMinutesInput}
         onToggle={state.handleToggle}
+        savePatch={state.savePatch}
+        setNoticeState={setNoticeState}
         onThemeChange={state.handleThemeChange}
         onNumberChange={state.handleNumberBlurOrChange}
       />
@@ -203,22 +206,14 @@ function SettingsSectionsForm(props: {
         isDrawer={isDrawer}
         setNoticeState={setNoticeState}
       />
-      <AssistSection
-        hidden={activeTab !== "assist"}
+      <SharedSection
+        hidden={activeTab !== "shared"}
         isDrawer={isDrawer}
         adapter={adapter}
         settings={state.settings}
-        setSettings={state.setSettings}
         readyRef={state.readyRef}
-        asr={asr}
-        showAdvanced={props.showAdvanced}
-        onToggleAdvanced={props.onToggleAdvanced}
         onToggle={state.handleToggle}
         savePatch={state.savePatch}
-        onCheckAsrResources={() =>
-          void adapter.asrAvailability?.load?.({ retry: true })?.catch(() => {})
-        }
-        setNoticeState={setNoticeState}
         sharedUrlInput={state.sharedUrlInput}
         setSharedUrlInput={state.setSharedUrlInput}
         sharedTokenInput={state.sharedTokenInput}
@@ -228,13 +223,28 @@ function SettingsSectionsForm(props: {
         setThresholdInput={state.setThresholdInput}
         onNumberChange={state.handleNumberBlurOrChange}
       />
-      <PetSection hidden={activeTab !== "pet"} hostRef={props.petHostRef} />
+      <AsrSection
+        hidden={activeTab !== "asr"}
+        isDrawer={isDrawer}
+        adapter={adapter}
+        settings={state.settings}
+        setSettings={state.setSettings}
+        readyRef={state.readyRef}
+        asr={asr}
+        onToggle={state.handleToggle}
+        savePatch={state.savePatch}
+        onCheckAsrResources={() =>
+          void adapter.asrAvailability?.load?.({ retry: true })?.catch(() => {})
+        }
+        setNoticeState={setNoticeState}
+      />
       <CacheSection
         hidden={activeTab !== "cache"}
         isDrawer={isDrawer}
         cache={cache}
         setNoticeState={setNoticeState}
       />
+      <PetSection hidden={activeTab !== "pet"} hostRef={props.petHostRef} />
     </form>
   );
 }
@@ -257,7 +267,6 @@ function bindControllerHandle(
 export function SettingsApp({ adapter, rootEl, controllerRef }: SettingsAppProps): JSX.Element {
   const isDrawer = adapter.mode === "drawer";
   const [activeTab, setActiveTab] = useState<NavSectionId>("general");
-  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const shortMinutesRef = useRef<HTMLInputElement>(null);
@@ -398,8 +407,6 @@ export function SettingsApp({ adapter, rootEl, controllerRef }: SettingsAppProps
             gw={gw}
             asr={asr}
             cache={cache}
-            showAdvanced={showAdvanced}
-            onToggleAdvanced={() => setShowAdvanced((prev) => !prev)}
             setNoticeState={toast.setNoticeState}
             shortMinutesRef={shortMinutesRef}
             thresholdRef={thresholdRef}

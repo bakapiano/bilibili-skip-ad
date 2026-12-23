@@ -80,7 +80,11 @@ npm run pack
 ```
 
 - `build:extension` 将 `src/` 编译同步到 `extension/`，`typecheck` 执行全量 `tsc --noEmit`，`lint:fix` 修复可自动处理的代码问题，`format` 统一排版；提交前必须运行 `npm run verify`。
-- **分支与 Pull Request 协作规范**：**所有代码与文档改动一律在独立功能分支开发，并通过 Pull Request（PR）合入 `main`**，禁止直接向 `main` 推送日常改动；PR 合并前需通过 `npm run verify`（及涉及 UI / 播放器 / 双端适配时的真实浏览器 E2E 验收）。
+- **分支与 Pull Request 协作规范**：**所有代码与文档改动一律在独立功能分支开发，并通过 Pull Request（PR）合入 `main`**，禁止直接向 `main` 推送日常改动；PR 合并前需通过 `npm run verify`（及涉及 UI / 播放器 / 转写 / 双端适配时的真实浏览器 E2E 验收）。
+- **PR 双端 E2E 逐项检查报告与新功能补齐约定**：
+  - 完整双端（Chrome 扩展 + 油猴）E2E 功能目录维护在 `docs/testing/e2e-checklist.md`（与 `scripts/e2e/scenarios/index.mjs` 一一对应）。
+  - 涉及扩展 UI、设置页、播放器跳过、快捷键、语音转写、页面注入或双端适配的 PR，**PR 正文必须按 `docs/testing/e2e-checklist.md` 逐项汇报 Chrome 扩展与油猴双端的 E2E 检查结果**（写明通过状态或跳过原因）。
+  - **新增功能时必须先与用户确认是否需要在 `docs/testing/e2e-checklist.md` 与 `scripts/e2e/scenarios/` 中补齐对应的双端 E2E 场景**，不得静默跳过。
 - 所有自动化单元测试位于 `tests/`（含 `tests/extension/`、`tests/userscript/`）、`prompt/tests/`、`video/tests/`，均使用固定数据和模拟请求，**禁止**在默认测试中触发真实付费模型调用。
 - 新增源文件、脚本和测试时同步确认 ESLint 环境匹配与检查覆盖范围；修复现有问题时必须补充对应回归用例。
 
@@ -135,4 +139,5 @@ npm run e2e:login           # 首次需要 B 站登录态时打开隔离 Profile
 - 油猴采用默认运行环境，Key 保存在 GM 专属存储，保持请求域名白名单、重定向拒绝和跨标签页任务锁。
 - 保留用户已有的本地数据和工作区改动；清理临时文件时核对具体路径。
 - 提交前检查暂存区和凭据扫描结果，按用户请求执行提交与推送。
+- **GitHub Issue 公开回复规范**：仅在用户明确指示时代表作者对外回复 GitHub Issue；回复正文必须明确表明自身为 AI 助手，并写明由仓库作者（`@bakapiano`）确认授权后代为排查或回复，不得冒充人类作者。
 - 项目采用 MIT；保持根目录和 `extension/LICENSE` 内容一致，油猴产物附 `@license MIT` 与许可全文，发布包保留许可文件。

@@ -1,9 +1,11 @@
 import { asrApiScenario } from "./asr-api.mjs";
 import { collectionStressScenario } from "./collection-stress.mjs";
 import { llmGatewayScenario } from "./llm-gateway.mjs";
+import { localAsrScenario } from "./local-asr.mjs";
 import { longVideoAsrScenario } from "./long-video-asr.mjs";
 import { manualMarkScenario } from "./manual-mark.mjs";
 import { playbackUrlsScenario } from "./playback-urls.mjs";
+import { playerShortcutsScenario } from "./player-shortcuts.mjs";
 import { settingsPresetsScenario } from "./settings-presets.mjs";
 import { spaAutoplayScenario } from "./spa-autoplay.mjs";
 
@@ -25,7 +27,9 @@ export const PLAYER_SCENARIOS = Object.freeze([
   PLAYER_SKIP_SCENARIO,
   playbackUrlsScenario,
   manualMarkScenario,
+  playerShortcutsScenario,
   longVideoAsrScenario,
+  localAsrScenario,
   collectionStressScenario,
 ]);
 

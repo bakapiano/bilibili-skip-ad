@@ -1,4 +1,13 @@
 // Floating in-player skip notice card and keyboard shortcuts shared by Chrome and userscript.
+import { formatShortcutKbd, resolveShortcuts } from "../core/shortcuts.js";
+import {
+  cleanBrand,
+  computeMediaRemainingSec,
+  dispatchPlayerShortcut,
+  findMountTarget,
+  isDrawerOpen,
+  isEditableTarget,
+} from "./skip-notice-hotkeys.js";
 import { getPlayerCore, type ControllerSnapshot } from "./types.js";
 import {
   buildNoticeCard,
@@ -8,73 +17,13 @@ import {
 } from "./skip-notice-view.js";
 
 const SKIP_TOAST_MS = 4000;
+const FLASH_TOAST_MS = 2200;
 
 interface SkipNoticeOptions {
   observe: (listener: (state: ControllerSnapshot) => void) => () => void;
   control: (data: Record<string, unknown>) => unknown;
   openOptions?: () => void | Promise<void>;
   id?: string;
-}
-
-function findVideo(): HTMLVideoElement | null {
-  return (
-    Array.from(document.querySelectorAll<HTMLVideoElement>(".bpx-player-container video"))
-      .filter((el) => el.getBoundingClientRect().width > 100)
-      .sort((a, b) => {
-        const ar = a.getBoundingClientRect();
-        const br = b.getBoundingClientRect();
-        return br.width * br.height - ar.width * ar.height;
-      })[0] || null
-  );
-}
-
-function findMountTarget(): HTMLElement | null {
-  const video = findVideo();
-  return (
-    (video?.closest(".bpx-player-video-area") as HTMLElement | null) ||
-    (video?.closest(".bpx-player-container") as HTMLElement | null) ||
-    (document.fullscreenElement as HTMLElement | null) ||
-    null
-  );
-}
-
-function cleanBrand(brand: string | undefined): string {
-  const text = String(brand || "").trim();
-  return text && text !== "广告" ? text : "";
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!target || (target as Node).nodeType !== 1) {
-    return false;
-  }
-  const el = target as HTMLElement;
-  return Boolean(
-    el.isContentEditable ||
-    el.closest("input, textarea, select") ||
-    String(el.id || "")
-      .toLowerCase()
-      .includes("editable"),
-  );
-}
-
-function computeMediaRemainingSec(model: NoticeModel): { seconds: number; paused: boolean } {
-  const video = findVideo();
-  const rate = Math.max(0.25, Number(video?.playbackRate) || 1);
-  const current = Number.isFinite(video?.currentTime)
-    ? (video as HTMLVideoElement).currentTime
-    : Number(model.segmentStart) || 0;
-  const left = Math.max(0, (Number(model.segmentEnd) || 0) - current) / rate;
-  return {
-    seconds: Math.max(1, Math.ceil(left)),
-    paused: Boolean(video?.paused),
-  };
-}
-
-function isDrawerOpen(): boolean {
-  return Boolean(
-    document.getElementById("biliskip-extension-panel") ||
-    document.getElementById("biliskip-userscript-panel"),
-  );
 }
 
 class SkipNoticeController {
@@ -92,6 +41,9 @@ class SkipNoticeController {
   private dismissedSkipId = 0;
   private dismissedSegmentKey = "";
   private dismissedErrorKey = "";
+  private lastSeenSkipId = 0;
+  private flashSeq = 0;
+  private flashNotice: { id: number; text: string } | null = null;
   private hovered = false;
   private pinned = false;
   private remainingMs = 0;
@@ -203,26 +155,27 @@ class SkipNoticeController {
     }
     const brand = cleanBrand(skip.brand);
     const span = this.formatRange(skip.start, skip.end);
+    const shortcutsEnabled = snap.settings?.shortcutsEnabled !== false;
+    const shortcuts = resolveShortcuts(snap.settings);
+    const dismissKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.dismiss) : "";
     return {
       mode: "skipped",
-      key: `skip:${skip.id}`,
+      key: `skip:${skip.id}:${dismissKbd}`,
       timerKind: "countdown",
       countdownMs: SKIP_TOAST_MS,
       title: brand ? `已跳过 ${brand}` : "已跳过广告",
       tooltip: brand ? `已跳过 ${brand} ${span}` : `已跳过广告 ${span}`,
-      primary: {
-        label: "撤销跳过",
-        kbd: "↵",
-        onClick: () => {
-          this.dismissedSkipId = skip.id;
-          this.runControl({ action: "undo" });
-        },
-      },
       secondary: {
         label: "不是广告",
+        kbd: dismissKbd,
         onClick: () => {
           this.dismissedSkipId = skip.id;
-          this.runControl({ action: "dismiss", index: skip.index, seekBack: true });
+          this.runControl({
+            action: "dismiss",
+            index: skip.index,
+            indices: skip.indices,
+            seekBack: true,
+          });
         },
       },
       onClose: () => {
@@ -243,9 +196,13 @@ class SkipNoticeController {
     }
     const brand = cleanBrand(seg.brand);
     const span = this.formatRange(seg.start, seg.end);
+    const shortcutsEnabled = snap.settings?.shortcutsEnabled !== false;
+    const shortcuts = resolveShortcuts(snap.settings);
+    const skipKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.skip) : "";
+    const dismissKbd = shortcutsEnabled ? formatShortcutKbd(shortcuts.dismiss) : "";
     return {
       mode: "segment",
-      key: `seg:${segKey}`,
+      key: `seg:${segKey}:${skipKbd}:${dismissKbd}`,
       timerKind: "media",
       segmentEnd: seg.end,
       segmentStart: seg.start,
@@ -253,13 +210,14 @@ class SkipNoticeController {
       tooltip: brand ? `${brand} ${span}` : `恰饭广告 ${span}`,
       primary: {
         label: "跳过广告",
-        kbd: "↵",
+        kbd: skipKbd,
         onClick: () => {
           this.runControl({ action: "skip" });
         },
       },
       secondary: {
         label: "不是广告",
+        kbd: dismissKbd,
         onClick: () => {
           this.dismissedSegmentKey = segKey;
           this.runControl({ action: "dismiss", index: seg.index, seekBack: false });
@@ -303,11 +261,44 @@ class SkipNoticeController {
     };
   }
 
+  private showFlash = (text: string): void => {
+    this.flashSeq += 1;
+    this.flashNotice = { id: this.flashSeq, text };
+    if (this.latest) {
+      this.render(this.latest);
+    }
+  };
+
+  private computeFlashModel(): NoticeModel | null {
+    if (!this.flashNotice) {
+      return null;
+    }
+    const flash = this.flashNotice;
+    return {
+      mode: "flash",
+      key: `flash:${flash.id}`,
+      timerKind: "countdown",
+      countdownMs: FLASH_TOAST_MS,
+      title: flash.text,
+      tooltip: flash.text,
+      onClose: () => {
+        if (this.flashNotice?.id === flash.id) {
+          this.flashNotice = null;
+        }
+        this.clearCard();
+        if (this.latest) {
+          this.render(this.latest);
+        }
+      },
+    };
+  }
+
   private computeModel(snap: ControllerSnapshot | null): NoticeModel | null {
     if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
       return null;
     }
     return (
+      this.computeFlashModel() ||
       this.computeSkippedModel(snap) ||
       this.computeSegmentModel(snap) ||
       this.computeErrorModel(snap)
@@ -319,10 +310,13 @@ class SkipNoticeController {
       clearInterval(this.timer);
       this.timer = null;
     }
-    if (model.timerKind === "none" || !timerBtn) {
+    if (model.timerKind === "none") {
       return;
     }
     if (model.timerKind === "media") {
+      if (!timerBtn) {
+        return;
+      }
       const tickMedia = (): void => {
         if (this.destroyed) {
           this.clearCard();
@@ -352,16 +346,25 @@ class SkipNoticeController {
         model.onClose();
         return;
       }
-      const seconds = Math.max(1, Math.ceil(this.remainingMs / 1000));
-      const state = this.pinned ? "stopped" : this.hovered ? "paused" : "running";
-      updateTimerUi(timerBtn, state, seconds);
+      if (timerBtn) {
+        const seconds = Math.max(1, Math.ceil(this.remainingMs / 1000));
+        const state = this.pinned ? "stopped" : this.hovered ? "paused" : "running";
+        updateTimerUi(timerBtn, state, seconds);
+      }
     };
-    updateTimerUi(timerBtn, "running", Math.max(1, Math.ceil(this.remainingMs / 1000)));
+    if (timerBtn) {
+      updateTimerUi(timerBtn, "running", Math.max(1, Math.ceil(this.remainingMs / 1000)));
+    }
     this.timer = setInterval(tickCountdown, 100);
   }
 
   private render = (snap: ControllerSnapshot): void => {
     this.latest = snap;
+    const skipId = snap.player?.lastSkip?.id || 0;
+    if (skipId && skipId !== this.lastSeenSkipId) {
+      this.lastSeenSkipId = skipId;
+      this.flashNotice = null;
+    }
     if (this.destroyed) {
       return;
     }
@@ -390,55 +393,52 @@ class SkipNoticeController {
     this.startCountdown(model, timerBtn);
   };
 
-  private handleHotkeyAction(event: KeyboardEvent, model: NoticeModel): void {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      model.onClose();
-      return;
-    }
-    if (event.key === "Enter" && !event.shiftKey) {
-      if (model.mode === "skipped" || model.mode === "segment") {
-        event.preventDefault();
-        event.stopPropagation();
-        model.primary.onClick();
-        if (model.mode === "segment") {
-          // Blur Bilibili danmaku input if fullscreen Enter tried to focus it.
-          document.querySelector<HTMLElement>(".bpx-player-dm-input")?.blur?.();
-        }
-      }
-      return;
-    }
-    if (
-      (event.key === "Backspace" || (event.key === "Z" && event.shiftKey)) &&
-      model.mode === "skipped"
-    ) {
-      event.preventDefault();
-      model.primary.onClick();
-    }
+  private isPlainEscape(event: KeyboardEvent): boolean {
+    return (
+      event.key === "Escape" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    );
   }
 
-  private onKeyDown = (event: KeyboardEvent): void => {
-    if (
-      this.destroyed ||
-      !event.isTrusted ||
-      event.defaultPrevented ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey
-    ) {
-      return;
+  private getKeyDownSnapshot(event: KeyboardEvent): ControllerSnapshot | null {
+    if (this.destroyed || !event.isTrusted || event.defaultPrevented) {
+      return null;
     }
     if (
       isEditableTarget(event.target) ||
       isEditableTarget(document.activeElement) ||
       isDrawerOpen()
     ) {
+      return null;
+    }
+    const snap = this.latest;
+    if (!snap?.video || snap.editingMode || snap.player?.editingMode) {
+      return null;
+    }
+    return snap;
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    const snap = this.getKeyDownSnapshot(event);
+    if (!snap) {
       return;
     }
-    const model = this.computeModel(this.latest);
-    if (model) {
-      this.handleHotkeyAction(event, model);
+    const model = this.computeModel(snap);
+    if (this.isPlainEscape(event) && model) {
+      event.preventDefault();
+      model.onClose();
+      return;
     }
+    dispatchPlayerShortcut(event, {
+      snap,
+      runControl: (payload) => this.runControl(payload),
+      dismissSkip: (skipId) => {
+        this.dismissedSkipId = skipId;
+      },
+      dismissSegment: (segKey) => {
+        this.dismissedSegmentKey = segKey;
+      },
+      showFlash: this.showFlash,
+    });
   };
 
   destroy(): void {

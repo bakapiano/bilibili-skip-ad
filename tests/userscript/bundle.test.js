@@ -424,10 +424,7 @@ test("bundle menus configure a GM-only key and cleanup listeners/controllers on 
       f.panel().getElementById("setting-shortVideoExempt").closest("section").id,
       "general-section",
     );
-    assert.equal(
-      f.panel().getElementById("asr-concurrency").closest("section").id,
-      "assist-section",
-    );
+    assert.equal(f.panel().getElementById("asr-concurrency").closest("section").id, "asr-section");
     f.setPrompt("different-synthetic-key");
     await f.menu("BiliSkip · 配置 DeepSeek Key");
     assert.equal(f.values.get("biliskip:v1:deepseekKey"), "different-synthetic-key");
@@ -774,14 +771,15 @@ test("userscript unified settings header, tabs and theme switch work cleanly", a
   const tabs = [...root.querySelectorAll('.bs-drawer-tabs[aria-label="设置分区"] button')];
   assert.deepEqual(
     tabs.map((btn) => btn.textContent),
-    ["常规与跳过", "AI 模型", "共享与转写", "桌宠挂件", "本地记录"],
+    ["常规与跳过", "AI 模型", "共享缓存", "语音转写", "本地记录", "桌宠挂件"],
   );
   const expectedSections = [
     "general-section",
     "model-section",
-    "assist-section",
-    "pet-section",
+    "shared-section",
+    "asr-section",
     "cache-section",
+    "pet-section",
   ];
   for (const [index, tab] of tabs.entries()) {
     assert.ok(tab.querySelector("svg.bs-icon"));
@@ -815,7 +813,7 @@ test("userscript switches and number controls auto-save and preserve an unrelate
   const toggle = root.getElementById("setting-asrUpload");
   assert.equal(toggle.getAttribute("role"), "switch");
   const sections = root.querySelectorAll("#settings-panel section");
-  assert.equal(sections.length, 5);
+  assert.equal(sections.length, 6);
   for (const input of root.querySelectorAll(".bs-switch")) {
     assert.equal(input.getAttribute("role"), "switch");
   }

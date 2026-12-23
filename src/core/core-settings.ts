@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, DEFAULT_SHARED_URL, SETTINGS_VERSION, PRICING } from "./constants.js";
 import { ASR_API_PROTOCOLS, ASR_PROVIDERS, modelSource } from "./asr-config.js";
 import { validatePetSettings } from "./pet-config.js";
+import { validateShortcutSettings } from "./shortcuts.js";
 import { selectUsagePrice } from "./pricing.js";
 import {
   GATEWAY_ENDPOINTS,
@@ -126,6 +127,7 @@ export function validateSettings(input: Record<string, unknown> = {}): Record<st
     "consent",
     "autoAnalyze",
     "autoSkip",
+    "shortcutsEnabled",
     "gatewayNoKey",
     "asrApiNoKey",
     "sharedRead",
@@ -166,6 +168,9 @@ export function validateSettings(input: Record<string, unknown> = {}): Record<st
   );
   return {
     ...settings,
+    shortcuts: validateShortcutSettings(settings.shortcuts, (condition, message) =>
+      assert(condition, "SETTINGS", message),
+    ),
     ...validatePetSettings(input, (condition, message) => assert(condition, "SETTINGS", message)),
   };
 }

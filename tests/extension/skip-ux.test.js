@@ -300,24 +300,51 @@ test("BiliSkipNotice renders skipped toast with dismiss/undo and responds to pla
     },
   });
 
-  // 1. Trigger skipped state -> verify inline header, countdown pill, pin toggle & Enter hotkey undo
+  const fireKey = (init) => {
+    for (const fn of keyListeners) {
+      fn({
+        isTrusted: true,
+        defaultPrevented: false,
+        key: "",
+        code: "",
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        target: window.document.body,
+        preventDefault() {},
+        stopPropagation() {},
+        ...init,
+      });
+    }
+  };
+
+  // 1. Trigger skipped state -> verify single "不是广告" button, countdown pill, pin toggle & Backspace dismiss
   listener({
     video: { ...ref, route: `${ref.bvid}:p1` },
     recordToken: "rec:1",
     stage: "ready",
+    settings: { autoSkip: true, shortcutsEnabled: true },
     player: {
       ready: true,
       canUndo: true,
-      lastSkip: { id: 1, index: 0, brand: "误标品牌", start: 20, end: 50, seconds: 30 },
+      lastSkip: {
+        id: 1,
+        index: 1,
+        indices: [0, 1],
+        brand: "2 段广告",
+        start: 156,
+        end: 368,
+        seconds: 212,
+      },
     },
   });
   await flush();
   assert.ok(capturedShadow);
-  const primaryBtn = capturedShadow.querySelector(".notice-primary-btn");
+  assert.equal(capturedShadow.querySelector(".notice-primary-btn"), null);
   const secondaryBtn = capturedShadow.querySelector(".notice-secondary-btn");
   const timerBtn = capturedShadow.querySelector(".notice-timer");
-  assert.equal(primaryBtn.textContent, "撤销跳过↵");
-  assert.equal(secondaryBtn.textContent, "不是广告");
+  assert.equal(secondaryBtn.textContent, "不是广告⌫");
   assert.equal(timerBtn.textContent, "4s");
 
   // Click countdown pill to pin/stop, click again to resume
@@ -326,39 +353,60 @@ test("BiliSkipNotice renders skipped toast with dismiss/undo and responds to pla
   trustedClick(timerBtn);
   assert.equal(timerBtn.dataset.state, "running");
 
-  // Trigger trusted Enter keydown listener
-  for (const fn of keyListeners) {
-    fn({
-      isTrusted: true,
-      defaultPrevented: false,
-      key: "Enter",
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      shiftKey: false,
-      target: window.document.body,
-      preventDefault() {},
-      stopPropagation() {},
-    });
-  }
-  assert.equal(actions.at(-1)?.action, "undo");
+  // Close toast first (simulating 4s expiration), then Backspace still triggers chained dismiss & flash pill
+  trustedClick(capturedShadow.querySelector(".notice-close"));
+  assert.equal(capturedShadow.querySelector(".notice-card"), null);
+  fireKey({ key: "Backspace", code: "Backspace" });
+  assert.equal(actions.at(-1)?.action, "dismiss");
+  assert.equal(actions.at(-1)?.seekBack, true);
+  assert.deepEqual(actions.at(-1)?.indices, [0, 1]);
+  assert.equal(capturedShadow.querySelector(".notice-card")?.dataset.mode, "flash");
+  assert.match(
+    capturedShadow.querySelector(".notice-title")?.textContent || "",
+    /已标记不是广告并跳回/,
+  );
 
-  // 2. Trigger new skip -> click dismiss button
+  // Shift+S toggles autoSkip even without any active ad card
+  fireKey({ key: "S", code: "KeyS", shiftKey: true });
+  assert.equal(actions.at(-1)?.action, "toggle");
+  assert.match(capturedShadow.querySelector(".notice-title")?.textContent || "", /已暂停自动跳过/);
+
+  // 2. Trigger new skip with custom dismiss shortcut -> verify keycap and keyboard dismiss
   listener({
     video: { ...ref, route: `${ref.bvid}:p1` },
     recordToken: "rec:1",
     stage: "ready",
+    settings: {
+      autoSkip: true,
+      shortcutsEnabled: true,
+      shortcuts: {
+        skip: "Enter",
+        dismiss: "Alt+D",
+        toggleAutoSkip: "Shift+S",
+        markToggle: ";",
+      },
+    },
     player: {
       ready: true,
       canUndo: true,
-      lastSkip: { id: 2, index: 0, brand: "误标品牌", start: 20, end: 50, seconds: 30 },
+      lastSkip: {
+        id: 2,
+        index: 0,
+        indices: [0],
+        brand: "误标品牌",
+        start: 20,
+        end: 50,
+        seconds: 30,
+      },
     },
   });
-  trustedClick(capturedShadow.querySelector(".notice-secondary-btn"));
+  assert.equal(capturedShadow.querySelector(".notice-primary-btn"), null);
+  assert.equal(capturedShadow.querySelector(".notice-secondary-btn").textContent, "不是广告⌥D");
+  fireKey({ key: "d", code: "KeyD", altKey: true });
   assert.equal(actions.at(-1)?.action, "dismiss");
   assert.equal(actions.at(-1)?.seekBack, true);
 
-  // 3. Trigger manual-visit segment state -> verify remaining media seconds countdown
+  // 3. Trigger manual-visit segment state -> verify remaining media seconds & shortcutsEnabled=false
   Object.defineProperty(video, "currentTime", { value: 25, configurable: true });
   Object.defineProperty(video, "playbackRate", { value: 1, configurable: true });
   Object.defineProperty(video, "paused", { value: false, configurable: true });
@@ -366,6 +414,7 @@ test("BiliSkipNotice renders skipped toast with dismiss/undo and responds to pla
     video: { ...ref, route: `${ref.bvid}:p1` },
     recordToken: "rec:1",
     stage: "ready",
+    settings: { autoSkip: false, shortcutsEnabled: true },
     player: {
       ready: true,
       canUndo: false,
@@ -373,9 +422,34 @@ test("BiliSkipNotice renders skipped toast with dismiss/undo and responds to pla
       activeSegment: { index: 0, brand: "某品牌", start: 20, end: 50 },
     },
   });
+  // Clear flash from previous dismiss so segment card renders immediately
+  fireKey({ key: "Escape", code: "Escape" });
   assert.equal(capturedShadow.querySelector(".notice-title").textContent, "某品牌");
   assert.equal(capturedShadow.querySelector(".notice-primary-btn").textContent, "跳过广告↵");
   assert.equal(capturedShadow.querySelector(".notice-timer").textContent, "25s");
+
+  // Dismiss segment card, then Enter still skips active segment
+  trustedClick(capturedShadow.querySelector(".notice-close"));
+  fireKey({ key: "Enter", code: "Enter" });
+  assert.equal(actions.at(-1)?.action, "skip");
+
+  // When shortcutsEnabled is false, hotkeys are ignored and keycaps hidden
+  const countBefore = actions.length;
+  listener({
+    video: { ...ref, route: `${ref.bvid}:p1` },
+    recordToken: "rec:2",
+    stage: "ready",
+    settings: { autoSkip: false, shortcutsEnabled: false },
+    player: {
+      ready: true,
+      canUndo: false,
+      lastSkip: null,
+      activeSegment: { index: 0, brand: "某品牌", start: 20, end: 50 },
+    },
+  });
+  assert.equal(capturedShadow.querySelector(".notice-primary-btn").textContent, "跳过广告");
+  fireKey({ key: "Enter", code: "Enter" });
+  assert.equal(actions.length, countBefore);
 
   // 4. Trigger GATEWAY_PERMISSION error -> verify openOptions action
   listener({

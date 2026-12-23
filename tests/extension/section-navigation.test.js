@@ -106,11 +106,11 @@ test("unified settings navigation orders five sections by importance with logo a
   const buttons = [...nav.querySelectorAll("button")];
   assert.deepEqual(
     buttons.map((btn) => btn.id),
-    ["nav-general", "nav-model", "nav-assist", "nav-pet", "nav-cache"],
+    ["nav-general", "nav-model", "nav-shared", "nav-asr", "nav-cache", "nav-pet"],
   );
   assert.deepEqual(
     buttons.map((btn) => btn.textContent.trim()),
-    ["常规与跳过", "AI 模型", "共享与转写", "桌宠挂件", "本地记录"],
+    ["常规与跳过", "AI 模型", "共享缓存", "语音转写", "本地记录", "桌宠挂件"],
   );
   assert.equal(buttons[0].getAttribute("aria-current"), "page");
   assert.equal(document.getElementById("general-section").hidden, false);

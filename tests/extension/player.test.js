@@ -1579,3 +1579,67 @@ test("duration tolerance accepts minor DASH drift while blocking large mismatche
   assert.ok(diag.data.diagnostics.some((entry) => entry.type === "auto-skip"));
   assert.doesNotMatch(JSON.stringify(diag.data), /sk-|cookie|SESSDATA/i);
 });
+
+test("chained back-to-back auto-skips merge lastSkip and dismiss+seekBack survives DASH keyframe drift", async () => {
+  const chainedRecord = {
+    ...sample(),
+    key: "chained-ads",
+    video: { bvid: ref.bvid, page: 1, cid: 1, duration: 806 },
+    segments: [
+      { start: 156.04, end: 252.48, confidence: 0.97, brand: "有望除螨仪", reason: "赞助" },
+      { start: 252.48, end: 368.94, confidence: 0.97, brand: "肯肯有味鸭货", reason: "赞助" },
+    ],
+  };
+  let savedRecord = structuredClone(chainedRecord);
+  const f = await ready({
+    record: chainedRecord,
+    settings: { autoSkip: true },
+    handler: async (message) => {
+      if (message.type === "UPDATE_RECORD_SEGMENTS" && message.action === "dismiss") {
+        savedRecord = structuredClone(savedRecord);
+        savedRecord.segments[message.index].dismissed = true;
+        return { ok: true, data: { record: savedRecord } };
+      }
+      return undefined;
+    },
+  });
+  f.video.duration = 806;
+  // Enter segment 0 -> jumps to 252.53 (inside segment 1) -> immediately chains to 368.99.
+  f.video.currentTime = 156.1;
+  f.video.emit("timeupdate");
+  assert.equal(f.video.currentTime, 368.99);
+  f.finishInternalSeek();
+
+  const snap = f.snapshot();
+  assert.equal(snap.player.lastSkip.from, 156.1);
+  assert.deepEqual([...snap.player.lastSkip.indices], [0, 1]);
+  assert.equal(snap.player.lastSkip.brand, "2 段广告");
+
+  // Trigger single "不是广告" dismiss with chained indices -> seeks back to 156.1 and dismisses both.
+  f.control({
+    action: "dismiss",
+    route: snap.video.route,
+    recordToken: snap.recordToken,
+    index: snap.player.lastSkip.index,
+    indices: snap.player.lastSkip.indices,
+    seekBack: true,
+  });
+  assert.equal(f.video.currentTime, 156.1);
+  // Simulate Bilibili DASH keyframe snap drift (1.3s before 156.1 -> 154.8s) during seeking/seeked.
+  f.video.currentTime = 154.8;
+  f.video.seeking = true;
+  f.video.emit("seeking");
+  f.video.seeking = false;
+  f.video.emit("seeked");
+  await flush();
+
+  // Playing straight through both former ad segments MUST NOT skip again.
+  f.video.currentTime = 160;
+  f.video.emit("timeupdate");
+  assert.equal(f.video.currentTime, 160);
+  f.video.currentTime = 260;
+  f.video.emit("timeupdate");
+  assert.equal(f.video.currentTime, 260);
+  assert.equal(f.snapshot().record.segments[0].dismissed, true);
+  assert.equal(f.snapshot().record.segments[1].dismissed, true);
+});
