@@ -235,7 +235,7 @@ function handleMarkControl(
 }
 
 function isBusyAllowed(ctx: ControllerContext, action: string): boolean {
-  if (["MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(action)) {
+  if (["skip", "MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(action)) {
     return true;
   }
   return ["MARK_TOGGLE", "markToggle"].includes(action) && ctx.pendingMarkStart === null;

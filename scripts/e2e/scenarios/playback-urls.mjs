@@ -129,7 +129,12 @@ export const playbackUrlsScenario = {
           .waitForFunction(
             (id) =>
               ["ready", "idle"].includes(document.getElementById(id)?.dataset.state) &&
-              Boolean(document.querySelector(".biliskip-player-button")),
+              Boolean(document.querySelector(".biliskip-player-button")) &&
+              Boolean(
+                document.querySelector(
+                  ".bpx-player-progress-schedule-wrap, .bpx-player-progress-schedule",
+                ),
+              ),
             rootId,
             { timeout: 15000 },
           )

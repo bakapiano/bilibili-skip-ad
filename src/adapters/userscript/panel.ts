@@ -99,6 +99,10 @@ export function createPanel({
       let closed = false;
 
       const setSettingsVisible = (visible: boolean): void => {
+        const host = root.host as HTMLElement | undefined;
+        if (host) {
+          host.dataset.view = visible ? "settings" : "video";
+        }
         mountNode.hidden = !visible;
         const panel = root.getElementById("settings-panel") as HTMLElement | null;
         if (panel) {

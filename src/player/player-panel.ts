@@ -46,6 +46,16 @@ function isRecordingShortcut(target: HTMLElement | null): boolean {
   return Boolean(target?.closest?.('[data-shortcut-recording="true"]'));
 }
 
+function isInteractiveControl(target: HTMLElement | null): boolean {
+  return Boolean(target?.closest?.('button, a[href], summary, [role="button"], [role="tab"]'));
+}
+
+function syncDrawerFocusDataset(host: HTMLDivElement, active: HTMLElement | null): void {
+  host.dataset.inputFocused = isEditable(active) ? "true" : "";
+  host.dataset.shortcutRecording = isRecordingShortcut(active) ? "true" : "";
+  host.dataset.interactiveFocused = isInteractiveControl(active) ? "true" : "";
+}
+
 function handleEditableKeyDown(event: KeyboardEvent, target: HTMLElement | null): void {
   event.stopPropagation();
   if (event.isTrusted && event.key === "Escape") {
@@ -80,12 +90,20 @@ function handleShadowKeyDown(event: KeyboardEvent, close: () => void): void {
   event.stopPropagation();
 }
 
-function bindShadowEvents(root: ShadowRoot, close: () => void): void {
+function bindShadowEvents(root: ShadowRoot, host: HTMLDivElement, close: () => void): void {
   const closeButton = root.getElementById("close-panel");
   closeButton?.addEventListener("click", (event) => {
     if (event.isTrusted) {
       close();
     }
+  });
+  root.addEventListener("focusin", () => {
+    syncDrawerFocusDataset(host, root.activeElement as HTMLElement | null);
+  });
+  root.addEventListener("focusout", (rawEvent) => {
+    const related = (rawEvent as FocusEvent).relatedTarget as Node | null;
+    const next = related && root.contains(related) ? (related as HTMLElement) : null;
+    syncDrawerFocusDataset(host, next);
   });
   root.addEventListener("keydown", (rawEvent) => {
     handleShadowKeyDown(rawEvent as KeyboardEvent, close);
@@ -249,6 +267,7 @@ class PlayerPanel implements BiliSkipPlayerPanelHandle {
     this.opener = document.activeElement;
     const host = document.createElement("div");
     host.id = this.options.id;
+    host.dataset.view = "video";
     host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483000";
     const root = host.attachShadow({ mode: "closed" });
     // Static repository templates only. Model, subtitle and video data use textContent in views.
@@ -260,7 +279,7 @@ class PlayerPanel implements BiliSkipPlayerPanelHandle {
     this.host = host;
     this.parent().append(host);
     this.button?.setAttribute("aria-expanded", "true");
-    bindShadowEvents(root, this.close);
+    bindShadowEvents(root, host, this.close);
     try {
       const mounted = this.options.mount(root);
       this.cleanup = mounted?.destroy ?? null;
