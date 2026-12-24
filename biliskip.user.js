@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.4.0.1
+// @version      1.4.1.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -8125,7 +8125,7 @@ FunASR 模型开源协议
       return false;
     }
     function isBusyAllowed(ctx, action) {
-      if (["MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(action)) {
+      if (["skip", "MARK_START", "markStart", "MARK_CANCEL", "markCancel"].includes(action)) {
         return true;
       }
       return ["MARK_TOGGLE", "markToggle"].includes(action) && ctx.pendingMarkStart === null;
@@ -8795,9 +8795,16 @@ FunASR 模型开源协议
       });
       return btn;
     }
+    function findOpenDrawer() {
+      return document.getElementById?.("biliskip-extension-panel") || document.getElementById?.("biliskip-userscript-panel") || null;
+    }
     function isDrawerOpen() {
+      return Boolean(findOpenDrawer());
+    }
+    function isDrawerBlockingMark() {
+      const drawer = findOpenDrawer();
       return Boolean(
-        document.getElementById?.("biliskip-extension-panel") || document.getElementById?.("biliskip-userscript-panel")
+        drawer && (drawer.dataset.view === "settings" || drawer.dataset.inputFocused === "true" || drawer.dataset.shortcutRecording === "true")
       );
     }
     var ManualMark = class {
@@ -9018,7 +9025,7 @@ FunASR 模型开源协议
         if (!this.ctx.ref || !event.isTrusted || event.defaultPrevented) {
           return;
         }
-        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement) || isDrawerBlockingMark()) {
           return;
         }
         if (this.tryHandleMarkToggle(event)) {
@@ -9758,6 +9765,11 @@ FunASR 模型开源协议
           ctx.completed.clear();
           ctx.manualVisit.clear();
           ctx.lastSkip = null;
+          if (ctx.editingActive) {
+            ctx.editingActive = false;
+            ctx.editingHeartbeatAt = 0;
+            ctx.editingExitSeq++;
+          }
         }
         if (shouldResetRefreshRetry(result)) {
           ctx.diag.refreshRetryCount = 0;
@@ -13355,6 +13367,14 @@ main > header,
     function isRecordingShortcut(target) {
       return Boolean(target?.closest?.('[data-shortcut-recording="true"]'));
     }
+    function isInteractiveControl(target) {
+      return Boolean(target?.closest?.('button, a[href], summary, [role="button"], [role="tab"]'));
+    }
+    function syncDrawerFocusDataset(host, active) {
+      host.dataset.inputFocused = isEditable(active) ? "true" : "";
+      host.dataset.shortcutRecording = isRecordingShortcut(active) ? "true" : "";
+      host.dataset.interactiveFocused = isInteractiveControl(active) ? "true" : "";
+    }
     function handleEditableKeyDown(event, target) {
       event.stopPropagation();
       if (event.isTrusted && event.key === "Escape") {
@@ -13386,12 +13406,20 @@ main > header,
       }
       event.stopPropagation();
     }
-    function bindShadowEvents(root, close) {
+    function bindShadowEvents(root, host, close) {
       const closeButton = root.getElementById("close-panel");
       closeButton?.addEventListener("click", (event) => {
         if (event.isTrusted) {
           close();
         }
+      });
+      root.addEventListener("focusin", () => {
+        syncDrawerFocusDataset(host, root.activeElement);
+      });
+      root.addEventListener("focusout", (rawEvent) => {
+        const related = rawEvent.relatedTarget;
+        const next = related && root.contains(related) ? related : null;
+        syncDrawerFocusDataset(host, next);
       });
       root.addEventListener("keydown", (rawEvent) => {
         handleShadowKeyDown(rawEvent, close);
@@ -13524,6 +13552,7 @@ main > header,
         this.opener = document.activeElement;
         const host = document.createElement("div");
         host.id = this.options.id;
+        host.dataset.view = "video";
         host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483000";
         const root = host.attachShadow({ mode: "closed" });
         root.innerHTML = `<style>${this.assets.css.replace(":root", ":host")}
@@ -13535,7 +13564,7 @@ ${this.options.extraCss}</style>
         this.host = host;
         this.parent().append(host);
         this.button?.setAttribute("aria-expanded", "true");
-        bindShadowEvents(root, this.close);
+        bindShadowEvents(root, host, this.close);
         try {
           const mounted = this.options.mount(root);
           this.cleanup = mounted?.destroy ?? null;
@@ -13905,10 +13934,21 @@ ${this.options.extraCss}</style>
         paused: Boolean(video?.paused)
       };
     }
+    function findOpenDrawer() {
+      return document.getElementById("biliskip-extension-panel") || document.getElementById("biliskip-userscript-panel");
+    }
     function isDrawerOpen() {
-      return Boolean(
-        document.getElementById("biliskip-extension-panel") || document.getElementById("biliskip-userscript-panel")
-      );
+      return Boolean(findOpenDrawer());
+    }
+    function isDrawerBlockingShortcut(event) {
+      const drawer = findOpenDrawer();
+      if (!drawer) {
+        return false;
+      }
+      if (drawer.dataset.view === "settings" || drawer.dataset.inputFocused === "true" || drawer.dataset.shortcutRecording === "true") {
+        return true;
+      }
+      return event.target === drawer && drawer.dataset.interactiveFocused === "true" && (event.key === "Enter" || event.key === " ");
     }
     function stopEvent(event) {
       event.preventDefault();
@@ -13931,21 +13971,29 @@ ${this.options.extraCss}</style>
       }
       if (player.canUndo && player.lastSkip) {
         stopEvent(event);
-        ctx.dismissSkip(player.lastSkip.id);
-        ctx.runControl({
+        const ok = ctx.runControl({
           action: "dismiss",
           index: player.lastSkip.index,
           indices: player.lastSkip.indices,
           seekBack: true
         });
-        ctx.showFlash("已标记不是广告并跳回");
+        if (ok) {
+          ctx.dismissSkip(player.lastSkip.id);
+          ctx.showFlash("已标记不是广告并跳回");
+        }
         return true;
       }
       if (player.activeSegment) {
         stopEvent(event);
-        ctx.dismissSegment(`${ctx.snap.recordToken}:${player.activeSegment.index}`);
-        ctx.runControl({ action: "dismiss", index: player.activeSegment.index, seekBack: false });
-        ctx.showFlash("已标记不是广告");
+        const ok = ctx.runControl({
+          action: "dismiss",
+          index: player.activeSegment.index,
+          seekBack: false
+        });
+        if (ok) {
+          ctx.dismissSegment(`${ctx.snap.recordToken}:${player.activeSegment.index}`);
+          ctx.showFlash("已标记不是广告");
+        }
         return true;
       }
       return false;
@@ -13956,8 +14004,9 @@ ${this.options.extraCss}</style>
       }
       stopEvent(event);
       const nextEnabled = !ctx.snap.settings?.autoSkip;
-      ctx.runControl({ action: "toggle" });
-      ctx.showFlash(nextEnabled ? "已开启自动跳过" : "已暂停自动跳过");
+      if (ctx.runControl({ action: "toggle" })) {
+        ctx.showFlash(nextEnabled ? "已开启自动跳过" : "已暂停自动跳过");
+      }
       return true;
     }
     function dispatchPlayerShortcut(event, ctx) {
@@ -14367,7 +14416,7 @@ ${this.options.extraCss}</style>
       }
       runControl(payload) {
         if (!this.latest?.video) {
-          return;
+          return false;
         }
         try {
           this.control({
@@ -14375,7 +14424,9 @@ ${this.options.extraCss}</style>
             recordToken: this.latest.recordToken || "",
             ...payload
           });
+          return true;
         } catch {
+          return false;
         }
       }
       computeSkippedModel(snap) {
@@ -14616,7 +14667,7 @@ ${this.options.extraCss}</style>
         if (this.destroyed || !event.isTrusted || event.defaultPrevented) {
           return null;
         }
-        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement) || isDrawerOpen()) {
+        if (isEditableTarget(event.target) || isEditableTarget(document.activeElement) || isDrawerBlockingShortcut(event)) {
           return null;
         }
         const snap = this.latest;
@@ -14631,7 +14682,7 @@ ${this.options.extraCss}</style>
           return;
         }
         const model = this.computeModel(snap);
-        if (this.isPlainEscape(event) && model) {
+        if (this.isPlainEscape(event) && model && !isDrawerOpen()) {
           event.preventDefault();
           model.onClose();
           return;
@@ -15984,7 +16035,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // src/core/constants.ts
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.4.0";
+  var BUILD_VERSION = "1.4.1";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -24359,7 +24410,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
   // extension/lib/constants.js
-  var BUILD_VERSION2 = "1.4.0";
+  var BUILD_VERSION2 = "1.4.1";
   var DEFAULT_SHARED_URL2 = "https://biliskipad.bakapiano.com";
   var MAX_BYTES2 = 4 * 1024 * 1024;
   var BILIBILI_PAGE_MATCHES2 = Object.freeze([
@@ -29410,6 +29461,10 @@ ${pet_settings_default}`,
         const scrollContainer = root.querySelector(".drawer-scroll");
         let closed = false;
         const setSettingsVisible = (visible) => {
+          const host = root.host;
+          if (host) {
+            host.dataset.view = visible ? "settings" : "video";
+          }
           mountNode.hidden = !visible;
           const panel = root.getElementById("settings-panel");
           if (panel) {
