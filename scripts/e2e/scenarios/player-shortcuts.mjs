@@ -253,7 +253,7 @@ export const playerShortcutsScenario = {
       );
       assertions.push("shift-s-toggles-autoskip");
 
-      // 4. Open drawer, restore segment 0, pause autoSkip, seek inside segment 0, press Enter to skip.
+      // 4. Open drawer, restore segment 0, and verify shortcuts work WHILE DRAWER REMAINS OPEN.
       await page.locator(".biliskip-player-button").click();
       await page.waitForFunction((id) => Boolean(document.getElementById(id)), panelId, {
         timeout: 10000,
@@ -279,26 +279,53 @@ export const playerShortcutsScenario = {
         null,
         { timeout: 10000 },
       );
-      await page.keyboard.press("Escape");
-      await page.waitForFunction((id) => !document.getElementById(id), panelId, {
-        timeout: 10000,
-      });
 
-      // Turn off autoSkip so seeking into segment 0 shows segment toast and Enter skips it.
+      // Drawer is still open in video view: Shift+S pauses autoSkip and Enter skips active ad segment.
       await page.keyboard.press("Shift+KeyS");
       await waitForNotice(
         cdp,
         noticeId,
         (n) => n.card && n.mode === "flash" && /已暂停自动跳过/.test(n.title),
-        "pause autoSkip before manual Enter skip",
+        "Shift+S pause autoSkip while drawer open",
       );
       await setVideoTime(page, 175, { play: false });
+      const segNoticeOpen = await waitForNotice(
+        cdp,
+        noticeId,
+        (n) => n.card && n.mode === "segment",
+        "segment notice in manual mode while drawer open",
+      );
+      assert.equal(segNoticeOpen.primaryText, "跳过广告↵");
+      assert.equal(segNoticeOpen.secondaryText, "不是广告⌫");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => {
+          const video = document.querySelector(".bpx-player-container video");
+          return Boolean(video && video.currentTime >= 250);
+        },
+        null,
+        { timeout: 10000 },
+      );
+      assert.equal(
+        await page.evaluate((id) => Boolean(document.getElementById(id)), panelId),
+        true,
+        "Drawer should remain open after pressing Enter to skip.",
+      );
+      assertions.push("drawer-open-enter-and-shift-s-work");
+
+      // Escape still closes the open drawer cleanly.
       await page.keyboard.press("Escape");
+      await page.waitForFunction((id) => !document.getElementById(id), panelId, {
+        timeout: 10000,
+      });
+
+      // Seek back into segment 0 with drawer closed and verify Enter skips again.
+      await setVideoTime(page, 175, { play: false });
       const segNotice = await waitForNotice(
         cdp,
         noticeId,
         (n) => n.card && n.mode === "segment",
-        "segment notice in manual mode",
+        "segment notice in manual mode with drawer closed",
       );
       assert.equal(segNotice.primaryText, "跳过广告↵");
       assert.equal(segNotice.secondaryText, "不是广告⌫");

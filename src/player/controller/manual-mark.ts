@@ -114,10 +114,25 @@ function buildCtrlButton(
   return btn;
 }
 
-function isDrawerOpen(): boolean {
-  return Boolean(
+function findOpenDrawer(): HTMLElement | null {
+  return (
     document.getElementById?.("biliskip-extension-panel") ||
-    document.getElementById?.("biliskip-userscript-panel"),
+    document.getElementById?.("biliskip-userscript-panel") ||
+    null
+  );
+}
+
+function isDrawerOpen(): boolean {
+  return Boolean(findOpenDrawer());
+}
+
+function isDrawerBlockingMark(): boolean {
+  const drawer = findOpenDrawer();
+  return Boolean(
+    drawer &&
+    (drawer.dataset.view === "settings" ||
+      drawer.dataset.inputFocused === "true" ||
+      drawer.dataset.shortcutRecording === "true"),
   );
 }
 
@@ -381,7 +396,11 @@ class ManualMark implements ManualMarkController {
     if (!this.ctx.ref || !event.isTrusted || event.defaultPrevented) {
       return;
     }
-    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+    if (
+      isEditableTarget(event.target) ||
+      isEditableTarget(document.activeElement) ||
+      isDrawerBlockingMark()
+    ) {
       return;
     }
     if (this.tryHandleMarkToggle(event)) {

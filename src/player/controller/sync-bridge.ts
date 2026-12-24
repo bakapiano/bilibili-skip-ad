@@ -120,6 +120,11 @@ class SyncBridgeImpl implements SyncBridge {
       ctx.completed.clear();
       ctx.manualVisit.clear();
       ctx.lastSkip = null;
+      if (ctx.editingActive) {
+        ctx.editingActive = false;
+        ctx.editingHeartbeatAt = 0;
+        ctx.editingExitSeq++;
+      }
     }
     if (shouldResetRefreshRetry(result)) {
       ctx.diag.refreshRetryCount = 0;

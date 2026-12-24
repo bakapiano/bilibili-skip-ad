@@ -56,16 +56,39 @@ export function computeMediaRemainingSec(model: NoticeModel): { seconds: number;
   };
 }
 
-export function isDrawerOpen(): boolean {
-  return Boolean(
+export function findOpenDrawer(): HTMLElement | null {
+  return (
     document.getElementById("biliskip-extension-panel") ||
-    document.getElementById("biliskip-userscript-panel"),
+    document.getElementById("biliskip-userscript-panel")
+  );
+}
+
+export function isDrawerOpen(): boolean {
+  return Boolean(findOpenDrawer());
+}
+
+export function isDrawerBlockingShortcut(event: KeyboardEvent): boolean {
+  const drawer = findOpenDrawer();
+  if (!drawer) {
+    return false;
+  }
+  if (
+    drawer.dataset.view === "settings" ||
+    drawer.dataset.inputFocused === "true" ||
+    drawer.dataset.shortcutRecording === "true"
+  ) {
+    return true;
+  }
+  return (
+    event.target === drawer &&
+    drawer.dataset.interactiveFocused === "true" &&
+    (event.key === "Enter" || event.key === " ")
   );
 }
 
 export interface HotkeyContext {
   snap: ControllerSnapshot;
-  runControl: (payload: Record<string, unknown>) => void;
+  runControl: (payload: Record<string, unknown>) => boolean;
   dismissSkip: (skipId: number) => void;
   dismissSegment: (segKey: string) => void;
   showFlash: (text: string) => void;
@@ -94,21 +117,29 @@ function tryDismissShortcut(event: KeyboardEvent, combo: string, ctx: HotkeyCont
   }
   if (player.canUndo && player.lastSkip) {
     stopEvent(event);
-    ctx.dismissSkip(player.lastSkip.id);
-    ctx.runControl({
+    const ok = ctx.runControl({
       action: "dismiss",
       index: player.lastSkip.index,
       indices: player.lastSkip.indices,
       seekBack: true,
     });
-    ctx.showFlash("已标记不是广告并跳回");
+    if (ok) {
+      ctx.dismissSkip(player.lastSkip.id);
+      ctx.showFlash("已标记不是广告并跳回");
+    }
     return true;
   }
   if (player.activeSegment) {
     stopEvent(event);
-    ctx.dismissSegment(`${ctx.snap.recordToken}:${player.activeSegment.index}`);
-    ctx.runControl({ action: "dismiss", index: player.activeSegment.index, seekBack: false });
-    ctx.showFlash("已标记不是广告");
+    const ok = ctx.runControl({
+      action: "dismiss",
+      index: player.activeSegment.index,
+      seekBack: false,
+    });
+    if (ok) {
+      ctx.dismissSegment(`${ctx.snap.recordToken}:${player.activeSegment.index}`);
+      ctx.showFlash("已标记不是广告");
+    }
     return true;
   }
   return false;
@@ -124,8 +155,9 @@ function tryToggleAutoSkipShortcut(
   }
   stopEvent(event);
   const nextEnabled = !ctx.snap.settings?.autoSkip;
-  ctx.runControl({ action: "toggle" });
-  ctx.showFlash(nextEnabled ? "已开启自动跳过" : "已暂停自动跳过");
+  if (ctx.runControl({ action: "toggle" })) {
+    ctx.showFlash(nextEnabled ? "已开启自动跳过" : "已暂停自动跳过");
+  }
   return true;
 }
 

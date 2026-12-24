@@ -5,6 +5,7 @@ import {
   computeMediaRemainingSec,
   dispatchPlayerShortcut,
   findMountTarget,
+  isDrawerBlockingShortcut,
   isDrawerOpen,
   isEditableTarget,
 } from "./skip-notice-hotkeys.js";
@@ -133,9 +134,9 @@ class SkipNoticeController {
     return true;
   }
 
-  private runControl(payload: Record<string, unknown>): void {
+  private runControl(payload: Record<string, unknown>): boolean {
     if (!this.latest?.video) {
-      return;
+      return false;
     }
     try {
       this.control({
@@ -143,8 +144,10 @@ class SkipNoticeController {
         recordToken: this.latest.recordToken || "",
         ...payload,
       });
+      return true;
     } catch {
-      // Ignore stale toast clicks after route change.
+      // Ignore stale toast clicks after route change or busy guard.
+      return false;
     }
   }
 
@@ -406,7 +409,7 @@ class SkipNoticeController {
     if (
       isEditableTarget(event.target) ||
       isEditableTarget(document.activeElement) ||
-      isDrawerOpen()
+      isDrawerBlockingShortcut(event)
     ) {
       return null;
     }
@@ -423,7 +426,7 @@ class SkipNoticeController {
       return;
     }
     const model = this.computeModel(snap);
-    if (this.isPlainEscape(event) && model) {
+    if (this.isPlainEscape(event) && model && !isDrawerOpen()) {
       event.preventDefault();
       model.onClose();
       return;
