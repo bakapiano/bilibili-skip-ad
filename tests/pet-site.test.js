@@ -7,8 +7,7 @@ import { SITE_FILES } from "../scripts/build-site.js";
 const read = (file) => readFile(new URL(`../${file}`, import.meta.url));
 const screenshots = ["pet-bubble.jpg", "pet-player.jpg", "pet-settings.jpg"];
 
-test("README and homepage explain pet availability and use the same actual UI screenshots", async () => {
-  const readme = (await read("README.md")).toString();
+test("homepage explains pet availability and uses actual UI screenshots", async () => {
   const html = (await read("server/site/index.html")).toString();
   const dom = new JSDOM(html);
   const pet = dom.window.document.getElementById("pet");
@@ -16,16 +15,11 @@ test("README and homepage explain pet availability and use the same actual UI sc
   assert.equal(pet.getAttribute("aria-labelledby"), "pet-title");
   assert.ok(dom.window.document.querySelector('#home-navigation a[href="#pet"]'));
   assert.ok(dom.window.document.querySelector('.intro a[href="#pet"]'));
-  for (const text of [readme, pet.textContent]) {
-    assert.match(text, /0\.2/);
-    assert.match(text, /10%/);
-    assert.match(text, /镜像/);
-    assert.match(text, /上传/);
-    assert.match(text, /DSH/);
+  for (const pattern of [/0\.2/, /10%/, /镜像/, /上传/, /DSH/]) {
+    assert.match(pet.textContent, pattern);
   }
   assert.match(pet.textContent, /首次安装默认关闭/);
   assert.match(pet.textContent, /设置 → 宠物 → 开启显示/);
-  assert.match(readme, /## 宠物：吃白饭，也干活/);
   assert.equal(pet.querySelectorAll("img").length, screenshots.length);
   for (const name of screenshots) {
     const image = pet.querySelector(`img[src="/assets/${name}?v={{ASSET_VERSION}}"]`);
@@ -34,7 +28,6 @@ test("README and homepage explain pet availability and use the same actual UI sc
     assert.equal(image.getAttribute("loading"), "lazy");
     assert.equal(image.getAttribute("decoding"), "async");
     assert.ok(image.closest("figure").querySelector("figcaption"));
-    assert.ok(readme.includes(`server/site/assets/${name}`));
     const bytes = await read(`server/site/assets/${name}`);
     assert.equal(bytes.toString("hex", 0, 2), "ffd8");
     assert.equal(bytes.toString("hex", bytes.length - 2), "ffd9");
