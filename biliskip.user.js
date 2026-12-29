@@ -16035,7 +16035,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // src/core/constants.ts
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.4.1";
+  var BUILD_VERSION = "1.4.2";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -20646,12 +20646,34 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   }
   function audioUrl(value) {
     const url = new URL(value);
+    const isBiliMedia = /\.(?:bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
+    const isHdslb = url.hostname.endsWith(".hdslb.com");
+    const validPort = !url.port || isBiliMedia && /^[1-9]\d{0,4}$/.test(url.port);
     assert(
-      url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash && /\.(?:bilivideo\.com|bilivideo\.cn|hdslb\.com)$/.test(url.hostname),
+      url.protocol === "https:" && !url.username && !url.password && validPort && !url.hash && (isBiliMedia || isHdslb),
       "AUDIO_HOST",
       "音轨应来自B站HTTPS媒体域名。"
     );
     return url.href;
+  }
+  function collectValidTrackUrls(track) {
+    const rawUrls = [
+      track.baseUrl || track.base_url,
+      ...track.backupUrl || track.backup_url || []
+    ].filter((item) => typeof item === "string");
+    const standardUrls = [];
+    const customPortUrls = [];
+    for (const candidate of rawUrls) {
+      try {
+        const normalized = audioUrl(candidate);
+        const targetList = new URL(normalized).port ? customPortUrls : standardUrls;
+        if (!standardUrls.includes(normalized) && !customPortUrls.includes(normalized)) {
+          targetList.push(normalized);
+        }
+      } catch {
+      }
+    }
+    return [...standardUrls, ...customPortUrls];
   }
   async function audioTrack(video, fetcher = fetch) {
     const get = fetcher.bind(globalThis);
@@ -20668,24 +20690,13 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     const payload = JSON.parse(new TextDecoder().decode(await boundedBody(response)));
     const tracks = payload.data?.dash?.audio;
     assert(payload.code === 0 && Array.isArray(tracks), "AUDIO", "当前播放权限下未取得可用音轨。");
-    const track = [...tracks].filter((item) => /mp4a/.test(item.codecs || "")).sort((a4, b) => a4.bandwidth - b.bandwidth)[0];
-    assert(track, "AUDIO", "当前视频缺少浏览器可解码的AAC音轨。");
-    const rawUrls = [
-      track.baseUrl || track.base_url,
-      ...track.backupUrl || track.backup_url || []
-    ].filter((item) => typeof item === "string");
-    const validUrls = [];
-    for (const candidate of rawUrls) {
-      try {
-        const normalized = audioUrl(candidate);
-        if (!validUrls.includes(normalized)) {
-          validUrls.push(normalized);
-        }
-      } catch {
+    const aacTracks = [...tracks].filter((item) => /mp4a/.test(item.codecs || "")).sort((a4, b) => a4.bandwidth - b.bandwidth);
+    assert(aacTracks.length > 0, "AUDIO", "当前视频缺少浏览器可解码的AAC音轨。");
+    for (const track of aacTracks) {
+      const validUrls = collectValidTrackUrls(track);
+      if (validUrls.length) {
+        return { url: validUrls[0], urls: validUrls, codec: track.codecs };
       }
-    }
-    if (validUrls.length) {
-      return { url: validUrls[0], urls: validUrls, codec: track.codecs };
     }
     throw new AppError("AUDIO_HOST", "当前音轨缺少标准HTTPS下载地址。");
   }
@@ -22184,8 +22195,9 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     if (matchesCustomTarget(url, asrApi, ASR_API_PATHS)) {
       return { url, bili: false, shared: false, cdn: false, model: true, asrApi: true, audio: false };
     }
+    const audio = /\.(bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
     assert(
-      url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash,
+      url.protocol === "https:" && !url.username && !url.password && (!url.port || audio) && !url.hash,
       "HOST",
       "请求地址应为标准 HTTPS URL。"
     );
@@ -22194,7 +22206,6 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     const shared = url.origin === DEFAULT_SHARED_URL;
     const cdn = url.origin === DEFAULT_CDN_URL;
     const subtitle = url.hostname.endsWith(".hdslb.com") && url.pathname.startsWith("/bfs/");
-    const audio = /\.(bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
     if (audio) {
       audioUrl(url.href);
     }
@@ -24410,7 +24421,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
   // extension/lib/constants.js
-  var BUILD_VERSION2 = "1.4.1";
+  var BUILD_VERSION2 = "1.4.2";
   var DEFAULT_SHARED_URL2 = "https://biliskipad.bakapiano.com";
   var MAX_BYTES2 = 4 * 1024 * 1024;
   var BILIBILI_PAGE_MATCHES2 = Object.freeze([
