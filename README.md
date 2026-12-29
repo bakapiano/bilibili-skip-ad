@@ -19,7 +19,7 @@
 [![广告片段](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsegments&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 [![节省时间](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsaved-time&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 
-[官网](https://biliskipad.bakapiano.com/) | [快速安装](#快速安装) | [核心功能](#核心功能) | [更新日志](docs/releases/1.4.1.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
+[官网](https://biliskipad.bakapiano.com/) | [快速安装](#快速安装) | [核心功能](#核心功能) | [更新日志](docs/releases/1.4.2.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
 
 </div>
 
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  打开 <a href="https://www.bilibili.com/video/BV1Lmd2BAEad/">示例视频</a> 即可体验免 Key 共享缓存与自动跳过 ｜ 当前版本：扩展 <b>1.4.1</b> / 油猴 <b>1.4.1.1</b>
+  打开 <a href="https://www.bilibili.com/video/BV1Lmd2BAEad/">示例视频</a> 即可体验免 Key 共享缓存与自动跳过 ｜ 当前版本：扩展 <b>1.4.2</b> / 油猴 <b>1.4.2.1</b>
 </p>
 
 ---
