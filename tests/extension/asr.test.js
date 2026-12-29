@@ -204,15 +204,55 @@ test("enabling exemption during ASR prevents the following model call", async ()
   assert.equal(f.count.shared, 0);
 });
 
-test("audio retrieval selects a standard HTTPS backup and rejects all-invalid addresses", async () => {
+test("audio retrieval prefers default-port HTTPS CDN, falls back to Bilibili MCDN ports and higher tracks, and rejects non-Bilibili hosts", async () => {
   const track = {
     codecs: "mp4a.40.2",
     bandwidth: 64000,
-    baseUrl: "https://mcdn.bilivideo.com:8082/audio",
+    baseUrl: "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/audio",
     backupUrl: ["https://cn-test.bilivideo.com/audio"],
   };
   const fetcher = async () => json({ code: 0, data: { dash: { audio: [track] } } });
-  assert.equal((await audioTrack(video, fetcher)).url, track.backupUrl[0]);
+  const preferred = await audioTrack(video, fetcher);
+  assert.equal(preferred.url, "https://cn-test.bilivideo.com/audio");
+  assert.deepEqual(preferred.urls, [
+    "https://cn-test.bilivideo.com/audio",
+    "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/audio",
+  ]);
+
+  // When backups are third-party PCDN hosts, MCDN bilivideo.cn:<port> still succeeds.
+  track.backupUrl = ["https://edge.mountaintoys.cn:4483/audio"];
+  const mcdnOnly = await audioTrack(video, fetcher);
+  assert.equal(mcdnOnly.url, "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/audio");
+  assert.deepEqual(mcdnOnly.urls, ["https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/audio"]);
+
+  // When lowest-bandwidth track has no Bilibili host, fall back to the next AAC track.
+  const fallbackFetcher = async () =>
+    json({
+      code: 0,
+      data: {
+        dash: {
+          audio: [
+            {
+              codecs: "mp4a.40.2",
+              bandwidth: 64000,
+              baseUrl: "https://edge.mountaintoys.cn:4483/low",
+            },
+            {
+              codecs: "mp4a.40.2",
+              bandwidth: 128000,
+              baseUrl: "https://xy36x212x13x94xy.mcdn.bilivideo.cn:8082/mid",
+            },
+          ],
+        },
+      },
+    });
+  assert.equal(
+    (await audioTrack(video, fallbackFetcher)).url,
+    "https://xy36x212x13x94xy.mcdn.bilivideo.cn:8082/mid",
+  );
+
+  // All non-Bilibili hosts must still be rejected.
+  track.baseUrl = "https://edge.mountaintoys.cn:4483/audio";
   track.backupUrl = ["https://evil.example/audio"];
   await assert.rejects(audioTrack(video, fetcher), { code: "AUDIO_HOST" });
 });
@@ -250,10 +290,17 @@ test("pinned bundled runtime bytes and public model source match reviewed assets
     audioUrl("https://cn-test.bilivideo.com/a.m4a"),
     "https://cn-test.bilivideo.com/a.m4a",
   );
+  assert.equal(
+    audioUrl("https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/a.m4s"),
+    "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/a.m4s",
+  );
   for (const target of [
     "https://evil.com/a",
     "https://bilivideo.com.evil.com/a",
+    "https://edge.mountaintoys.cn:4483/a",
+    "https://aisubtitle.hdslb.com:8082/a",
     "http://cn-test.bilivideo.com/a",
+    "http://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/a",
   ]) {
     assert.throws(() => audioUrl(target));
   }
