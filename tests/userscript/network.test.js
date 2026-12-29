@@ -297,6 +297,25 @@ test("GM adapter allows bounded Range on audio CDN, forwards Content-Range, and 
   assert.deepEqual(seenRanges, ["bytes=0-2", "bytes=3-5", "bytes=6-6"]);
   assert.deepEqual(downloaded, source);
 
+  // Bilibili MCDN nodes on *.bilivideo.cn:<port> are allowed for audio downloads only.
+  const mcdnTarget = allowedTarget(
+    "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/v1/resource/upgcxcode/track.m4s",
+  );
+  assert.equal(mcdnTarget.audio, true);
+  assert.throws(() => allowedTarget("https://api.bilibili.com:8082/x/player/playurl"), {
+    code: "HOST",
+  });
+  assert.throws(() => allowedTarget("https://edge.mountaintoys.cn:4483/track.m4s"), {
+    code: "HOST",
+  });
+  const mcdnDownloaded = await audioBytes(
+    { url: "https://xy112x20x12x19xy.mcdn.bilivideo.cn:8082/v1/resource/upgcxcode/track.m4s" },
+    fetcher,
+    undefined,
+    { chunkBytes: 4 },
+  );
+  assert.deepEqual(mcdnDownloaded, source);
+
   await assert.rejects(
     async () =>
       fetcher("https://upos-sz-mirrorcosov.bilivideo.com/track.m4s", {

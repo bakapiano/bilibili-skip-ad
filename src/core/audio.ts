@@ -40,13 +40,16 @@ export function parseContentRange(header: string | null | undefined): ParsedCont
 
 export function audioUrl(value: string): string {
   const url = new URL(value);
+  const isBiliMedia = /\.(?:bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
+  const isHdslb = url.hostname.endsWith(".hdslb.com");
+  const validPort = !url.port || (isBiliMedia && /^[1-9]\d{0,4}$/.test(url.port));
   assert(
     url.protocol === "https:" &&
       !url.username &&
       !url.password &&
-      !url.port &&
+      validPort &&
       !url.hash &&
-      /\.(?:bilivideo\.com|bilivideo\.cn|hdslb\.com)$/.test(url.hostname),
+      (isBiliMedia || isHdslb),
     "AUDIO_HOST",
     "音轨应来自B站HTTPS媒体域名。",
   );
@@ -60,6 +63,27 @@ interface DashAudioTrack {
   base_url?: string;
   backupUrl?: string[];
   backup_url?: string[];
+}
+
+function collectValidTrackUrls(track: DashAudioTrack): string[] {
+  const rawUrls = [
+    track.baseUrl || track.base_url,
+    ...(track.backupUrl || track.backup_url || []),
+  ].filter((item): item is string => typeof item === "string");
+  const standardUrls: string[] = [];
+  const customPortUrls: string[] = [];
+  for (const candidate of rawUrls) {
+    try {
+      const normalized = audioUrl(candidate);
+      const targetList = new URL(normalized).port ? customPortUrls : standardUrls;
+      if (!standardUrls.includes(normalized) && !customPortUrls.includes(normalized)) {
+        targetList.push(normalized);
+      }
+    } catch {
+      // Try remaining HTTPS CDN candidates (including Bilibili MCDN nodes).
+    }
+  }
+  return [...standardUrls, ...customPortUrls];
 }
 
 export async function audioTrack(
@@ -83,27 +107,15 @@ export async function audioTrack(
   };
   const tracks = payload.data?.dash?.audio;
   assert(payload.code === 0 && Array.isArray(tracks), "AUDIO", "当前播放权限下未取得可用音轨。");
-  const track = [...tracks]
+  const aacTracks = [...tracks]
     .filter((item) => /mp4a/.test(item.codecs || ""))
-    .sort((a, b) => a.bandwidth - b.bandwidth)[0];
-  assert(track, "AUDIO", "当前视频缺少浏览器可解码的AAC音轨。");
-  const rawUrls = [
-    track.baseUrl || track.base_url,
-    ...(track.backupUrl || track.backup_url || []),
-  ].filter((item): item is string => typeof item === "string");
-  const validUrls: string[] = [];
-  for (const candidate of rawUrls) {
-    try {
-      const normalized = audioUrl(candidate);
-      if (!validUrls.includes(normalized)) {
-        validUrls.push(normalized);
-      }
-    } catch {
-      // Try a standard HTTPS CDN backup.
+    .sort((a, b) => a.bandwidth - b.bandwidth);
+  assert(aacTracks.length > 0, "AUDIO", "当前视频缺少浏览器可解码的AAC音轨。");
+  for (const track of aacTracks) {
+    const validUrls = collectValidTrackUrls(track);
+    if (validUrls.length) {
+      return { url: validUrls[0], urls: validUrls, codec: track.codecs };
     }
-  }
-  if (validUrls.length) {
-    return { url: validUrls[0], urls: validUrls, codec: track.codecs };
   }
   throw new AppError("AUDIO_HOST", "当前音轨缺少标准HTTPS下载地址。");
 }

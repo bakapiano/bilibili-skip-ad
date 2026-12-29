@@ -115,8 +115,13 @@ export function allowedTarget(
   if (matchesCustomTarget(url, asrApi, ASR_API_PATHS)) {
     return { url, bili: false, shared: false, cdn: false, model: true, asrApi: true, audio: false };
   }
+  const audio = /\.(bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
   assert(
-    url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash,
+    url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      (!url.port || audio) &&
+      !url.hash,
     "HOST",
     "请求地址应为标准 HTTPS URL。",
   );
@@ -125,7 +130,6 @@ export function allowedTarget(
   const shared = url.origin === DEFAULT_SHARED_URL;
   const cdn = url.origin === DEFAULT_CDN_URL;
   const subtitle = url.hostname.endsWith(".hdslb.com") && url.pathname.startsWith("/bfs/");
-  const audio = /\.(bilivideo\.com|bilivideo\.cn)$/.test(url.hostname);
   if (audio) {
     audioUrl(url.href);
   }
