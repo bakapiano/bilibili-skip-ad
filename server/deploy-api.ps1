@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $previous -notmatch '^/srv/biliskipad/releases/[0-9]{8}-[0-9]{6}-[a-f0-9]{12}$') { throw 'Unexpected current release.' }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $archive = Join-Path $projectRoot ".tmp/biliskipad-api-$stamp.tar.gz"
-    $files = @('server/app.js', 'server/badges.js', 'server/config.js', 'server/healthcheck.js', 'server/index.js', 'server/store.js', 'server/validation.js', 'server/deploy/nginx.conf', 'server/site/privacy.html')
+    $files = @('server/app.js', 'server/badges.js', 'server/bsb.js', 'server/config.js', 'server/healthcheck.js', 'server/index.js', 'server/store.js', 'server/validation.js', 'server/deploy/nginx.conf', 'server/site/privacy.html')
     $mode = 'full'
     if ($StoreOnly) {
         $files = @('server/store.js')
