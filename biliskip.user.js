@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BiliSkip · AI 广告跳过
 // @namespace    https://github.com/bakapiano/bilibili-skip-ad
-// @version      1.4.1.1
+// @version      1.5.0.1
 // @description  读取 B站字幕和共享缓存，标记并跳过植入广告。使用个人 DeepSeek Key。
 // @author       bakapiano
 // @license      MIT
@@ -51,6 +51,8 @@
 // @connect      localhost
 // @connect      biliskipad.bakapiano.com
 // @connect      cdn.biliskipad.bakapiano.com
+// @connect      bsb.prts.cc
+// @connect      bsb.mugendaimewtype.com
 // @connect      *
 // ==/UserScript==
 
@@ -7108,7 +7110,7 @@ FunASR 模型开源协议
       };
     }
     function resolveRouteParts(url) {
-      const { pathname, searchParams, hash: hash2 } = url;
+      const { pathname, searchParams, hash: hash3 } = url;
       const videoMatch = pathname.match(VIDEO_PATH_RE2);
       if (videoMatch) {
         return {
@@ -7130,7 +7132,7 @@ FunASR 模型开源协议
         };
       }
       if (WATCHLATER_PATH_RE2.test(pathname)) {
-        return parseWatchlater2(hash2, searchParams);
+        return parseWatchlater2(hash3, searchParams);
       }
       return null;
     }
@@ -7195,6 +7197,7 @@ FunASR 模型开源协议
     var SOURCE_LABELS = {
       "local-cache": "本地缓存",
       shared: "线上缓存",
+      "bsb-live": "空降助手社区",
       deepseek: "DeepSeek",
       compatible: "自定义接口",
       manual: "手动标记"
@@ -7603,8 +7606,8 @@ FunASR 模型开源协议
     function findPrimaryVideo() {
       return Array.from(document.querySelectorAll("video")).filter((element) => element.getBoundingClientRect().width > 100).sort((a4, b) => {
         const x3 = a4.getBoundingClientRect();
-        const y2 = b.getBoundingClientRect();
-        return y2.width * y2.height - x3.width * x3.height;
+        const y3 = b.getBoundingClientRect();
+        return y3.width * y3.height - x3.width * x3.height;
       })[0] || null;
     }
     async function sendRequest(ctx, payload) {
@@ -10378,11 +10381,11 @@ FunASR 模型开源协议
     return r3.__e = _3, l3;
   }
   function H(n2, t3, r3, i3, f4) {
-    var u3, o4, e3, l3, c3, a4, s3, p3, y2, v3 = r3.length, d3 = v3, _3 = 0, g3 = 0, k2 = n2.__k = Array(f4);
+    var u3, o4, e3, l3, c3, a4, s3, p3, y3, v3 = r3.length, d3 = v3, _3 = 0, g3 = 0, k2 = n2.__k = Array(f4);
     for (u3 = 0; u3 < f4; u3++) null != (o4 = t3[u3]) && "boolean" != typeof o4 && "function" != typeof o4 ? ("object" != typeof o4 || o4.constructor === String ? o4 = k2[u3] = m(null, o4) : w(o4) ? o4 = k2[u3] = m($, { children: o4 }) : o4.constructor === h && o4.__b ? o4 = k2[u3] = m(o4.type, o4.props, o4.key, o4.ref, o4.__v) : k2[u3] = o4, l3 = u3 + _3, o4.__ = n2, o4.__b = n2.__b + 1, e3 = null, ~(c3 = o4.__i = A(o4, r3, l3, d3)) && (d3--, (e3 = r3[c3]) && (e3.__u |= 2)), e3 && e3.__v ? (o4.__u |= 16, c3 == l3 - 1 ? _3-- : c3 == l3 + 1 ? _3++ : c3 != l3 && (c3 > l3 ? _3-- : _3++, g3 = 1)) : (~c3 || (f4 > v3 ? _3-- : f4 < v3 && _3++), "function" != typeof o4.type && (o4.__u |= 4))) : k2[u3] = null;
     if (g3) {
       for (a4 = [], s3 = [], u3 = 0; u3 < f4; u3++) if ((o4 = k2[u3]) && 16 & o4.__u) {
-        for (_3 = 0, p3 = a4.length; _3 < p3; ) a4[y2 = _3 + p3 >> 1] < o4.__i ? _3 = y2 + 1 : p3 = y2;
+        for (_3 = 0, p3 = a4.length; _3 < p3; ) a4[y3 = _3 + p3 >> 1] < o4.__i ? _3 = y3 + 1 : p3 = y3;
         a4[_3] = o4.__i, s3[u3] = _3 + 1;
       }
       for (_3 = a4.length; u3--; ) s3[u3] && (s3[u3] == _3 ? _3-- : k2[u3].__u |= 4);
@@ -10516,7 +10519,7 @@ FunASR 模型开源协议
     });
   }
   function D(t3, r3, i3, f4, u3, o4, e3, l3, c3, a4) {
-    var s3, h3, y2, w2, _3, k2, b, m3, M = i3.props || p, $2 = r3.props, x3 = r3.type;
+    var s3, h3, y3, w2, _3, k2, b, m3, M = i3.props || p, $2 = r3.props, x3 = r3.type;
     if ("svg" == x3 ? u3 = "http://www.w3.org/2000/svg" : "math" == x3 ? u3 = "http://www.w3.org/1998/Math/MathML" : u3 || (u3 = "http://www.w3.org/1999/xhtml"), o4) {
       for (s3 = 0; s3 < o4.length; s3++) if ((_3 = o4[s3]) && (x3 ? _3.localName == x3 : 3 == _3.nodeType)) {
         t3 = _3, o4[s3] = null;
@@ -10529,9 +10532,9 @@ FunASR 模型开源协议
     }
     if (x3) {
       if (a4 = "template" == x3 && t3.content || t3, o4 = "textarea" == x3 && null != $2.defaultValue ? null : o4 && d.call(a4.childNodes), !l3 && o4) for (M = {}, s3 = 0; s3 < t3.attributes.length; s3++) M[(_3 = t3.attributes[s3]).name] = _3.value;
-      for (s3 in M) _3 = M[s3], "dangerouslySetInnerHTML" == s3 ? y2 = _3 : "children" == s3 || s3 in $2 || "value" == s3 && "defaultValue" in $2 || "checked" == s3 && "defaultChecked" in $2 || P(t3, s3, null, _3, u3);
+      for (s3 in M) _3 = M[s3], "dangerouslySetInnerHTML" == s3 ? y3 = _3 : "children" == s3 || s3 in $2 || "value" == s3 && "defaultValue" in $2 || "checked" == s3 && "defaultChecked" in $2 || P(t3, s3, null, _3, u3);
       for (s3 in $2) _3 = $2[s3], "children" == s3 ? w2 = _3 : "dangerouslySetInnerHTML" == s3 ? h3 = _3 : "value" == s3 ? k2 = _3 : "checked" == s3 ? b = _3 : l3 && "function" != typeof _3 || M[s3] === _3 || P(t3, s3, _3, M[s3], u3);
-      h3 ? (l3 || y2 && (h3.__html == y2.__html || h3.__html == t3.innerHTML) || (t3.innerHTML = h3.__html), r3.__k = []) : (y2 && (t3.textContent = ""), ("foreignObject" == x3 || "http://www.w3.org/1998/Math/MathML" == u3 && v.test(x3)) && (u3 = "http://www.w3.org/1999/xhtml"), L(a4, w2, r3, i3, f4, u3, o4, e3, o4 ? o4[0] : i3.__k && S(i3, 0), l3, c3), o4 && o4.some(g)), l3 && "textarea" != x3 || (s3 = "value", "progress" == x3 && null == k2 ? t3.removeAttribute(s3) : null == k2 || k2 === t3[s3] && ("progress" != x3 || k2) || P(t3, s3, k2, M[s3], u3), s3 = "checked", null != b && b != t3[s3] && P(t3, s3, b, M[s3], u3));
+      h3 ? (l3 || y3 && (h3.__html == y3.__html || h3.__html == t3.innerHTML) || (t3.innerHTML = h3.__html), r3.__k = []) : (y3 && (t3.textContent = ""), ("foreignObject" == x3 || "http://www.w3.org/1998/Math/MathML" == u3 && v.test(x3)) && (u3 = "http://www.w3.org/1999/xhtml"), L(a4, w2, r3, i3, f4, u3, o4, e3, o4 ? o4[0] : i3.__k && S(i3, 0), l3, c3), o4 && o4.some(g)), l3 && "textarea" != x3 || (s3 = "value", "progress" == x3 && null == k2 ? t3.removeAttribute(s3) : null == k2 || k2 === t3[s3] && ("progress" != x3 || k2) || P(t3, s3, k2, M[s3], u3), s3 = "checked", null != b && b != t3[s3] && P(t3, s3, b, M[s3], u3));
     } else M === $2 || l3 && t3.data == $2 || (t3.data = $2);
     return t3;
   }
@@ -10930,6 +10933,332 @@ FunASR 模型开源协议
     }
   }
 
+  // src/ui/panel/panel-bsb.ts
+  var DEFAULT_BSB_ORIGIN = "https://bsb.prts.cc";
+  var panelStates = /* @__PURE__ */ new WeakMap();
+  function getState(c3) {
+    let state = panelStates.get(c3);
+    if (!state) {
+      state = {
+        recordKey: "",
+        expanded: false,
+        selected: /* @__PURE__ */ new Set(),
+        categories: /* @__PURE__ */ new Map(),
+        submitting: false,
+        feedback: null,
+        lastSig: ""
+      };
+      panelStates.set(c3, state);
+    }
+    return state;
+  }
+  function activeSegmentEntries(record) {
+    return record.segments.map((segment, index) => ({ segment, index })).filter(({ segment }) => !segment.dismissed && segment.end - segment.start >= 1);
+  }
+  function isBsbEligible(record, available) {
+    if (!available || !record || !record.key) {
+      return false;
+    }
+    if (record.source === "bsb-live" || record.sharedSource === "bsb-live") {
+      return false;
+    }
+    const cid = Number(record.video?.cid || 0);
+    const duration = Number(record.video?.duration || 0);
+    if (!Number.isSafeInteger(cid) || cid <= 0 || !Number.isFinite(duration) || duration <= 1) {
+      return false;
+    }
+    return activeSegmentEntries(record).length > 0;
+  }
+  function isAlreadySubmitted(record) {
+    const meta = record.bsbSubmitted;
+    if (!meta?.submittedAt) {
+      return false;
+    }
+    return !record.updatedAt || record.updatedAt <= meta.submittedAt;
+  }
+  function syncRecordState(state, record) {
+    const key = String(record.key || "");
+    if (state.recordKey === key) {
+      return;
+    }
+    state.recordKey = key;
+    state.expanded = false;
+    state.submitting = false;
+    state.feedback = null;
+    state.selected = new Set(activeSegmentEntries(record).map((item) => item.index));
+    state.categories = /* @__PURE__ */ new Map();
+    state.lastSig = "";
+  }
+  function nodeHost(serverUrl) {
+    try {
+      return new URL(serverUrl || DEFAULT_BSB_ORIGIN).hostname;
+    } catch {
+      return "bsb.prts.cc";
+    }
+  }
+  function formatErrorFeedback(error) {
+    const err = error;
+    const code = err?.code || "";
+    const text = err?.message || "提交到空降助手社区失败，请稍后重试。";
+    if (code === "BSB_PERMISSION") {
+      return { kind: "warn", text, needAuth: true };
+    }
+    if (code === "BSB_DUPLICATE") {
+      return { kind: "warn", text };
+    }
+    return { kind: "error", text };
+  }
+  async function sendBsbSubmission(c3, state, record, active) {
+    const payloadSegments = active.map(({ segment, index }) => ({
+      start: segment.start,
+      end: segment.end,
+      category: state.categories.get(index) || "sponsor"
+    }));
+    const result = await c3.adapter.background({
+      type: "SUBMIT_BSB",
+      video: c3.current?.video,
+      key: record.key,
+      segments: payloadSegments
+    });
+    if (result?.record && c3.current) {
+      c3.current = { ...c3.current, record: result.record };
+    }
+    return {
+      kind: "ok",
+      text: `已提交 ${result?.count ?? active.length} 段至空降助手社区，感谢贡献`
+    };
+  }
+  async function submitSelectedSegments(c3, state, record) {
+    if (state.submitting || !c3.current?.video || !record.key) {
+      return;
+    }
+    const active = activeSegmentEntries(record).filter(({ index }) => state.selected.has(index));
+    if (!active.length) {
+      state.feedback = { kind: "warn", text: "请至少勾选 1 段要提交的广告。" };
+      state.lastSig = "";
+      renderBsbSync(c3, true, Boolean(c3.current.busy));
+      return;
+    }
+    state.submitting = true;
+    state.feedback = null;
+    state.lastSig = "";
+    renderBsbSync(c3, true, Boolean(c3.current.busy));
+    try {
+      state.feedback = await sendBsbSubmission(c3, state, record, active);
+    } catch (error) {
+      state.feedback = formatErrorFeedback(error);
+    } finally {
+      state.submitting = false;
+      state.lastSig = "";
+      if (!c3.disposed) {
+        c3.render();
+      }
+    }
+  }
+  function buildFeedbackNode(c3, feedback) {
+    const box = document.createElement("div");
+    box.className = `bsb-feedback is-${feedback.kind}`;
+    const text = document.createElement("span");
+    text.textContent = feedback.text;
+    box.append(text);
+    if (feedback.needAuth) {
+      const canPopupAuth = Boolean(c3.adapter.authorizeBsb);
+      const authBtn = createButton(
+        "bsb-inline-link",
+        canPopupAuth ? "授权该节点" : "打开设置授权节点"
+      );
+      onTrusted(authBtn, "click", () => {
+        if (canPopupAuth) {
+          const serverUrl = c3.settings().bsbServerUrl || DEFAULT_BSB_ORIGIN;
+          void c3.adapter.authorizeBsb?.(serverUrl).then((granted) => {
+            const state = getState(c3);
+            state.feedback = granted ? { kind: "ok", text: "已授权该节点，请重新点击提交" } : {
+              kind: "warn",
+              text: "未授予该节点域名权限，请重新允许或前往设置页授权。",
+              needAuth: true
+            };
+            state.lastSig = "";
+            if (!c3.disposed) {
+              c3.render();
+            }
+          });
+          return;
+        }
+        void c3.adapter.openOptions();
+      });
+      box.append(authBtn);
+    }
+    return box;
+  }
+  function buildSegmentRow(c3, state, entry, disabled) {
+    const { segment, index } = entry;
+    const row = document.createElement("div");
+    row.className = "bsb-seg-row";
+    const check2 = document.createElement("input");
+    check2.type = "checkbox";
+    check2.className = "bsb-seg-check";
+    check2.checked = state.selected.has(index);
+    check2.disabled = disabled;
+    check2.addEventListener("change", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (check2.checked) {
+        state.selected.add(index);
+      } else {
+        state.selected.delete(index);
+      }
+      state.lastSig = "";
+      renderBsbSync(c3, true, Boolean(c3.current?.busy));
+    });
+    const info = document.createElement("div");
+    info.className = "bsb-seg-info";
+    const timeEl = document.createElement("span");
+    timeEl.className = "bsb-seg-time";
+    timeEl.textContent = `${c3.P.formatClock(segment.start)}–${c3.P.formatClock(segment.end)}`;
+    const brandEl = document.createElement("span");
+    brandEl.className = "bsb-seg-brand";
+    brandEl.textContent = segment.brand || "广告";
+    info.append(timeEl, brandEl);
+    const previewBtn = createButton("bsb-preview-btn", "试听");
+    previewBtn.disabled = disabled || !c3.current?.player?.ready;
+    onTrusted(previewBtn, "click", () => {
+      void c3.run("preview", index);
+    });
+    const select = document.createElement("select");
+    select.className = "bsb-cat-select";
+    select.disabled = disabled;
+    select.setAttribute("aria-label", "选择空降助手分类");
+    const optSponsor = document.createElement("option");
+    optSponsor.value = "sponsor";
+    optSponsor.textContent = "赞助广告";
+    const optSelf = document.createElement("option");
+    optSelf.value = "selfpromo";
+    optSelf.textContent = "自我推广";
+    select.append(optSponsor, optSelf);
+    select.value = state.categories.get(index) || "sponsor";
+    select.addEventListener("change", (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      state.categories.set(index, select.value === "selfpromo" ? "selfpromo" : "sponsor");
+    });
+    row.append(check2, info, previewBtn, select);
+    return row;
+  }
+  function buildExpandedPanel(c3, state, record, busy) {
+    const panel = document.createElement("div");
+    panel.className = "bsb-sync-panel";
+    const tip = document.createElement("p");
+    tip.className = "bsb-sync-tip";
+    tip.textContent = "人工确认后将直接提交至空降助手节点（不会自动上传）";
+    panel.append(tip);
+    const disabled = busy || state.submitting;
+    const active = activeSegmentEntries(record);
+    for (const entry of active) {
+      panel.append(buildSegmentRow(c3, state, entry, disabled));
+    }
+    const nodeRow = document.createElement("div");
+    nodeRow.className = "bsb-node-row";
+    const nodeLabel = document.createElement("span");
+    nodeLabel.textContent = `提交节点 ${nodeHost(c3.settings().bsbServerUrl)}`;
+    const switchBtn = createButton("bsb-inline-link", "切换节点");
+    onTrusted(switchBtn, "click", () => {
+      void c3.adapter.openOptions();
+    });
+    nodeRow.append(nodeLabel, switchBtn);
+    panel.append(nodeRow);
+    if (state.feedback) {
+      panel.append(buildFeedbackNode(c3, state.feedback));
+    }
+    const selectedCount = active.filter(({ index }) => state.selected.has(index)).length;
+    const actions = document.createElement("div");
+    actions.className = "bsb-panel-actions";
+    const cancelBtn = createButton("bsb-cancel-btn", "收起");
+    cancelBtn.disabled = state.submitting;
+    onTrusted(cancelBtn, "click", () => {
+      state.expanded = false;
+      state.feedback = null;
+      state.lastSig = "";
+      renderBsbSync(c3, true, busy);
+    });
+    const submitLabel = state.submitting ? "正在提交…" : `确认提交（${selectedCount} 段）`;
+    const submitBtn = createButton("bsb-submit-btn", submitLabel);
+    submitBtn.disabled = disabled || selectedCount === 0;
+    onTrusted(submitBtn, "click", () => {
+      void submitSelectedSegments(c3, state, record);
+    });
+    actions.append(cancelBtn, submitBtn);
+    panel.append(actions);
+    return panel;
+  }
+  function buildSyncSignature(c3, state, record, submitted, busy) {
+    const active = activeSegmentEntries(record);
+    const selectedKey = [...state.selected].sort((a4, b) => a4 - b).join(",");
+    const catKey = active.map(({ index }) => `${index}:${state.categories.get(index) || "s"}`).join(",");
+    return JSON.stringify([
+      record.key,
+      record.updatedAt || 0,
+      submitted,
+      state.expanded,
+      state.submitting,
+      busy,
+      c3.settings().bsbServerUrl || DEFAULT_BSB_ORIGIN,
+      selectedKey,
+      catKey,
+      active.map(({ index, segment }) => `${index}:${segment.start}:${segment.end}:${segment.brand}`),
+      state.feedback
+    ]);
+  }
+  function buildSyncBar(c3, state, submitted, available, busy) {
+    const bar = document.createElement("div");
+    bar.className = "bsb-sync-bar";
+    const label = document.createElement("span");
+    label.className = `bsb-sync-label${submitted ? " is-done" : ""}`;
+    label.textContent = submitted ? "已同步到空降助手社区" : "同步给空降助手社区";
+    const toggleText = state.expanded ? "收起核对" : submitted ? "再次核对" : "核对并提交";
+    const toggleBtn = createButton("bsb-toggle-btn", toggleText);
+    toggleBtn.disabled = state.submitting;
+    onTrusted(toggleBtn, "click", () => {
+      state.expanded = !state.expanded;
+      state.lastSig = "";
+      renderBsbSync(c3, available, busy);
+    });
+    bar.append(label, toggleBtn);
+    return bar;
+  }
+  function renderBsbSync(c3, available, busy) {
+    const wrap = c3.maybe("bsb-sync-wrap");
+    if (!wrap) {
+      return;
+    }
+    const record = c3.current?.record;
+    if (!isBsbEligible(record, available) || !record) {
+      wrap.hidden = true;
+      wrap.replaceChildren();
+      const prev = panelStates.get(c3);
+      if (prev) {
+        prev.lastSig = "";
+      }
+      return;
+    }
+    const state = getState(c3);
+    syncRecordState(state, record);
+    const submitted = isAlreadySubmitted(record);
+    const sig = buildSyncSignature(c3, state, record, submitted, busy);
+    if (state.lastSig === sig && !wrap.hidden) {
+      return;
+    }
+    state.lastSig = sig;
+    wrap.replaceChildren(buildSyncBar(c3, state, submitted, available, busy));
+    if (state.expanded) {
+      wrap.append(buildExpandedPanel(c3, state, record, busy));
+    } else if (state.feedback) {
+      wrap.append(buildFeedbackNode(c3, state.feedback));
+    }
+    wrap.hidden = false;
+  }
+
   // src/ui/panel/panel-render.ts
   function computeView(c3) {
     const settings = c3.settings();
@@ -10983,9 +11312,14 @@ FunASR 模型开源协议
   function statusText(c3, view) {
     return (view.hasInlineError ? c3.problem : "") || !c3.current?.busy && c3.current?.warning || c3.current?.message || (c3.active?.video ? "正在连接视频页…" : "打开 B站视频后，点击图标即可操作。");
   }
+  function isBsbRecord(record) {
+    return Boolean(record && (record.source === "bsb-live" || record.sharedSource === "bsb-live"));
+  }
   function renderStatus(c3, view) {
     c3.el("video-title").textContent = view.record?.video.title || c3.current?.videoTitle || c3.active?.video?.bvid || "请打开 B站视频或播单页";
-    c3.el("source").textContent = sourceText(c3, view);
+    const sourceEl = c3.el("source");
+    sourceEl.textContent = sourceText(c3, view);
+    sourceEl.classList.toggle("is-bsb", isBsbRecord(view.record));
     const status = c3.el("status");
     status.textContent = statusText(c3, view);
     status.classList.toggle("error", view.hasError);
@@ -11148,6 +11482,7 @@ FunASR 模型开源协议
     renderFooter(c3, view);
     c3.renderRecords();
     renderErrorActions(c3);
+    renderBsbSync(c3, view.available, view.busy);
     renderManualMark(c3, view.available, view.busy);
     syncSegmentControls(c3, view.busy);
     renderMeta(c3, view);
@@ -12002,6 +12337,7 @@ FunASR 模型开源协议
         /* @__PURE__ */ a2("div", { id: "meter", "aria-label": "广告时间轴" })
       ] }),
       /* @__PURE__ */ a2("div", { id: "segments" }),
+      /* @__PURE__ */ a2("div", { id: "bsb-sync-wrap", class: "bsb-sync-wrap", hidden: true }),
       /* @__PURE__ */ a2("div", { id: "manual-mark", class: "manual-mark", hidden: true, children: [
         /* @__PURE__ */ a2("div", { class: "manual-mark-row", children: [
           /* @__PURE__ */ a2("button", { id: "mark-range", class: "mark-btn", type: "button", children: "手动标记广告" }),
@@ -13003,6 +13339,185 @@ a:focus-visible {
 }
 [hidden] {
   display: none !important;
+}
+#source.is-bsb {
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.bsb-sync-wrap {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--subtle);
+}
+.bsb-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bsb-sync-label {
+  font-size: 11.5px;
+  color: var(--secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bsb-sync-label.is-done {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.bsb-toggle-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.bsb-sync-panel {
+  margin-top: 8px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bsb-sync-tip {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.bsb-seg-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: var(--subtle);
+}
+.bsb-seg-check {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.bsb-seg-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bsb-seg-time {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.bsb-seg-brand {
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bsb-preview-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  border-radius: 4px;
+}
+.bsb-cat-select {
+  flex: none;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+  border: 1px solid var(--btn-border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.bsb-node-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.bsb-inline-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.bsb-inline-link:hover:enabled {
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+}
+.bsb-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.bsb-cancel-btn,
+.bsb-submit-btn {
+  height: 25px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 4px;
+}
+.bsb-submit-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 500;
+}
+.bsb-submit-btn:hover:enabled {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #ffffff;
+}
+.bsb-feedback {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bsb-feedback.is-ok {
+  background: rgba(22, 163, 74, 0.14);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.36);
+}
+.bsb-feedback.is-warn {
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+.bsb-feedback.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+}
+:root[data-theme="light"] .bsb-feedback.is-ok,
+:host([data-theme="light"]) .bsb-feedback.is-ok {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #bbf7d0;
 }
 @media (prefers-reduced-motion: reduce) {
   button,
@@ -15139,12 +15654,12 @@ ${this.options.extraCss}</style>
           this.dom.host.dataset.pressed = "false";
         }, 110);
       }
-      position(x3, y2) {
+      position(x3, y3) {
         const size = this.dom.host.getBoundingClientRect();
         const maxTop = Math.max(0, innerHeight - size.height);
         const maxLeft = Math.max(0, availableWidth() - size.width);
         const left = Math.max(0, Math.min(x3, maxLeft));
-        const top = Math.max(Math.min(150, maxTop), Math.min(y2, maxTop));
+        const top = Math.max(Math.min(150, maxTop), Math.min(y3, maxTop));
         const bottom = top === maxTop;
         Object.assign(this.dom.host.style, {
           left: `${left}px`,
@@ -16035,7 +16550,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 
   // src/core/constants.ts
   var MODEL = "deepseek-flash";
-  var BUILD_VERSION = "1.4.2";
+  var BUILD_VERSION = "1.5.0";
   var DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
   var DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
   var PROMPT_VERSION = "ad-cues-v6-json";
@@ -16077,7 +16592,10 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     sharedBaseUrl: DEFAULT_SHARED_URL,
     sharedRead: true,
     sharedUpload: true,
-    autoUpload: true
+    autoUpload: true,
+    bsbRead: true,
+    bsbServerUrl: "https://bsb.prts.cc",
+    bsbUserId: ""
   });
   var PRICING = Object.freeze({
     asOf: "2026-10-08",
@@ -16654,6 +17172,446 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       }
       assert(tracks.length, "NO_SUBTITLE", "未获取到字幕，请检查 B 站登录状态或开启本地转写");
       return this.downloadFromTracks(video, tracks, progress, signal);
+    }
+  };
+
+  // src/core/bsb-lookup.ts
+  var BSB_LOOKUP_TIMEOUT_MS = 6e3;
+  var BSB_HEDGE_DELAY_MS = 1500;
+  async function fetchBsbLookupFromNode(fetcher, base, prefix4, video, parseSegments) {
+    try {
+      const response = await fetcher(
+        `${base}/api/skipSegments/${prefix4}?category=sponsor&actionType=skip`,
+        {
+          headers: { Accept: "application/json" },
+          credentials: "omit",
+          redirect: "follow",
+          signal: AbortSignal.timeout(BSB_LOOKUP_TIMEOUT_MS)
+        }
+      );
+      if (response.url && new URL(response.url).protocol !== "https:") {
+        return { settled: false, value: null };
+      }
+      if (response.status === 404) {
+        return { settled: true, value: null };
+      }
+      if (!response.ok) {
+        return { settled: response.status < 500, value: null };
+      }
+      const rawBody = JSON.parse(new TextDecoder().decode(await boundedBody(response, 512 * 1024)));
+      const segments = parseSegments(rawBody, video);
+      if (!segments.length) {
+        return { settled: true, value: null };
+      }
+      return {
+        settled: true,
+        value: {
+          schemaVersion: 2,
+          skipSetId: null,
+          sharedSource: "bsb-live",
+          sourceVersion: "bsb-api-v1",
+          model: "bsb-community",
+          priority: 100,
+          tsha: null,
+          summary: "空降助手社区实时赞助标记",
+          segments
+        }
+      };
+    } catch {
+      return { settled: false, value: null };
+    }
+  }
+  function waitForSettledNode(task, onSettled) {
+    void task.then(onSettled, () => onSettled({ settled: false, value: null }));
+  }
+  async function lookupWithHedge(fetcher, candidates, prefix4, video, parseSegments) {
+    if (candidates.length === 1) {
+      const single = await fetchBsbLookupFromNode(
+        fetcher,
+        candidates[0],
+        prefix4,
+        video,
+        parseSegments
+      );
+      return single.settled ? single.value : null;
+    }
+    return new Promise((resolve) => {
+      let finished = false;
+      let remaining = 2;
+      let backupStarted = false;
+      let hedgeTimer = null;
+      const finish = (value) => {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        if (hedgeTimer !== null) {
+          clearTimeout(hedgeTimer);
+          hedgeTimer = null;
+        }
+        resolve(value);
+      };
+      const handleResult = (res) => {
+        if (finished) {
+          return;
+        }
+        if (res.settled) {
+          finish(res.value);
+          return;
+        }
+        remaining -= 1;
+        if (!backupStarted) {
+          startBackup();
+        } else if (remaining <= 0) {
+          finish(null);
+        }
+      };
+      const startBackup = () => {
+        if (finished || backupStarted) {
+          return;
+        }
+        backupStarted = true;
+        if (hedgeTimer !== null) {
+          clearTimeout(hedgeTimer);
+          hedgeTimer = null;
+        }
+        waitForSettledNode(
+          fetchBsbLookupFromNode(fetcher, candidates[1], prefix4, video, parseSegments),
+          handleResult
+        );
+      };
+      hedgeTimer = setTimeout(startBackup, BSB_HEDGE_DELAY_MS);
+      waitForSettledNode(
+        fetchBsbLookupFromNode(fetcher, candidates[0], prefix4, video, parseSegments),
+        handleResult
+      );
+    });
+  }
+
+  // src/core/bsb.ts
+  var BSB_CATEGORIES = ["sponsor", "selfpromo"];
+  var DEFAULT_BSB_SERVER = "https://bsb.prts.cc";
+  var DEFAULT_BSB_SERVERS = Object.freeze([
+    Object.freeze({
+      url: "https://bsb.prts.cc",
+      role: "primary",
+      region: "SG",
+      mode: "read-write",
+      label: "bsb.prts.cc (主节点 新加坡)"
+    }),
+    Object.freeze({
+      url: "https://bsb.mugendaimewtype.com",
+      role: "primary",
+      region: "Global",
+      mode: "read-write",
+      label: "bsb.mugendaimewtype.com (主节点 全球 CDN)"
+    })
+  ]);
+  var BVID_RE = /^BV[0-9A-Za-z]{10}$/;
+  var BSB_CATEGORY_SET = new Set(BSB_CATEGORIES);
+  function bsbOrigin(value) {
+    if (!value) {
+      return "";
+    }
+    let url;
+    try {
+      url = new URL(String(value).trim());
+    } catch {
+      throw new AppError("SETTINGS", "空降助手节点地址应为 HTTPS 公开域名。");
+    }
+    assert(
+      url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && ["", "/"].includes(url.pathname) && !url.port && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(url.hostname) && !/^(?:\d+\.)+\d+$/.test(url.hostname) && !/\.(local|localhost|internal)$/i.test(url.hostname),
+      "SETTINGS",
+      "请填写空降助手 HTTPS 公开域名根地址，例如 https://bsb.prts.cc。"
+    );
+    return url.origin;
+  }
+  function generateBsbUserId() {
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function validBsbUserId(value) {
+    return typeof value === "string" && value.length >= 30 && value.length <= 128 && !/\s/.test(value);
+  }
+  async function bsbSubmissionFingerprint(bvid, cid, segments) {
+    const normalized = segments.map((item) => [
+      Math.round(item.start * 1e3) / 1e3,
+      Math.round(item.end * 1e3) / 1e3,
+      item.category || "sponsor"
+    ]).sort((a4, b) => Number(a4[0]) - Number(b[0]) || Number(a4[1]) - Number(b[1]));
+    return hash(canonical({ bvid, cid, segments: normalized }));
+  }
+  function parseCidNumber(rawCid) {
+    if (typeof rawCid === "number" && Number.isSafeInteger(rawCid) && rawCid >= 0) {
+      return rawCid;
+    }
+    if (typeof rawCid === "string" && /^\d+$/.test(rawCid)) {
+      const parsed = Number(rawCid);
+      if (Number.isSafeInteger(parsed) && parsed >= 0) {
+        return parsed;
+      }
+    }
+    return 0;
+  }
+  function mergeBsbIntervals(rawList) {
+    const sorted = [...rawList].sort((a4, b) => a4[0] - b[0] || a4[1] - b[1]);
+    const merged = [];
+    for (const [start2, end] of sorted) {
+      const prev = merged[merged.length - 1];
+      if (prev && start2 <= prev[1]) {
+        prev[1] = Math.max(prev[1], end);
+      } else {
+        merged.push([start2, end]);
+      }
+    }
+    return merged;
+  }
+  function isEligibleBsbSegment(seg) {
+    if (!seg || seg.category !== "sponsor" || seg.actionType !== "skip") {
+      return false;
+    }
+    if (!Array.isArray(seg.segment) || seg.segment.length !== 2) {
+      return false;
+    }
+    return !(typeof seg.votes === "number" && seg.votes < 0);
+  }
+  function parseBsbSegmentItem(raw, video) {
+    const seg = raw;
+    if (!isEligibleBsbSegment(seg)) {
+      return null;
+    }
+    const segCid = parseCidNumber(seg.cid);
+    if (segCid !== 0 && video.cid > 0 && segCid !== video.cid) {
+      return null;
+    }
+    const [rawStartVal, rawEndVal] = seg.segment;
+    const rawEnd = Number(rawEndVal);
+    const start2 = Math.round(Number(rawStartVal) * 1e3) / 1e3;
+    const end = Math.round(Math.min(rawEnd, video.duration) * 1e3) / 1e3;
+    const validRange = Number.isFinite(start2) && Number.isFinite(end) && start2 >= 0;
+    if (!validRange || end - start2 < 1 || rawEnd > video.duration + 2) {
+      return null;
+    }
+    return [start2, end];
+  }
+  function parseLookupSegments(rawBody, video) {
+    if (!Array.isArray(rawBody)) {
+      return [];
+    }
+    const match = rawBody.find(
+      (item) => item && typeof item === "object" && item.videoID === video.bvid
+    );
+    if (!match || !Array.isArray(match.segments)) {
+      return [];
+    }
+    const intervals = [];
+    for (const raw of match.segments) {
+      const parsed = parseBsbSegmentItem(raw, video);
+      if (parsed) {
+        intervals.push(parsed);
+      }
+    }
+    const merged = mergeBsbIntervals(intervals);
+    const total = merged.reduce((sum, [s3, e3]) => sum + Math.max(0, e3 - s3), 0);
+    if (!merged.length || merged.length > 50 || total >= video.duration * 0.5) {
+      return [];
+    }
+    return merged.map(([start2, end]) => ({
+      start: start2,
+      end,
+      brand: "赞助广告",
+      reason: "空降助手社区标记"
+    }));
+  }
+  function normalizeServerNodes(raw) {
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const nodes = [];
+    for (const item of raw) {
+      const entry = item;
+      if (!entry || typeof entry !== "object") {
+        continue;
+      }
+      try {
+        const origin = bsbOrigin(entry.url);
+        if (!origin || seen.has(origin)) {
+          continue;
+        }
+        seen.add(origin);
+        const role = entry.role === "primary" ? "primary" : "mirror";
+        const region = typeof entry.region === "string" ? entry.region.trim() : "";
+        const mode = typeof entry.mode === "string" ? entry.mode.trim() : "read-write";
+        const label = typeof entry.label === "string" && entry.label.trim() ? entry.label.replaceAll("·", " ").trim() : `${new URL(origin).hostname} (${role === "primary" ? "主节点" : "镜像节点"})`;
+        nodes.push({ url: origin, role, region, mode, label });
+      } catch {
+        continue;
+      }
+    }
+    return nodes;
+  }
+  function normalizeSubmitSegments(rawSegments, duration) {
+    assert(
+      Array.isArray(rawSegments) && rawSegments.length > 0 && rawSegments.length <= 50,
+      "BSB_BAD_REQUEST",
+      "请至少选择 1 段有效广告后再提交。"
+    );
+    let total = 0;
+    const normalized = rawSegments.map((seg) => {
+      const start2 = Math.round(Number(seg.start) * 1e3) / 1e3;
+      const end = Math.round(Math.min(Number(seg.end), duration) * 1e3) / 1e3;
+      const category = seg.category || "sponsor";
+      assert(BSB_CATEGORY_SET.has(category), "BSB_BAD_REQUEST", "广告分类仅支持赞助广告或自我推广。");
+      assert(
+        isNumber(start2) && isNumber(end) && start2 >= 0 && end - start2 >= 1 && end <= duration,
+        "BSB_BAD_REQUEST",
+        "提交时间段需在视频时长内且长度至少 1 秒。"
+      );
+      total += end - start2;
+      return { start: start2, end, category };
+    });
+    assert(total <= duration * 0.8, "BSB_BAD_REQUEST", "提交的广告总时长超过视频 80% 上限。");
+    return normalized;
+  }
+  function mapSubmitHttpError(status) {
+    if (status === 409) {
+      return new AppError("BSB_DUPLICATE", "空降助手社区已存在相同时间段标记，无需重复提交。");
+    }
+    if (status === 403) {
+      return new AppError(
+        "BSB_REJECTED",
+        "提交被空降助手节点拒绝（可能该视频分类已锁定、广告占比超过上限或触发审核限制）。"
+      );
+    }
+    if (status === 429) {
+      return new AppError("BSB_RATE_LIMIT", "提交过于频繁，请稍后再试。");
+    }
+    if (status === 400) {
+      return new AppError("BSB_BAD_REQUEST", "提交参数被节点拒绝，请检查广告时间段与视频时长。");
+    }
+    return new AppError("BSB_NETWORK", `空降助手节点返回 HTTP ${status}，可在设置中切换节点后重试。`);
+  }
+  function parseSubmittedUuids(rawBody) {
+    if (!Array.isArray(rawBody)) {
+      return [];
+    }
+    return rawBody.map((item) => item?.UUID).filter((id) => typeof id === "string" && id.length > 0);
+  }
+  var BsbClient = class {
+    fetcher;
+    hasPermission;
+    constructor(fetcher = fetch, hasPermission = async () => false) {
+      this.fetcher = fetcher.bind(globalThis);
+      this.hasPermission = hasPermission;
+    }
+    async listServers(settings) {
+      try {
+        const origin = sharedOrigin(settings.sharedBaseUrl);
+        if (origin && await this.hasPermission(`${origin}/*`)) {
+          const response = await this.fetcher(`${origin}/v2/bsb/servers`, {
+            headers: { Accept: "application/json" },
+            credentials: "omit",
+            redirect: "error",
+            signal: AbortSignal.timeout(3e3)
+          });
+          if (response.ok) {
+            const data = JSON.parse(
+              new TextDecoder().decode(await boundedBody(response, 128 * 1024))
+            );
+            const nodes = normalizeServerNodes(data.servers);
+            if (nodes.length) {
+              return {
+                updatedAt: data.updatedAt || null,
+                source: data.source === "remote" ? "remote" : "fallback",
+                servers: nodes
+              };
+            }
+          }
+        }
+      } catch {
+      }
+      return { updatedAt: null, source: "fallback", servers: [...DEFAULT_BSB_SERVERS] };
+    }
+    async lookup(context, settings) {
+      if (!settings.bsbRead) {
+        return null;
+      }
+      let primaryOrigin = "";
+      try {
+        primaryOrigin = bsbOrigin(settings.bsbServerUrl || DEFAULT_BSB_SERVER);
+      } catch {
+        return null;
+      }
+      if (!primaryOrigin) {
+        return null;
+      }
+      const candidates = [
+        primaryOrigin,
+        ...DEFAULT_BSB_SERVERS.map((item) => item.url).filter((url) => url !== primaryOrigin)
+      ].slice(0, 2);
+      const prefix4 = (await hash(context.video.bvid)).slice(0, 4);
+      return lookupWithHedge(this.fetcher, candidates, prefix4, context.video, parseLookupSegments);
+    }
+    async submitSegments(input, settings) {
+      assert(BVID_RE.test(input.bvid), "BSB_BAD_REQUEST", "视频 BV 号异常。");
+      assert(isId(input.cid), "BSB_BAD_REQUEST", "缺少有效的分 P cid，请刷新视频页后重试。");
+      assert(
+        isNumber(input.duration) && input.duration > 1 && input.duration <= 86400,
+        "BSB_BAD_REQUEST",
+        "视频时长异常，无法提交。"
+      );
+      const origin = bsbOrigin(settings.bsbServerUrl || DEFAULT_BSB_SERVER);
+      assert(origin, "SETTINGS", "请先在设置页选择空降助手节点。");
+      const userId = String(settings.bsbUserId || "");
+      assert(validBsbUserId(userId), "SETTINGS", "空降助手用户 ID 长度需不少于 30 位且不含空格。");
+      const segments = normalizeSubmitSegments(input.segments, input.duration);
+      const fingerprint = await bsbSubmissionFingerprint(input.bvid, input.cid, segments);
+      const payload = {
+        videoID: input.bvid,
+        cid: String(input.cid),
+        userID: userId,
+        videoDuration: Math.round(input.duration * 1e3) / 1e3,
+        userAgent: `BiliSkip/${BUILD_VERSION}`,
+        segments: segments.map((seg) => ({
+          segment: [seg.start, seg.end],
+          category: seg.category,
+          actionType: "skip",
+          description: ""
+        }))
+      };
+      let response;
+      try {
+        response = await this.fetcher(`${origin}/api/skipSegments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(payload),
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.timeout(1e4)
+        });
+      } catch {
+        const permitted = await this.hasPermission(`${origin}/*`);
+        if (!permitted) {
+          throw new AppError(
+            "BSB_PERMISSION",
+            "该节点未开启跨域访问，请先在设置页授权该节点域名后再提交。"
+          );
+        }
+        throw new AppError("BSB_NETWORK", "空降助手节点暂时不可用，可在设置中切换节点后重试。");
+      }
+      if (!response.ok) {
+        throw mapSubmitHttpError(response.status);
+      }
+      let uuids = [];
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(await boundedBody(response, 64 * 1024)));
+        uuids = parseSubmittedUuids(parsed);
+      } catch {
+        uuids = [];
+      }
+      return { serverUrl: origin, count: segments.length, uuids, fingerprint };
     }
   };
 
@@ -17373,6 +18331,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       "sharedRead",
       "sharedUpload",
       "autoUpload",
+      "bsbRead",
       "asrEnabled",
       "asrUpload",
       "shortVideoExempt"
@@ -17385,6 +18344,12 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       "自动跳过阈值应介于 0.75 和 1 之间。"
     );
     settings.sharedBaseUrl = sharedOrigin(settings.sharedBaseUrl);
+    settings.bsbServerUrl = bsbOrigin(settings.bsbServerUrl || DEFAULT_BSB_SERVER);
+    assert(
+      settings.bsbUserId === "" || validBsbUserId(settings.bsbUserId),
+      "SETTINGS",
+      "空降助手用户 ID 长度需不少于 30 位且不含空格。"
+    );
     assert(modelSource(settings.asrModelSource), "SETTINGS", "请选择内置的模型下载源。");
     assert(
       [1, 2, 4, 6, 8].includes(settings.asrConcurrency),
@@ -17461,6 +18426,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       ...record.localOnly ? { localOnly: true } : {},
       ...record.skipSetId ? { skipSetId: record.skipSetId } : {},
       ...record.sharedSource ? { sharedSource: record.sharedSource } : {},
+      ...record.bsbSubmitted ? { bsbSubmitted: record.bsbSubmitted } : {},
       createdAt: record.createdAt,
       ...record.updatedAt ? { updatedAt: record.updatedAt } : {},
       cueCount: record.cueCount,
@@ -19093,6 +20059,48 @@ Content-Type: ${safeType}\r
     };
   }
 
+  // src/core/bsb-submit.ts
+  async function submitRecordToBsb(svc, ref, input) {
+    assert(svc.bsb?.submitSegments, "BSB_UNAVAILABLE", "当前环境暂不支持提交空降助手社区。");
+    assert(typeof input.key === "string" && input.key.length > 0, "CACHE", "缺少要提交的广告记录。");
+    const record = await svc.db.get("records", input.key);
+    const video = record?.video;
+    assert(
+      record && video && video.bvid === ref.bvid && video.page === ref.page,
+      "CACHE",
+      "提交记录与当前视频不匹配。"
+    );
+    assert(
+      record.source !== "bsb-live" && record.sharedSource !== "bsb-live",
+      "BSB_DUPLICATE",
+      "该记录已来自空降助手社区，无需重复提交。"
+    );
+    const rawSegments = Array.isArray(input.segments) ? input.segments : [];
+    const currentSettings = await svc.settings();
+    const result = await svc.bsb.submitSegments(
+      {
+        bvid: ref.bvid,
+        cid: Number(video.cid || 0),
+        duration: Number(video.duration || 0),
+        segments: rawSegments
+      },
+      currentSettings
+    );
+    const meta = {
+      fingerprint: result.fingerprint,
+      serverUrl: result.serverUrl,
+      submittedAt: Date.now(),
+      count: result.count
+    };
+    const updated = { ...record, bsbSubmitted: meta };
+    await svc.db.put("records", updated);
+    return {
+      status: "submitted",
+      ...result,
+      record: publicRecord(updated)
+    };
+  }
+
   // src/core/prompt.ts
   function escapeChatMarkers(text) {
     return text.replaceAll("<|", "＜|").replaceAll("|>", "|＞").replaceAll("<｜", "＜｜").replaceAll("｜>", "｜＞");
@@ -19398,7 +20406,7 @@ ${JSON.stringify(candidates)}`
   });
 
   // src/core/providers-v2.ts
-  var V2_SOURCES = /* @__PURE__ */ new Set(["official", "custom", "bsbsb"]);
+  var V2_SOURCES = /* @__PURE__ */ new Set(["official", "custom", "bsbsb", "bsb-live"]);
   var V2_MODEL_PATTERN = /^[A-Za-z0-9._:/@+-]{1,120}$/;
   var HEX64_PATTERN = /^[a-f0-9]{64}$/;
   function parseV2Segments(rawSegments, videoDuration, entryDuration) {
@@ -19472,7 +20480,7 @@ ${JSON.stringify(candidates)}`
     }
     const pickBest = (list) => list.find((entry) => entry.cid === video.cid) || list.find((entry) => entry.cid === 0) || null;
     const tsha = typeof rawTsha === "string" && HEX64_PATTERN.test(rawTsha) ? rawTsha : "";
-    return (tsha ? pickBest(eligible.filter((entry) => entry.tsha === tsha)) : null) || pickBest(eligible.filter((entry) => entry.tsha === null));
+    return pickBest(eligible.filter((entry) => entry.source === "bsb-live")) || (tsha ? pickBest(eligible.filter((entry) => entry.tsha === tsha)) : null) || pickBest(eligible.filter((entry) => entry.tsha === null));
   }
   function buildCandidateSegments(rawSegments, duration) {
     const activeSegments = rawSegments.filter((item) => !item.dismissed);
@@ -20281,9 +21289,10 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     }));
     const signature = (list) => canonical((list || []).map(({ start: start2, end, brand, reason }) => [start2, end, brand, reason]));
     const sameSegments = existing && signature(existing.segments) === signature(segments);
+    const isBsbLive = matched.sharedSource === "bsb-live";
     const now = Date.now();
     return {
-      key: sharedRecordKey(context, matched.tsha || null),
+      key: sharedRecordKey(context, isBsbLive ? "bsb-live" : matched.tsha || null),
       version: 2,
       video: context.video,
       video_key: context.video_key,
@@ -20298,7 +21307,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       sharedSource: matched.sharedSource,
       createdAt: sameSegments ? existing.createdAt : now,
       savedAt: now,
-      source: "shared",
+      source: isBsbLive ? "bsb-live" : "shared",
       usage: null,
       elapsedMs: 0
     };
@@ -20309,6 +21318,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       keys.push(cacheKey(context, svc.promptVersion) + (ns ? ":" + ns : ""));
       keys.push(sharedRecordKey(context, context.transcript_sha256));
     }
+    keys.push(sharedRecordKey(context, "bsb-live"));
     keys.push(sharedRecordKey(context, null));
     keys.push(manualRecordKey(svc.route.bind(svc), context.video));
     const found = [];
@@ -20400,9 +21410,22 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       warning
     };
   }
+  async function resolveRemoteMatch(svc, context, settings) {
+    const bsbTask = settings.bsbRead && svc.bsb?.lookup ? svc.bsb.lookup(context, settings) : Promise.resolve(null);
+    const sharedTask = settings.sharedRead && svc.shared?.lookup ? svc.shared.lookup(context, settings) : Promise.resolve(null);
+    const [bsbSettled, sharedSettled] = await Promise.allSettled([bsbTask, sharedTask]);
+    const bsbHit = bsbSettled.status === "fulfilled" ? bsbSettled.value : null;
+    if (bsbHit && Array.isArray(bsbHit.segments) && bsbHit.segments.length > 0) {
+      return bsbHit;
+    }
+    if (sharedSettled.status === "fulfilled") {
+      return sharedSettled.value || null;
+    }
+    throw sharedSettled.reason;
+  }
   async function lookupSharedRecord(svc, context, settings, cached, preferShared) {
     try {
-      const matched = await svc.shared.lookup(context, settings);
+      const matched = await resolveRemoteMatch(svc, context, settings);
       if (matched) {
         assert(
           matched.schemaVersion === 2 && Array.isArray(matched.segments) && (context.transcript_sha256 || matched.tsha === null),
@@ -20423,6 +21446,11 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       return { hit: null, warning: safeError(error).message };
     }
   }
+  function canQueryRemote(svc, settings) {
+    const canShared = Boolean(settings.sharedRead && svc.shared?.lookup);
+    const canBsb = Boolean(settings.bsbRead && svc.bsb?.lookup);
+    return canShared || canBsb;
+  }
   async function findRecord(svc, context, allowShared = true, preferShared = false) {
     const settings = await svc.settings();
     const gateway = gatewayConfig(settings);
@@ -20432,7 +21460,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       return resolveLocalResult({ svc, context, cached, gateway, ns, warning: "" });
     }
     let warning = "";
-    if (!svc.localOnly && allowShared && settings.sharedRead && svc.shared?.lookup) {
+    if (!svc.localOnly && allowShared && canQueryRemote(svc, settings)) {
       const remote = await lookupSharedRecord(svc, context, settings, cached, preferShared);
       if (remote.hit) {
         return remote.hit;
@@ -21391,6 +22419,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     bili;
     model;
     shared;
+    bsb;
     settings;
     asr;
     notify;
@@ -21412,6 +22441,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       bili,
       model,
       shared,
+      bsb,
       settings,
       asr,
       notify = () => {
@@ -21423,6 +22453,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       this.bili = bili;
       this.model = model;
       this.shared = shared;
+      this.bsb = bsb;
       this.settings = settings;
       this.asr = asr;
       this.notify = notify;
@@ -21715,6 +22746,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     settings,
     asr,
     sharedPermission,
+    bsbPermission,
     gatewayPermission,
     notify,
     taskLock,
@@ -21728,6 +22760,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       bili: new BilibiliClient(fetcher, biliPause),
       model: new TwoTierClient(fetcher, { clock, keepAlive, stream }),
       shared: new SharedClient(fetcher, sharedPermission),
+      bsb: new BsbClient(fetcher, bsbPermission || sharedPermission),
       settings,
       asr,
       notify,
@@ -22144,6 +23177,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
 
   // src/adapters/userscript/network.ts
   var V2_SKIP_PATH = /^\/v2\/skip\/[a-f0-9]{4}$/;
+  var BSB_SKIP_PATH = /^\/api\/skipSegments(?:\/[a-f0-9]{4,64})?$/;
   var GATEWAY_PATHS = ["/models", "/chat/completions", "/responses", "/messages"];
   var ASR_API_PATHS = ["/models", "/audio/transcriptions", "/chat/completions"];
   var BILI_ALLOWED_PATHS = [
@@ -22153,16 +23187,33 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     "/x/player/playurl"
   ];
   var SHARED_POST_PATHS = ["/v1/candidates", "/v1/transcripts", "/v2/segments", "/v2/feedback"];
-  var SHARED_ALLOWED_PATHS = ["/v1/segments", ...SHARED_POST_PATHS];
+  var SHARED_ALLOWED_PATHS = ["/v1/segments", "/v2/bsb/servers", ...SHARED_POST_PATHS];
   function unpackGatewayTargets(targetConfig) {
     if (!targetConfig) {
-      return { gateway: null, asrApi: null };
+      return { gateway: null, asrApi: null, bsb: null };
     }
-    if (Object.hasOwn(targetConfig, "gateway") || Object.hasOwn(targetConfig, "asrApi")) {
+    if (Object.hasOwn(targetConfig, "gateway") || Object.hasOwn(targetConfig, "asrApi") || Object.hasOwn(targetConfig, "bsb")) {
       const wrapped = targetConfig;
-      return { gateway: wrapped.gateway || null, asrApi: wrapped.asrApi || null };
+      return {
+        gateway: wrapped.gateway || null,
+        asrApi: wrapped.asrApi || null,
+        bsb: wrapped.bsb || null
+      };
     }
-    return { gateway: targetConfig, asrApi: null };
+    return { gateway: targetConfig, asrApi: null, bsb: null };
+  }
+  function isAllowedBsbOrigin(origin, configuredBsb) {
+    if (DEFAULT_BSB_SERVERS.some((item) => item.url === origin)) {
+      return true;
+    }
+    if (!configuredBsb) {
+      return false;
+    }
+    try {
+      return bsbOrigin(configuredBsb) === origin;
+    } catch {
+      return false;
+    }
   }
   function matchesCustomTarget(url, config, defaultPaths) {
     if (!config?.base) {
@@ -22188,7 +23239,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   }
   function allowedTarget(input, targetConfig = null) {
     const url = new URL(input);
-    const { gateway, asrApi } = unpackGatewayTargets(targetConfig);
+    const { gateway, asrApi, bsb: configuredBsb } = unpackGatewayTargets(targetConfig);
     if (matchesCustomTarget(url, gateway, GATEWAY_PATHS)) {
       return { url, bili: false, shared: false, cdn: false, model: true, audio: false };
     }
@@ -22201,6 +23252,9 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       "HOST",
       "请求地址应为标准 HTTPS URL。"
     );
+    if (BSB_SKIP_PATH.test(url.pathname) && isAllowedBsbOrigin(url.origin, configuredBsb)) {
+      return { url, bili: false, shared: false, cdn: false, model: false, audio: false, bsb: true };
+    }
     const bili = url.hostname === "api.bilibili.com";
     const model = url.origin === "https://api.deepseek.com";
     const shared = url.origin === DEFAULT_SHARED_URL;
@@ -22222,11 +23276,10 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       headers.Referer = "https://www.bilibili.com/";
     }
     for (const [name, value] of new Headers(options.headers).entries()) {
-      assert(
-        ["accept", "content-type", "idempotency-key"].includes(name) || name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value) || name === "authorization" && (target.model || target.shared) || ["x-api-key", "anthropic-version"].includes(name) && target.model,
-        "HEADERS",
-        "请求头超出接口授权范围。"
-      );
+      const allowedCommon = ["accept", "content-type", "idempotency-key"].includes(name);
+      const allowedAudio = name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value);
+      const allowedAuth = !target.bsb && (name === "authorization" && (target.model || target.shared) || ["x-api-key", "anthropic-version"].includes(name) && target.model);
+      assert(allowedCommon || allowedAudio || allowedAuth, "HEADERS", "请求头超出接口授权范围。");
       headers[name] = value;
     }
     return headers;
@@ -22244,12 +23297,17 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     }
     return new Uint8Array(0);
   }
-  function toFetchResponse(response, url, audio) {
-    assert(
-      new URL(response.finalUrl || url.href).href === url.href,
-      "REDIRECT",
-      "接口地址发生跳转，请核对服务配置。"
-    );
+  function validateFinalUrl(finalUrl, expected, allowBsbGetRedirect) {
+    if (!allowBsbGetRedirect) {
+      assert(finalUrl.href === expected.href, "REDIRECT", "接口地址发生跳转，请核对服务配置。");
+      return;
+    }
+    const sameEndpoint = finalUrl.protocol === "https:" && !finalUrl.username && !finalUrl.password && finalUrl.pathname === expected.pathname && finalUrl.search === expected.search;
+    assert(sameEndpoint, "REDIRECT", "空降助手节点跳转异常，请核对节点配置。");
+  }
+  function toFetchResponse(response, url, audio, allowBsbGetRedirect = false) {
+    const finalUrl = new URL(response.finalUrl || url.href);
+    validateFinalUrl(finalUrl, url, allowBsbGetRedirect);
     assert(response.status >= 200 && response.status <= 599, "NETWORK", "网络响应状态异常。");
     const bytes = decodeResponseBytes(response);
     assert(
@@ -22291,8 +23349,9 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       }
       const target = allowedTarget(input, gateway);
       const method = options.method || "GET";
-      const expectPost = target.model && !target.url.pathname.endsWith("/models") || SHARED_POST_PATHS.includes(target.url.pathname);
+      const expectPost = target.model && !target.url.pathname.endsWith("/models") || SHARED_POST_PATHS.includes(target.url.pathname) || Boolean(target.bsb && target.url.pathname === "/api/skipSegments");
       assert(method === (expectPost ? "POST" : "GET"), "METHOD", "请求方法与接口不匹配。");
+      const allowBsbGetRedirect = Boolean(target.bsb && method === "GET");
       const headers = buildValidatedHeaders(options, target);
       return new Promise((resolve, reject) => {
         let request;
@@ -22334,7 +23393,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
             headers,
             data: prepareRequestData(options.body, headers["content-type"]),
             responseType: "arraybuffer",
-            redirect: "error",
+            redirect: allowBsbGetRedirect ? "follow" : "error",
             anonymous: !(target.bili && options.credentials === "include")
           });
           request.then(
@@ -22343,7 +23402,10 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
                 return;
               }
               try {
-                finish(null, toFetchResponse(response, target.url, target.audio));
+                finish(
+                  null,
+                  toFetchResponse(response, target.url, target.audio, allowBsbGetRedirect)
+                );
               } catch (error) {
                 finish(error);
               }
@@ -22358,7 +23420,9 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
     const fetcher = ((input, options = {}) => {
       const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const target = new URL(urlStr);
-      if (target.origin !== "https://api.deepseek.com" && /\/(chat\/completions|responses|messages|models|audio\/transcriptions)$/.test(target.pathname)) {
+      if (target.origin !== "https://api.deepseek.com" && /\/(chat\/completions|responses|messages|models|audio\/transcriptions)$/.test(
+        target.pathname
+      ) || target.pathname.startsWith("/api/skipSegments")) {
         return Promise.resolve(getGateway()).then((config) => dispatch(urlStr, options, config));
       }
       return dispatch(urlStr, options, null);
@@ -22376,7 +23440,12 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   var SETTINGS_KEY = "biliskip:v1:settings";
   var KEY_NAME = "biliskip:v1:deepseekKey";
   async function loadRuntimeSettings(gm) {
-    const settings = validateSettings(await gm.getValue(SETTINGS_KEY, {}));
+    const rawSaved = await gm.getValue(SETTINGS_KEY, {});
+    const settings = validateSettings(rawSaved);
+    if (!settings.bsbUserId) {
+      settings.bsbUserId = generateBsbUserId();
+      await gm.setValue(SETTINGS_KEY, { ...rawSaved, bsbUserId: settings.bsbUserId });
+    }
     assert(settings.sharedBaseUrl === DEFAULT_SHARED_URL, "SETTINGS", "本版使用内置线上共享服务。");
     const gateway = gatewayConfig(settings);
     const savedGatewayKey = gateway ? gatewayKeyFor(await gm.getValue("biliskip:v1:gatewaySecret", null), { base: gateway.base }) : "";
@@ -22495,7 +23564,11 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       asr,
       fetcher = createGMFetch(gm, async () => {
         const saved = await gm.getValue(SETTINGS_KEY, {});
-        return { gateway: gatewayConfig(saved), asrApi: asrApiConfig(saved) };
+        return {
+          gateway: gatewayConfig(saved),
+          asrApi: asrApiConfig(saved),
+          bsb: saved?.bsbServerUrl || DEFAULT_BSB_SERVER
+        };
       })
     }) {
       this.gm = gm;
@@ -22513,6 +23586,13 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
         stream: false,
         asr,
         sharedPermission: async (origin) => origin === `${DEFAULT_SHARED_URL}/*` || origin === `${DEFAULT_CDN_URL}/*`,
+        bsbPermission: async (origin) => {
+          try {
+            return Boolean(bsbOrigin(origin.replace(/\/\*$/, "")));
+          } catch {
+            return false;
+          }
+        },
         settings: () => this.settings(),
         taskLock: (name, task, signal) => this.exclusive(name, task, signal ?? null),
         gatewayPermission: async ({ base }) => {
@@ -22744,6 +23824,21 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       }
       return { ...result, settings: publicSettings(await this.settings()) };
     }
+    async handleBsbMeta(type, message) {
+      const settings = await this.settings();
+      if (type === "CHECK_BSB_PERMISSION") {
+        return {
+          origin: String(message.origin || settings.bsbServerUrl || DEFAULT_BSB_SERVER),
+          granted: true
+        };
+      }
+      const directory = this.service.bsb?.listServers ? await this.service.bsb.listServers(settings) : { source: "fallback", servers: [] };
+      return {
+        ...directory,
+        currentOrigin: settings.bsbServerUrl || DEFAULT_BSB_SERVER,
+        granted: true
+      };
+    }
     async handle(message) {
       if (message.type === "OPEN_OPTIONS") {
         await this.openOptions();
@@ -22756,10 +23851,22 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
           stats: await this.db.stats()
         };
       }
+      if (message.type === "LIST_BSB_SERVERS" || message.type === "CHECK_BSB_PERMISSION") {
+        return this.handleBsbMeta(message.type, message);
+      }
       if (message.type === "ABORT_ANALYZE") {
         return this.handleAbortAnalyze(message.video);
       }
       const ref = this.verify(message.video);
+      if (message.type === "SUBMIT_BSB") {
+        return this.exclusive(
+          "upload",
+          () => submitRecordToBsb(this.service, ref, {
+            key: message.key,
+            segments: message.segments
+          })
+        );
+      }
       if (message.type === "GET_PAGE_STATE") {
         return this.handlePageState(ref, message);
       }
@@ -22799,7 +23906,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   };
 
   // src/ui/settings/settings.css
-  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-deepseek: #7a94ff;\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-deepseek: #4d6bfe;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: grid;\n  grid-template-columns: repeat(6, minmax(0, 1fr));\n  gap: 2px;\n  padding: 5px 6px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 1px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 10.5px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-protocol-group {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-protocol-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 29px;\n  padding: 0 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-protocol-btn:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-protocol-btn[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-endpoint-group {\n  order: 0;\n}\n\n.bs-endpoint-group.is-collapsed-tail {\n  order: 3;\n}\n\n.bs-endpoint-direct {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n}\n\n.bs-disclosure-toggle {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  width: 100%;\n  padding: 7px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-disclosure-toggle:hover {\n  background: var(--s-btn);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-disclosure-left {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.bs-disclosure-chevron {\n  width: 13px;\n  height: 13px;\n  flex: none;\n  transition: transform 140ms ease;\n}\n\n.bs-disclosure-toggle[aria-expanded="true"] .bs-disclosure-chevron {\n  transform: rotate(90deg);\n}\n\n.bs-disclosure-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-disclosure-body {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  margin-top: 8px;\n  padding: 10px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n/* Shortcut Recorder Block */\n.bs-shortcut-block {\n  margin-top: 2px;\n}\n\n.bs-shortcut-head {\n  border-bottom: 0;\n  padding-bottom: 8px;\n}\n\n.bs-shortcut-list {\n  border: 1px solid var(--s-border);\n  border-radius: 8px;\n  background: var(--s-hover);\n  overflow: hidden;\n}\n\n.bs-shortcut-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-shortcut-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-shortcut-label {\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  line-height: 1.35;\n}\n\n.bs-shortcut-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.bs-shortcut-key {\n  min-width: 88px;\n  height: 28px;\n  padding: 0 10px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 6px;\n  background: var(--s-input);\n  color: var(--s-ink);\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    border-color 120ms ease,\n    background-color 120ms ease,\n    color 120ms ease,\n    box-shadow 120ms ease;\n}\n\n.bs-shortcut-key:hover:not(:disabled) {\n  border-color: var(--s-accent);\n  background: var(--s-surface);\n}\n\n.bs-shortcut-key[data-empty="true"] {\n  font-family: inherit;\n  font-weight: 500;\n  color: var(--s-muted);\n}\n\n.bs-shortcut-key[data-recording="true"] {\n  font-family: inherit;\n  border-color: var(--s-accent);\n  background: var(--s-accent-soft);\n  color: var(--s-accent-text);\n  box-shadow: 0 0 0 2px var(--s-accent-border);\n}\n\n.bs-shortcut-key:disabled {\n  cursor: not-allowed;\n}\n\n.bs-shortcut-clear {\n  width: 24px;\n  height: 28px;\n  padding: 0;\n  border: 1px solid transparent;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-muted);\n  font: inherit;\n  font-size: 15px;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-shortcut-clear:hover:not(:disabled) {\n  background: var(--s-active);\n  color: var(--s-ink);\n}\n\n.is-drawer .bs-shortcut-row {\n  padding: 8px 10px;\n  gap: 8px;\n}\n\n.is-drawer .bs-shortcut-key {\n  min-width: 74px;\n  padding: 0 8px;\n  font-size: 11px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
+  var settings_default = '/* Shared unified Settings styles for Chrome full-page options and Userscript drawer. */\n:root,\n:host,\n.bs-settings-root {\n  --s-bg: #141518;\n  --s-side: #18191c;\n  --s-surface: #1c1e22;\n  --s-hover: rgba(255, 255, 255, 0.06);\n  --s-active: rgba(255, 255, 255, 0.11);\n  --s-border: rgba(255, 255, 255, 0.09);\n  --s-border-strong: rgba(255, 255, 255, 0.18);\n  --s-ink: #eceef0;\n  --s-sub: rgba(255, 255, 255, 0.62);\n  --s-muted: rgba(255, 255, 255, 0.42);\n  --s-input: #141518;\n  --s-btn: rgba(255, 255, 255, 0.1);\n  --s-btn-hover: rgba(255, 255, 255, 0.18);\n  --s-accent: #00aeec;\n  --s-accent-soft: rgba(0, 174, 236, 0.16);\n  --s-accent-border: rgba(0, 174, 236, 0.3);\n  --s-accent-text: #7dd3fc;\n  --s-amber: #ffb547;\n  --s-amber-soft: rgba(255, 181, 71, 0.14);\n  --s-amber-border: rgba(255, 181, 71, 0.34);\n  --s-amber-text: #ffd166;\n  --s-danger-bg: rgba(220, 38, 38, 0.2);\n  --s-danger-border: rgba(239, 68, 68, 0.48);\n  --s-danger-ink: #fecaca;\n  --s-success-bg: rgba(22, 163, 74, 0.16);\n  --s-success-border: rgba(34, 197, 94, 0.42);\n  --s-success-ink: #86efac;\n  --s-toast-bg: #23262c;\n  --s-toast-err-bg: #2d181a;\n  --s-toast-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);\n  --s-sw-off: rgba(255, 255, 255, 0.22);\n  --bs-logo-deepseek: #7a94ff;\n  --bs-logo-zhipu: #6e8eff;\n  --bs-logo-silicon: #9c75ff;\n  --bs-logo-volc: #3b9eff;\n  --bs-logo-groq: #ff6b52;\n  --bs-logo-speaches: #2dd4bf;\n  /* Bridge variables for embedded pet-settings.css */\n  --bg: var(--s-bg);\n  --surface: var(--s-surface);\n  --inset: var(--s-hover);\n  --subtle: var(--s-hover);\n  --border: var(--s-border-strong);\n  --border-hover: var(--s-border-strong);\n  --divider: var(--s-border);\n  --ink: var(--s-ink);\n  --secondary: var(--s-sub);\n  --muted: var(--s-muted);\n  --accent: var(--s-accent);\n  --accent-hover: #14baf5;\n  --accent-soft: var(--s-accent-soft);\n  --accent-text: var(--s-accent-text);\n  --danger: var(--s-danger-ink);\n  --danger-soft: var(--s-danger-bg);\n  --danger-border: var(--s-danger-border);\n  --radius-control: 6px;\n  --radius-card: 8px;\n  --radius-pill: 999px;\n  color-scheme: dark;\n}\n\n:root[data-theme="light"],\n:host([data-theme="light"]),\n.bs-settings-root[data-theme="light"] {\n  --s-bg: #ffffff;\n  --s-side: #f7f8fa;\n  --s-surface: #ffffff;\n  --s-hover: rgba(24, 25, 28, 0.045);\n  --s-active: rgba(24, 25, 28, 0.085);\n  --s-border: #e6e8ec;\n  --s-border-strong: #cfd4dc;\n  --s-ink: #18191c;\n  --s-sub: #5c626b;\n  --s-muted: #8b929e;\n  --s-input: #ffffff;\n  --s-btn: #f3f4f6;\n  --s-btn-hover: #e7e9ee;\n  --s-accent: #0098d1;\n  --s-accent-soft: #eaf7fd;\n  --s-accent-border: rgba(0, 152, 209, 0.28);\n  --s-accent-text: #007fb0;\n  --s-amber: #f59e0b;\n  --s-amber-soft: #fffbeb;\n  --s-amber-border: #fcd34d;\n  --s-amber-text: #b45309;\n  --s-danger-bg: #fef2f2;\n  --s-danger-border: #fecaca;\n  --s-danger-ink: #dc2626;\n  --s-success-bg: #f0fdf4;\n  --s-success-border: #bbf7d0;\n  --s-success-ink: #15803d;\n  --s-toast-bg: #ffffff;\n  --s-toast-err-bg: #fef2f2;\n  --s-toast-shadow: 0 8px 24px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);\n  --s-sw-off: #cfd5dd;\n  --bs-logo-deepseek: #4d6bfe;\n  --bs-logo-zhipu: #3859ff;\n  --bs-logo-silicon: #6e29f6;\n  --bs-logo-volc: #006eff;\n  --bs-logo-groq: #f55036;\n  --bs-logo-speaches: #0d9488;\n  --accent-hover: #0082b5;\n  color-scheme: light;\n}\n\nhtml,\nbody {\n  margin: 0;\n  padding: 0;\n  background: var(--s-side);\n}\n\n.bs-settings-root,\n.bs-settings-root * {\n  box-sizing: border-box;\n}\n\n.bs-settings-root {\n  font:\n    13px/1.5 system-ui,\n    -apple-system,\n    "Segoe UI",\n    "Microsoft YaHei",\n    sans-serif;\n  color: var(--s-ink);\n  background: var(--s-bg);\n}\n\n.bs-settings-root[hidden],\n.bs-settings-root [hidden] {\n  display: none !important;\n}\n\n/* Full-page Chrome Options layout */\n.bs-settings-root.is-page {\n  height: 100vh;\n  height: 100dvh;\n  display: flex;\n  justify-content: center;\n  padding: 24px 20px;\n  background: var(--s-side);\n  overflow: hidden;\n}\n\n.bs-settings-shell {\n  width: 100%;\n  max-width: 880px;\n  height: 100%;\n  min-height: 0;\n  display: flex;\n  background: var(--s-bg);\n  border: 1px solid var(--s-border);\n  border-radius: 10px;\n  overflow: hidden;\n}\n\n/* Drawer Userscript layout (376px) */\n.bs-settings-root.is-drawer .bs-settings-shell {\n  height: auto;\n  max-width: none;\n  min-height: 0;\n  flex-direction: column;\n  border: 0;\n  border-radius: 0;\n  overflow: visible;\n}\n\n/* Sidebar (Page mode) */\n.bs-sidebar {\n  width: 204px;\n  flex: none;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-side);\n  border-right: 1px solid var(--s-border);\n  padding: 14px 10px;\n}\n\n.bs-brand {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  padding: 4px 10px 14px;\n}\n\n.bs-brand-logo {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-brand-logo svg,\n.bs-brand-logo img {\n  width: 24px;\n  height: 24px;\n  display: block;\n  flex: none;\n}\n\n.bs-brand-name {\n  font-size: 14.5px;\n  font-weight: 700;\n  letter-spacing: -0.2px;\n  color: var(--s-ink);\n  line-height: 1.2;\n}\n\n.bs-brand-ver {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 1px;\n}\n\n.bs-nav {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n}\n\n.bs-nav-item {\n  width: 100%;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  text-align: left;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-nav-item:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-nav-item[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-sidebar-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  padding-top: 10px;\n  margin-top: 10px;\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-project-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  min-width: 0;\n  height: 30px;\n  padding: 0 6px;\n  border: 1px solid var(--s-border);\n  border-radius: 6px;\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1;\n  text-decoration: none;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-project-link:hover {\n  background: var(--s-active);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-project-link:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 2px;\n}\n\n.bs-project-link .bs-icon {\n  width: 14px;\n  height: 14px;\n}\n\n/* Drawer Topbar + Tabs */\n.bs-drawer-top {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 9px 40px 9px 12px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n  position: sticky;\n  top: 0;\n  z-index: 3;\n}\n\n.bs-back-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 0;\n  background: transparent;\n  color: var(--s-accent-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 2px 4px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-back-btn:hover {\n  background: var(--s-hover);\n}\n\n.bs-drawer-tabs {\n  display: grid;\n  grid-template-columns: repeat(6, minmax(0, 1fr));\n  gap: 2px;\n  padding: 5px 6px;\n  background: var(--s-side);\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-drawer-tab {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  padding: 5px 1px;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 10.5px;\n  font-weight: 500;\n  line-height: 1.2;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-drawer-tab:hover {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n.bs-drawer-tab .bs-icon {\n  width: 15px;\n  height: 15px;\n  opacity: 0.76;\n}\n\n.bs-drawer-tab[aria-current="page"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n.bs-drawer-tab[aria-current="page"] .bs-icon {\n  opacity: 1;\n}\n\n/* Main Content Pane */\n.bs-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  background: var(--s-bg);\n  overflow: hidden;\n}\n\n.bs-settings-root.is-drawer .bs-main {\n  position: static;\n  overflow: visible;\n}\n\n.bs-pane-head {\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 13px 22px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-pane-title {\n  margin: 0;\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--s-ink);\n}\n\n.bs-pane-sub {\n  margin: 2px 0 0;\n  font-size: 11.5px;\n  color: var(--s-muted);\n}\n\n.bs-save-state {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n  font-size: 11.5px;\n  color: var(--s-muted);\n  white-space: nowrap;\n}\n\n.bs-save-pill {\n  position: relative;\n  display: inline-block;\n  max-width: 260px;\n  padding: 3px 10px 3px 19px;\n  border-radius: 999px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1.35;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  transition:\n    background-color 140ms ease,\n    border-color 140ms ease,\n    color 140ms ease;\n}\n\n.bs-save-pill:empty {\n  display: none;\n}\n\n.bs-save-pill::before {\n  content: "";\n  position: absolute;\n  left: 8px;\n  top: 50%;\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  transform: translateY(-50%);\n  background: var(--s-muted);\n}\n\n.bs-save-pill[data-state="saved"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent-border);\n  color: var(--s-accent-text);\n}\n\n.bs-save-pill[data-state="saved"]::before {\n  background: var(--s-accent);\n}\n\n.bs-save-pill[data-state="saving"] {\n  background: var(--s-amber-soft);\n  border-color: var(--s-amber-border);\n  color: var(--s-amber-text);\n}\n\n.bs-save-pill[data-state="saving"]::before {\n  background: var(--s-amber);\n}\n\n.bs-save-pill[data-state="error"],\n.bs-save-pill.error {\n  background: var(--s-danger-bg);\n  border-color: var(--s-danger-border);\n  color: var(--s-danger-ink);\n}\n\n.bs-save-pill[data-state="error"]::before,\n.bs-save-pill.error::before {\n  background: var(--s-danger-ink);\n}\n\n.is-drawer .bs-save-state {\n  flex: 0 1 auto;\n}\n\n.is-drawer .bs-save-pill {\n  padding: 2px 8px 2px 16px;\n  font-size: 10.5px;\n  max-width: 152px;\n}\n\n.is-drawer .bs-save-pill::before {\n  left: 6px;\n}\n\n.bs-pane-body {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-width: thin;\n  padding: 6px 22px 22px;\n}\n\n.is-drawer .bs-pane-body {\n  overflow-y: visible;\n  padding: 6px 12px 16px;\n}\n\n/* Floating Bottom Toast Stack */\n.bs-toast-stack {\n  position: absolute;\n  left: 16px;\n  right: 16px;\n  bottom: 14px;\n  z-index: 20;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 8px;\n  pointer-events: none;\n}\n\n.is-drawer .bs-toast-stack {\n  left: 10px;\n  right: 10px;\n  bottom: 52px;\n}\n\n.bs-toast {\n  pointer-events: auto;\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  max-width: min(440px, 100%);\n  padding: 9px 10px 9px 12px;\n  border-radius: 8px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-toast-bg);\n  color: var(--s-ink);\n  box-shadow: var(--s-toast-shadow);\n  font-size: 12px;\n  line-height: 1.45;\n  animation: bs-toast-in 160ms ease-out;\n}\n\n.is-drawer .bs-toast {\n  width: 100%;\n  max-width: 100%;\n  padding: 8px 8px 8px 10px;\n  font-size: 11.5px;\n}\n\n.bs-toast.error {\n  border-color: var(--s-danger-border);\n  background: var(--s-toast-err-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-icon {\n  width: 15px;\n  height: 15px;\n  margin-top: 1px;\n  flex: none;\n  color: var(--s-success-ink);\n}\n\n.bs-toast.error .bs-toast-icon {\n  color: var(--s-danger-ink);\n}\n\n.bs-toast-text {\n  flex: 1;\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.bs-toast-close {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 20px;\n  height: 20px;\n  margin: -1px -2px -1px 2px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: currentColor;\n  opacity: 0.65;\n  cursor: pointer;\n  flex: none;\n  transition:\n    opacity 120ms ease,\n    background-color 120ms ease;\n}\n\n.bs-toast-close svg {\n  width: 11px;\n  height: 11px;\n  display: block;\n}\n\n.bs-toast-close:hover {\n  opacity: 1;\n  background: var(--s-hover);\n}\n\n.bs-toast-close:focus-visible {\n  outline: 2px solid var(--s-accent);\n  outline-offset: 1px;\n  opacity: 1;\n}\n\n@keyframes bs-toast-in {\n  from {\n    opacity: 0;\n    transform: translateY(6px);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0);\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .bs-toast {\n    animation: none;\n  }\n}\n\n.bs-banner {\n  margin: 10px 22px 0;\n  padding: 8px 11px;\n  border-radius: 6px;\n  font-size: 12px;\n  color: var(--s-sub);\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-banner {\n  margin: 8px 12px 0;\n}\n\n/* Rows & Controls */\n.bs-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 14px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-row-text {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-row-title {\n  font-size: 13px;\n  font-weight: 500;\n  color: var(--s-ink);\n}\n\n.bs-row-desc {\n  font-size: 11.5px;\n  color: var(--s-sub);\n  margin-top: 2px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-row-actions {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  flex: none;\n}\n\n.bs-field-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  padding: 12px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-field-stack:last-child {\n  border-bottom: 0;\n}\n\n.bs-field label {\n  display: block;\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--s-sub);\n  margin-bottom: 5px;\n}\n\n.bs-field-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n}\n\n.bs-field .bs-inline-switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  margin: 0;\n  font-size: 11.5px;\n  font-weight: 400;\n  color: var(--s-sub);\n  cursor: pointer;\n}\n\n.bs-preset-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-preset-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 999px;\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  padding: 4px 10px 4px 8px;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-preset-icon {\n  width: 15px;\n  height: 15px;\n  display: block;\n  flex: none;\n}\n\n.bs-preset-chip:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-preset-chip[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-protocol-group {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n}\n\n.bs-protocol-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  height: 29px;\n  padding: 0 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-protocol-btn:hover {\n  background: var(--s-btn-hover);\n  color: var(--s-ink);\n}\n\n.bs-protocol-btn[aria-pressed="true"] {\n  background: var(--s-accent-soft);\n  border-color: var(--s-accent);\n  color: var(--s-accent-text);\n  font-weight: 600;\n}\n\n.bs-endpoint-group {\n  order: 0;\n}\n\n.bs-endpoint-group.is-collapsed-tail {\n  order: 3;\n}\n\n.bs-endpoint-direct {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n}\n\n.bs-disclosure-toggle {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  width: 100%;\n  padding: 7px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  text-align: left;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-disclosure-toggle:hover {\n  background: var(--s-btn);\n  border-color: var(--s-border-strong);\n  color: var(--s-ink);\n}\n\n.bs-disclosure-left {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.bs-disclosure-chevron {\n  width: 13px;\n  height: 13px;\n  flex: none;\n  transition: transform 140ms ease;\n}\n\n.bs-disclosure-toggle[aria-expanded="true"] .bs-disclosure-chevron {\n  transform: rotate(90deg);\n}\n\n.bs-disclosure-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-disclosure-body {\n  display: flex;\n  flex-direction: column;\n  gap: 11px;\n  margin-top: 8px;\n  padding: 10px 12px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-input-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.bs-input-row-wrap,\n.bs-model-row {\n  flex-wrap: wrap;\n}\n\n.bs-input-row-wrap > .bs-input,\n.bs-model-row > .bs-input {\n  width: auto;\n  flex: 1 1 180px;\n}\n\n.bs-model-actions {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  flex: none;\n}\n\n.bs-test-result {\n  margin-top: 6px;\n  padding: 6px 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n  color: var(--s-sub);\n  font-size: 11.5px;\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.bs-test-result[data-state="ok"] {\n  border-color: var(--s-success-border);\n  background: var(--s-success-bg);\n  color: var(--s-success-ink);\n}\n\n.bs-test-result[data-state="error"] {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-input {\n  width: 100%;\n  min-width: 0;\n  height: 31px;\n  padding: 0 9px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12.5px;\n}\n\n.bs-input:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-input:disabled {\n  opacity: 0.45;\n}\n\n.bs-num {\n  width: 62px;\n  height: 27px;\n  padding: 0 6px;\n  text-align: center;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-input);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-num:focus {\n  outline: none;\n  border-color: var(--s-accent);\n}\n\n.bs-muted[data-muted="true"] {\n  opacity: 0.45;\n}\n\n.bs-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 5px;\n  height: 29px;\n  padding: 0 10px;\n  border-radius: 5px;\n  border: 1px solid var(--s-border-strong);\n  background: var(--s-btn);\n  color: var(--s-ink);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  flex: none;\n  transition:\n    background-color 120ms ease,\n    border-color 120ms ease;\n}\n\n.bs-btn:hover:enabled {\n  background: var(--s-btn-hover);\n}\n\n.bs-btn:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-btn-sm {\n  height: 25px;\n  padding: 0 8px;\n  font-size: 11.5px;\n}\n\n.bs-btn-danger {\n  border-color: var(--s-danger-border);\n  background: var(--s-danger-bg);\n  color: var(--s-danger-ink);\n}\n\n.bs-btn-danger:hover:enabled {\n  filter: brightness(1.1);\n}\n\n.bs-btn-ghost {\n  border-style: dashed;\n  background: transparent;\n  color: var(--s-sub);\n}\n\n.bs-btn-ghost:hover:enabled {\n  background: var(--s-hover);\n  color: var(--s-ink);\n}\n\n/* Segmented Control */\n.bs-seg {\n  display: inline-flex;\n  padding: 2px;\n  border-radius: 6px;\n  background: var(--s-hover);\n  border: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-seg-btn {\n  border: 0;\n  background: transparent;\n  color: var(--s-sub);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 500;\n  padding: 4px 10px;\n  border-radius: 4px;\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.bs-seg-btn[aria-pressed="true"] {\n  background: var(--s-active);\n  color: var(--s-ink);\n  font-weight: 600;\n}\n\n/* Switch Checkbox */\n.bs-switch {\n  appearance: none;\n  position: relative;\n  display: inline-block;\n  flex: 0 0 34px;\n  width: 34px;\n  height: 19px;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 999px;\n  background: var(--s-sw-off);\n  cursor: pointer;\n  transition: background-color 140ms ease;\n}\n\n.bs-switch::after {\n  content: "";\n  position: absolute;\n  top: 2px;\n  left: 2px;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  background: #ffffff;\n  transition: transform 140ms ease;\n}\n\n.bs-switch:checked {\n  background: var(--s-accent);\n}\n\n.bs-switch:checked::after {\n  transform: translateX(15px);\n}\n\n.bs-switch:disabled {\n  opacity: 0.42;\n  cursor: default;\n}\n\n.bs-icon {\n  width: 14px;\n  height: 14px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n.bs-icon-stroke {\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 1.8;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.bs-icon-16 {\n  width: 15px;\n  height: 15px;\n  display: block;\n  fill: currentColor;\n  flex: none;\n}\n\n/* Advanced Fold */\n.bs-adv-box {\n  margin-top: 10px;\n  padding: 2px 12px 10px;\n  border-radius: 7px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-progress {\n  width: 100%;\n  height: 5px;\n  margin-top: 6px;\n  border: 0;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--s-hover);\n  accent-color: var(--s-accent);\n}\n\n/* Cache Stats & List */\n.bs-stats-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n  padding: 10px 0 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.is-drawer .bs-stats-grid {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n}\n\n.bs-stat {\n  padding: 8px 10px;\n  border-radius: 6px;\n  border: 1px solid var(--s-border);\n  background: var(--s-hover);\n}\n\n.bs-stat strong {\n  display: block;\n  font-size: 16px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  color: var(--s-ink);\n}\n\n.bs-stat span {\n  display: block;\n  font-size: 11px;\n  color: var(--s-sub);\n  margin-top: 1px;\n}\n\n.bs-cache-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 10px 0;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-cache-info {\n  min-width: 0;\n  flex: 1;\n}\n\n.bs-cache-info a {\n  display: block;\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  text-decoration: none;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.bs-cache-info a:hover {\n  color: var(--s-accent-text);\n  text-decoration: underline;\n}\n\n.bs-cache-meta {\n  font-size: 11px;\n  color: var(--s-muted);\n  margin-top: 2px;\n  font-variant-numeric: tabular-nums;\n}\n\n.bs-pagination {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 10px 0;\n  font-size: 11.5px;\n  color: var(--s-sub);\n}\n\n.bs-pagination select {\n  width: auto;\n  height: 25px;\n  padding: 0 6px;\n}\n\n.bs-drawer-footer {\n  position: sticky;\n  bottom: 0;\n  z-index: 3;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 10px;\n  padding: 8px 12px;\n  background: var(--s-side);\n  border-top: 1px solid var(--s-border);\n  flex: none;\n}\n\n.bs-drawer-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  flex: none;\n}\n\n.bs-drawer-logo {\n  width: 18px;\n  height: 18px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex: none;\n}\n\n.bs-drawer-logo svg,\n.bs-drawer-logo img {\n  width: 18px;\n  height: 18px;\n  display: block;\n  flex: none;\n}\n\n.bs-drawer-ver {\n  display: inline-flex;\n  align-items: center;\n  font-size: 11px;\n  line-height: 1;\n  color: var(--s-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  flex: none;\n  transform: translateY(1px);\n}\n\n.bs-drawer-links {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  flex: 0 0 auto;\n}\n\n.bs-drawer-links .bs-project-link {\n  height: 27px;\n  padding: 0 9px;\n  font-size: 11px;\n}\n\n/* Shortcut Recorder Block */\n.bs-shortcut-block {\n  margin-top: 2px;\n}\n\n.bs-shortcut-head {\n  border-bottom: 0;\n  padding-bottom: 8px;\n}\n\n.bs-shortcut-list {\n  border: 1px solid var(--s-border);\n  border-radius: 8px;\n  background: var(--s-hover);\n  overflow: hidden;\n}\n\n.bs-shortcut-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-shortcut-row:last-child {\n  border-bottom: 0;\n}\n\n.bs-shortcut-label {\n  font-size: 12.5px;\n  font-weight: 500;\n  color: var(--s-ink);\n  line-height: 1.35;\n}\n\n.bs-shortcut-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex: none;\n}\n\n.bs-shortcut-key {\n  min-width: 88px;\n  height: 28px;\n  padding: 0 10px;\n  border: 1px solid var(--s-border-strong);\n  border-radius: 6px;\n  background: var(--s-input);\n  color: var(--s-ink);\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  white-space: nowrap;\n  transition:\n    border-color 120ms ease,\n    background-color 120ms ease,\n    color 120ms ease,\n    box-shadow 120ms ease;\n}\n\n.bs-shortcut-key:hover:not(:disabled) {\n  border-color: var(--s-accent);\n  background: var(--s-surface);\n}\n\n.bs-shortcut-key[data-empty="true"] {\n  font-family: inherit;\n  font-weight: 500;\n  color: var(--s-muted);\n}\n\n.bs-shortcut-key[data-recording="true"] {\n  font-family: inherit;\n  border-color: var(--s-accent);\n  background: var(--s-accent-soft);\n  color: var(--s-accent-text);\n  box-shadow: 0 0 0 2px var(--s-accent-border);\n}\n\n.bs-shortcut-key:disabled {\n  cursor: not-allowed;\n}\n\n.bs-shortcut-clear {\n  width: 24px;\n  height: 28px;\n  padding: 0;\n  border: 1px solid transparent;\n  border-radius: 6px;\n  background: transparent;\n  color: var(--s-muted);\n  font: inherit;\n  font-size: 15px;\n  line-height: 1;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  transition:\n    background-color 120ms ease,\n    color 120ms ease;\n}\n\n.bs-shortcut-clear:hover:not(:disabled) {\n  background: var(--s-active);\n  color: var(--s-ink);\n}\n\n.is-drawer .bs-shortcut-row {\n  padding: 8px 10px;\n  gap: 8px;\n}\n\n.is-drawer .bs-shortcut-key {\n  min-width: 74px;\n  padding: 0 8px;\n  font-size: 11px;\n}\n\n.bs-bsb-card {\n  margin-top: 14px;\n  padding: 12px 14px;\n  border: 1px solid var(--s-border);\n  border-radius: 8px;\n  background: var(--s-surface);\n}\n\n.bs-bsb-head {\n  padding-bottom: 8px;\n  border-bottom: 1px solid var(--s-border);\n}\n\n.bs-bsb-inline {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n\n@media (max-width: 720px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    padding: 0;\n    overflow: visible;\n    background: var(--s-bg);\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    min-height: 100dvh;\n    flex-direction: column;\n    border: 0;\n    border-radius: 0;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-sidebar {\n    width: auto;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    align-items: center;\n    row-gap: 10px;\n    column-gap: 10px;\n    border-right: 0;\n    border-bottom: 1px solid var(--s-border);\n    padding: 10px 12px;\n  }\n  .bs-settings-root.is-page .bs-brand {\n    grid-column: 1;\n    grid-row: 1;\n    padding: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links {\n    grid-column: 2;\n    grid-row: 1;\n    padding-top: 0;\n    margin-top: 0;\n    border-top: 0;\n  }\n  .bs-settings-root.is-page .bs-sidebar-links .bs-project-link {\n    height: 28px;\n    padding: 0 9px;\n  }\n  .bs-settings-root.is-page .bs-nav {\n    grid-column: 1 / -1;\n    grid-row: 2;\n    flex-direction: row;\n    overflow-x: auto;\n    overflow-y: visible;\n  }\n  .bs-settings-root.is-page .bs-nav-item {\n    width: auto;\n    white-space: nowrap;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-head {\n    padding: 12px 14px;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n    padding: 6px 14px 20px;\n  }\n  .bs-settings-root.is-page .bs-toast-stack {\n    position: fixed;\n    left: 12px;\n    right: 12px;\n    bottom: 14px;\n  }\n}\n\n@media (max-height: 420px) {\n  .bs-settings-root.is-page {\n    height: auto;\n    min-height: 100dvh;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-settings-shell {\n    height: auto;\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-main {\n    overflow: visible;\n  }\n  .bs-settings-root.is-page .bs-pane-body {\n    overflow-y: visible;\n  }\n}\n';
 
   // extension/pet-settings.css
   var pet_settings_default = `.pet-preferences {
@@ -23095,6 +24202,10 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       }
       return !f5 || c3;
     }))), f4.__;
+  }
+  function y2(n2, t3) {
+    var u3 = m2(3);
+    !e2.__s && C2(u3.__H, t3) && (u3.__P = true, u3.__ = n2, u3.u = t3, r2.__H.__h.push(u3));
   }
   function d2(n2, t3) {
     var u3 = m2(4);
@@ -23581,8 +24692,8 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
   var CROP_SIZE = 256;
   var CROP_OUTPUT_SIZE = 512;
   var MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-  function cropLayout(width, height, zoom = 1, x3 = 0, y2 = 0) {
-    if (![width, height, zoom, x3, y2].every(Number.isFinite) || width <= 0 || height <= 0) {
+  function cropLayout(width, height, zoom = 1, x3 = 0, y3 = 0) {
+    if (![width, height, zoom, x3, y3].every(Number.isFinite) || width <= 0 || height <= 0) {
       throw new Error("图片裁剪参数异常。");
     }
     const scale = CROP_SIZE / Math.max(width, height) * Math.max(1, Math.min(4, zoom));
@@ -23593,7 +24704,7 @@ ${issues.map((s3) => `- ${s3}`).join("\n")}
       return Math.max(-limit, Math.min(limit, position)) || 0;
     };
     const offsetX = clamp(x3, w2);
-    const offsetY = clamp(y2, h3);
+    const offsetY = clamp(y3, h3);
     return {
       x: (CROP_SIZE - w2) / 2 + offsetX,
       y: (CROP_SIZE - h3) / 2 + offsetY,
@@ -24421,7 +25532,7 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
 最终输出保留topic，blocks按原字幕顺序逐个保留广告段，各段边界保持独立。全片均为正文时blocks返回空数组。`;
 
   // extension/lib/constants.js
-  var BUILD_VERSION2 = "1.4.2";
+  var BUILD_VERSION2 = "1.5.0";
   var DEFAULT_SHARED_URL2 = "https://biliskipad.bakapiano.com";
   var MAX_BYTES2 = 4 * 1024 * 1024;
   var BILIBILI_PAGE_MATCHES2 = Object.freeze([
@@ -24461,7 +25572,10 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     sharedBaseUrl: DEFAULT_SHARED_URL2,
     sharedRead: true,
     sharedUpload: true,
-    autoUpload: true
+    autoUpload: true,
+    bsbRead: true,
+    bsbServerUrl: "https://bsb.prts.cc",
+    bsbUserId: ""
   });
   var PRICING2 = Object.freeze({
     asOf: "2026-10-08",
@@ -24682,6 +25796,26 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
   // extension/lib/pricing.js
   var WEEKEND_VALLEY_FROM2 = Date.parse("2026-08-23T00:00:00+08:00");
   var HOLIDAY_VALLEY_FROM2 = Date.parse("2026-09-19T00:00:00+08:00");
+
+  // extension/lib/bsb.js
+  var BSB_CATEGORIES2 = ["sponsor", "selfpromo"];
+  var DEFAULT_BSB_SERVERS2 = Object.freeze([
+    Object.freeze({
+      url: "https://bsb.prts.cc",
+      role: "primary",
+      region: "SG",
+      mode: "read-write",
+      label: "bsb.prts.cc (主节点 新加坡)"
+    }),
+    Object.freeze({
+      url: "https://bsb.mugendaimewtype.com",
+      role: "primary",
+      region: "Global",
+      mode: "read-write",
+      label: "bsb.mugendaimewtype.com (主节点 全球 CDN)"
+    })
+  ]);
+  var BSB_CATEGORY_SET2 = new Set(BSB_CATEGORIES2);
 
   // extension/lib/gateway-protocols.js
   var GATEWAY_PRESETS2 = Object.freeze([
@@ -28828,6 +29962,292 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
     return /* @__PURE__ */ a2("section", { id: "pet-section", hidden, children: /* @__PURE__ */ a2("div", { id: "pet-settings", ref: hostRef }) });
   }
 
+  // src/ui/settings/components/BsbSettingsCard.tsx
+  function normalizeOptions(raw, currentUrl) {
+    const list = Array.isArray(raw) ? raw : [];
+    const seen = /* @__PURE__ */ new Set();
+    const options = [];
+    for (const item of [...list, ...DEFAULT_BSB_SERVERS]) {
+      const entry = item;
+      if (!entry?.url || seen.has(entry.url)) {
+        continue;
+      }
+      seen.add(entry.url);
+      options.push({
+        url: entry.url,
+        label: String(entry.label || entry.url).replaceAll("·", " "),
+        mode: entry.mode
+      });
+    }
+    if (currentUrl && !seen.has(currentUrl)) {
+      options.unshift({ url: currentUrl, label: `${currentUrl} (当前节点)` });
+    }
+    return options;
+  }
+  function BsbNodeSelectField({
+    isDrawer,
+    adapter,
+    readyRef,
+    currentUrl,
+    servers,
+    granted,
+    loadingList,
+    savePatch,
+    onCheckPerm,
+    onAuthorize,
+    onRefresh
+  }) {
+    const showAuth = !isDrawer && Boolean(adapter.authorizeBsb) && granted !== null;
+    return /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "8px" }, children: [
+      /* @__PURE__ */ a2("div", { class: "bs-field-head", children: [
+        /* @__PURE__ */ a2("label", { for: isDrawer ? "setting-bsbServerUrl" : "bsb-server-url", children: "空降助手节点" }),
+        /* @__PURE__ */ a2("div", { class: "bs-bsb-inline", children: [
+          showAuth ? /* @__PURE__ */ a2(
+            "button",
+            {
+              id: "bsb-authorize",
+              type: "button",
+              class: `bs-btn bs-btn-sm${granted ? " bs-btn-ghost" : ""}`,
+              onClick: (e3) => {
+                if (e3.isTrusted) {
+                  onAuthorize();
+                }
+              },
+              children: granted ? "已授权直连" : "授权该节点"
+            }
+          ) : null,
+          /* @__PURE__ */ a2(
+            "button",
+            {
+              id: isDrawer ? "setting-bsbRefresh" : "bsb-refresh-servers",
+              type: "button",
+              class: "bs-btn bs-btn-sm bs-btn-ghost",
+              disabled: loadingList || !adapter.listBsbServers,
+              onClick: (e3) => {
+                if (e3.isTrusted) {
+                  onRefresh();
+                }
+              },
+              children: loadingList ? "刷新中…" : "刷新节点"
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ a2(
+        "select",
+        {
+          id: isDrawer ? "setting-bsbServerUrl" : "bsb-server-url",
+          class: "bs-select",
+          value: currentUrl,
+          onChange: (e3) => {
+            if (!e3.isTrusted || !readyRef.current) {
+              return;
+            }
+            const nextUrl = e3.currentTarget.value;
+            void savePatch("bsbServerUrl", async () => ({ settings: { bsbServerUrl: nextUrl } }));
+            onCheckPerm(nextUrl);
+          },
+          children: servers.map((node) => /* @__PURE__ */ a2("option", { value: node.url, children: node.label }, node.url))
+        }
+      )
+    ] });
+  }
+  function BsbUserIdField({
+    isDrawer,
+    readyRef,
+    userIdDraft,
+    setUserIdDraft,
+    onSaveUserId,
+    setNoticeState
+  }) {
+    return /* @__PURE__ */ a2("div", { class: "bs-field", style: { paddingTop: "8px" }, children: [
+      /* @__PURE__ */ a2("div", { class: "bs-field-head", children: [
+        /* @__PURE__ */ a2("label", { for: isDrawer ? "setting-bsbUserId" : "bsb-user-id", children: "匿名贡献者 ID" }),
+        /* @__PURE__ */ a2("div", { class: "bs-bsb-inline", children: [
+          /* @__PURE__ */ a2(
+            "button",
+            {
+              id: "bsb-copy-uid",
+              type: "button",
+              class: "bs-btn bs-btn-sm bs-btn-ghost",
+              onClick: (e3) => {
+                if (!e3.isTrusted || !userIdDraft) {
+                  return;
+                }
+                void navigator.clipboard?.writeText(userIdDraft).then(() => {
+                  setNoticeState?.({ text: "已复制空降助手用户 ID", error: false });
+                });
+              },
+              children: "复制"
+            }
+          ),
+          /* @__PURE__ */ a2(
+            "button",
+            {
+              id: "bsb-regen-uid",
+              type: "button",
+              class: "bs-btn bs-btn-sm bs-btn-ghost",
+              onClick: (e3) => {
+                if (e3.isTrusted && readyRef.current) {
+                  onSaveUserId(generateBsbUserId());
+                }
+              },
+              children: "重新生成"
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ a2(
+        "input",
+        {
+          id: isDrawer ? "setting-bsbUserId" : "bsb-user-id",
+          type: "text",
+          class: "bs-input",
+          autocomplete: "off",
+          placeholder: "至少 30 位匿名字符，可粘贴原有空降助手用户 ID",
+          value: userIdDraft,
+          onInput: (e3) => setUserIdDraft(e3.currentTarget.value),
+          onChange: (e3) => {
+            if (e3.isTrusted && readyRef.current) {
+              onSaveUserId(e3.currentTarget.value);
+            }
+          }
+        }
+      )
+    ] });
+  }
+  function BsbSettingsCard({
+    isDrawer,
+    adapter,
+    settings,
+    readyRef,
+    onToggle,
+    savePatch,
+    setNoticeState
+  }) {
+    const currentUrl = settings.bsbServerUrl || DEFAULT_BSB_SERVER;
+    const [servers, setServers] = s2(
+      () => normalizeOptions(DEFAULT_BSB_SERVERS, currentUrl)
+    );
+    const [loadingList, setLoadingList] = s2(false);
+    const [granted, setGranted] = s2(null);
+    const [userIdDraft, setUserIdDraft] = s2(settings.bsbUserId || "");
+    y2(() => {
+      setUserIdDraft(settings.bsbUserId || "");
+    }, [settings.bsbUserId]);
+    const checkPerm = F2(
+      async (origin) => {
+        if (!adapter.checkBsbPermission) {
+          setGranted(null);
+          return;
+        }
+        try {
+          setGranted(Boolean(await adapter.checkBsbPermission(origin)));
+        } catch {
+          setGranted(false);
+        }
+      },
+      [adapter]
+    );
+    y2(() => {
+      void checkPerm(currentUrl);
+    }, [checkPerm, currentUrl]);
+    const refreshServers = F2(async () => {
+      if (!adapter.listBsbServers) {
+        return;
+      }
+      setLoadingList(true);
+      try {
+        const result = await adapter.listBsbServers();
+        setServers(normalizeOptions(result?.servers, currentUrl));
+        if (typeof result?.granted === "boolean") {
+          setGranted(result.granted);
+        }
+        setNoticeState?.({
+          text: result?.source === "remote" ? "已更新空降助手社区节点列表" : "已加载内置主节点列表",
+          error: false
+        });
+      } catch {
+        setNoticeState?.({ text: "刷新节点列表失败，继续使用内置主节点", error: true });
+      } finally {
+        setLoadingList(false);
+      }
+    }, [adapter, currentUrl, setNoticeState]);
+    const handleAuthorize = F2(async () => {
+      if (!adapter.authorizeBsb) {
+        return;
+      }
+      const ok = await adapter.authorizeBsb(currentUrl);
+      setGranted(ok);
+      setNoticeState?.({
+        text: ok ? "已授权所选空降助手节点" : "尚未授予空降助手节点访问权限",
+        error: !ok
+      });
+    }, [adapter, currentUrl, setNoticeState]);
+    const handleUserIdSave = F2(
+      (nextId) => {
+        const trimmed = nextId.trim();
+        if (!validBsbUserId(trimmed)) {
+          setNoticeState?.({ text: "用户 ID 长度需不少于 30 位且不含空格", error: true });
+          return;
+        }
+        setUserIdDraft(trimmed);
+        void savePatch("bsbUserId", async () => ({ settings: { bsbUserId: trimmed } }));
+      },
+      [savePatch, setNoticeState]
+    );
+    return /* @__PURE__ */ a2("div", { class: "bs-bsb-card", children: [
+      /* @__PURE__ */ a2("div", { class: "bs-bsb-head", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "空降助手社区（Re:BilibiliSponsorBlock）" }),
+        /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "优先复用社区实时标注；人工核对后可直接向社区提交新广告段" })
+      ] }),
+      /* @__PURE__ */ a2("div", { class: "bs-row", children: [
+        /* @__PURE__ */ a2("div", { class: "bs-row-text", children: [
+          /* @__PURE__ */ a2("div", { class: "bs-row-title", children: "优先读取空降助手实时社区" }),
+          /* @__PURE__ */ a2("div", { class: "bs-row-desc", children: "命中社区赞助段时优先跳过，未命中时再查询本站缓存或调用 AI" })
+        ] }),
+        /* @__PURE__ */ a2(
+          "input",
+          {
+            id: isDrawer ? "setting-bsbRead" : "bsb-read",
+            type: "checkbox",
+            role: "switch",
+            class: "bs-switch",
+            checked: settings.bsbRead !== false,
+            onChange: onToggle("bsbRead")
+          }
+        )
+      ] }),
+      /* @__PURE__ */ a2(
+        BsbNodeSelectField,
+        {
+          isDrawer,
+          adapter,
+          readyRef,
+          currentUrl,
+          servers,
+          granted,
+          loadingList,
+          savePatch,
+          onCheckPerm: (origin) => void checkPerm(origin),
+          onAuthorize: () => void handleAuthorize(),
+          onRefresh: () => void refreshServers()
+        }
+      ),
+      /* @__PURE__ */ a2(
+        BsbUserIdField,
+        {
+          isDrawer,
+          readyRef,
+          userIdDraft,
+          setUserIdDraft,
+          onSaveUserId: handleUserIdSave,
+          setNoticeState
+        }
+      )
+    ] });
+  }
+
   // src/ui/settings/sections/SharedSection.tsx
   function SharedServerFields(props) {
     const {
@@ -28974,6 +30394,18 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
           }
         )
       ] }),
+      /* @__PURE__ */ a2(
+        BsbSettingsCard,
+        {
+          isDrawer,
+          adapter: props.adapter,
+          settings,
+          readyRef: props.readyRef,
+          onToggle,
+          savePatch: props.savePatch,
+          setNoticeState: props.setNoticeState
+        }
+      ),
       /* @__PURE__ */ a2("div", { style: { paddingTop: "10px" }, children: [
         /* @__PURE__ */ a2(
           "button",
@@ -29171,7 +30603,8 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
               thresholdRef: props.thresholdRef,
               thresholdInput: state.thresholdInput,
               setThresholdInput: state.setThresholdInput,
-              onNumberChange: state.handleNumberBlurOrChange
+              onNumberChange: state.handleNumberBlurOrChange,
+              setNoticeState
             }
           ),
           /* @__PURE__ */ a2(
@@ -29420,6 +30853,9 @@ body表示正文，ad表示已确认明显商业植入。编号完全来自原�
       authorizeGateway: async () => true,
       authorizeAsrGateway: async () => true,
       authorizeShared: async () => true,
+      authorizeBsb: async () => true,
+      checkBsbPermission: async () => true,
+      listBsbServers: () => runtime.handle({ type: "LIST_BSB_SERVERS" }),
       listGatewayModels: (draft) => runtime.listGatewayModels(draft),
       listAsrModels: (draft) => runtime.listAsrModels(draft),
       testGateway: (draft) => runtime.testGateway(draft),
@@ -30335,13 +31771,13 @@ ${pet_settings_default}`,
     signal?.throwIfAborted();
     assert(bytes.length === asset.bytes, "ASR_RESOURCE_SIZE", "语音资源长度与固定版本不一致。");
     const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const hash2 = Array.from(
+    const hash3 = Array.from(
       new Uint8Array(digest),
       (value) => value.toString(16).padStart(2, "0")
     ).join("");
     signal?.throwIfAborted();
     assert(
-      hash2 === asset.sha256,
+      hash3 === asset.sha256,
       "ASR_RESOURCE_HASH",
       "语音资源SHA-256校验失败，请重新安装脚本资源。"
     );
