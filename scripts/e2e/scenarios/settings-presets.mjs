@@ -138,6 +138,19 @@ export const settingsPresetsScenario = {
     await ui.waitFor(async () => !(await ui.query("#shared-section")).hidden, {
       label: "#shared-section visible",
     });
+    const isDrawer = ctx.target === "userscript";
+    const bsbReadSel = isDrawer ? "#setting-bsbRead" : "#bsb-read";
+    const bsbUrlSel = isDrawer ? "#setting-bsbServerUrl" : "#bsb-server-url";
+    const bsbUidSel = isDrawer ? "#setting-bsbUserId" : "#bsb-user-id";
+    await ui.waitFor(async () => (await ui.query(bsbReadSel)).exists, {
+      label: "BSB read toggle visible",
+    });
+    assert.equal((await ui.query(bsbReadSel)).checked, true, "BSB read should default to enabled");
+    assert.ok((await ui.query(bsbUrlSel)).value, "BSB server selector should have default node");
+    await ui.waitFor(async () => ((await ui.query(bsbUidSel)).value || "").length >= 30, {
+      label: "BSB anonymous user ID auto-generated",
+    });
+    assertions.push("bsb-settings-card-defaults");
     await ui.openTab("asr");
     await ui.waitFor(async () => !(await ui.query("#asr-section")).hidden, {
       label: "#asr-section visible",

@@ -222,6 +222,7 @@ function parseClockInput(raw: string | number): number | null {
 const SOURCE_LABELS: Record<string, string> = {
   "local-cache": "本地缓存",
   shared: "线上缓存",
+  "bsb-live": "空降助手社区",
   deepseek: "DeepSeek",
   compatible: "自定义接口",
   manual: "手动标记",

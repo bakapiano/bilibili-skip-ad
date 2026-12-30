@@ -1,6 +1,7 @@
 import type { PanelController } from "./panel-controller";
 import { setButtonIconLabel } from "./panel-dom";
 import { renderErrorActions, renderManualMark } from "./panel-actions";
+import { renderBsbSync } from "./panel-bsb";
 import { usageLine } from "./panel-format";
 import { ACTION_NAMES } from "./panel-types";
 import type { PanelSettings, PlayerRecord } from "./panel-types";
@@ -80,13 +81,19 @@ function statusText(c: PanelController, view: PanelView): string {
   );
 }
 
+function isBsbRecord(record: PlayerRecord | null | undefined): boolean {
+  return Boolean(record && (record.source === "bsb-live" || record.sharedSource === "bsb-live"));
+}
+
 function renderStatus(c: PanelController, view: PanelView): void {
   c.el("video-title").textContent =
     view.record?.video.title ||
     c.current?.videoTitle ||
     c.active?.video?.bvid ||
     "请打开 B站视频或播单页";
-  c.el("source").textContent = sourceText(c, view);
+  const sourceEl = c.el("source");
+  sourceEl.textContent = sourceText(c, view);
+  sourceEl.classList.toggle("is-bsb", isBsbRecord(view.record));
   const status = c.el("status");
   status.textContent = statusText(c, view);
   status.classList.toggle("error", view.hasError);
@@ -276,6 +283,7 @@ export function renderPanel(c: PanelController): void {
   renderFooter(c, view);
   c.renderRecords();
   renderErrorActions(c);
+  renderBsbSync(c, view.available, view.busy);
   renderManualMark(c, view.available, view.busy);
   syncSegmentControls(c, view.busy);
   renderMeta(c, view);

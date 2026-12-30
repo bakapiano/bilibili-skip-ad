@@ -99,6 +99,8 @@ export async function bundleUserscript({ petPreviewSource } = {}) {
       "localhost",
       "biliskipad.bakapiano.com",
       "cdn.biliskipad.bakapiano.com",
+      "bsb.prts.cc",
+      "bsb.mugendaimewtype.com",
       "*",
     ].map((host) => `// @connect      ${host}`),
     "// ==/UserScript==",

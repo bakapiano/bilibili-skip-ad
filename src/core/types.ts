@@ -136,6 +136,20 @@ export interface SharedAdapter {
   ): Promise<unknown>;
 }
 
+export interface BsbAdapter {
+  listServers?(settings: AnyRecord): Promise<unknown>;
+  lookup?(context: VideoContext, settings: AnyRecord): Promise<AnyRecord | null>;
+  submitSegments?(
+    input: {
+      bvid: string;
+      cid: number;
+      duration: number;
+      segments: Array<{ start: number; end: number; category?: string }>;
+    },
+    settings: AnyRecord,
+  ): Promise<{ serverUrl: string; count: number; uuids: string[]; fingerprint: string }>;
+}
+
 export interface AsrAdapter {
   ensureAvailable?(): Promise<unknown>;
   transcribe(...args: unknown[]): Promise<unknown>;
@@ -146,6 +160,7 @@ export interface AnalysisServiceOptions {
   bili: BiliAdapter;
   model: ModelAdapter;
   shared?: SharedAdapter;
+  bsb?: BsbAdapter;
   settings: () => Promise<AnyRecord>;
   asr?: AsrAdapter | null;
   notify?: (route: string, payload: AnyRecord) => void;

@@ -1,4 +1,5 @@
 import { BilibiliClient } from "./bilibili.js";
+import { BsbClient } from "./bsb.js";
 import { SharedClient } from "./providers.js";
 import { TwoTierClient } from "./two-tier-client.js";
 import { AnalysisService, type AnalysisServiceOptions } from "./service.js";
@@ -10,6 +11,7 @@ export interface CreateAnalysisServiceOptions {
   settings: AnalysisServiceOptions["settings"];
   asr?: AnalysisServiceOptions["asr"];
   sharedPermission?: (origin: string) => Promise<boolean>;
+  bsbPermission?: (origin: string) => Promise<boolean>;
   gatewayPermission?: AnalysisServiceOptions["gatewayPermission"];
   notify?: AnalysisServiceOptions["notify"];
   taskLock?: AnalysisServiceOptions["taskLock"];
@@ -25,6 +27,7 @@ export function createAnalysisService({
   settings,
   asr,
   sharedPermission,
+  bsbPermission,
   gatewayPermission,
   notify,
   taskLock,
@@ -38,6 +41,7 @@ export function createAnalysisService({
     bili: new BilibiliClient(fetcher, biliPause),
     model: new TwoTierClient(fetcher, { clock, keepAlive, stream }),
     shared: new SharedClient(fetcher, sharedPermission),
+    bsb: new BsbClient(fetcher, bsbPermission || sharedPermission),
     settings,
     asr,
     notify,

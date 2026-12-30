@@ -2,7 +2,7 @@ import { DEFAULT_PET_SETTINGS } from "./pet-config.js";
 import { DEFAULT_SHORTCUTS } from "./shortcuts.js";
 
 export const MODEL = "deepseek-flash";
-export const BUILD_VERSION = "1.4.2";
+export const BUILD_VERSION = "1.5.0";
 export const SETTINGS_VERSION = 2;
 export const DEFAULT_SHARED_URL = "https://biliskipad.bakapiano.com";
 export const DEFAULT_CDN_URL = "https://cdn.biliskipad.bakapiano.com";
@@ -47,6 +47,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sharedRead: true,
   sharedUpload: true,
   autoUpload: true,
+  bsbRead: true,
+  bsbServerUrl: "https://bsb.prts.cc",
+  bsbUserId: "",
 });
 export const LABEL_SCHEMA = {
   type: "object",

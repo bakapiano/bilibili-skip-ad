@@ -1465,6 +1465,25 @@ body {
   font-size: 11px;
 }
 
+.bs-bsb-card {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: var(--s-surface);
+}
+
+.bs-bsb-head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--s-border);
+}
+
+.bs-bsb-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 720px) {
   .bs-settings-root.is-page {
     height: auto;

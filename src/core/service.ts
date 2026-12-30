@@ -24,6 +24,7 @@ import type {
   AnyRecord,
   AsrAdapter,
   BiliAdapter,
+  BsbAdapter,
   LabelsPayload,
   ModelAdapter,
   SegmentItem,
@@ -54,6 +55,7 @@ export class AnalysisService {
   bili: BiliAdapter;
   model: ModelAdapter;
   shared?: SharedAdapter;
+  bsb?: BsbAdapter;
   settings: () => Promise<AnyRecord>;
   asr?: AsrAdapter | null;
   notify: (route: string, payload: AnyRecord) => void;
@@ -79,6 +81,7 @@ export class AnalysisService {
     bili,
     model,
     shared,
+    bsb,
     settings,
     asr,
     notify = () => {},
@@ -89,6 +92,7 @@ export class AnalysisService {
     this.bili = bili;
     this.model = model;
     this.shared = shared;
+    this.bsb = bsb;
     this.settings = settings;
     this.asr = asr;
     this.notify = notify;

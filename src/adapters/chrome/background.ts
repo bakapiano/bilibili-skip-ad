@@ -23,6 +23,13 @@ import {
   buildFullChromeSettings,
   prepareSettingsSave,
 } from "../../core/chrome-background-settings.js";
+import {
+  ensureChromeBsbUserId,
+  handleCheckBsbPermission,
+  handleListBsbServers,
+  handleSubmitBsb,
+} from "./background-bsb.js";
+import { generateBsbUserId } from "../../core/bsb.js";
 import type { AnyRecord } from "../../core/types.js";
 
 const db = new LocalDB();
@@ -49,11 +56,17 @@ const ready = (async () => {
     saved.settingsVersion !== SETTINGS_VERSION ||
     saved.settings?.petDialogueVersion !== PET_DIALOGUE_VERSION
   ) {
+    const migrated = migrateSharedSettings(saved.settings || {}, saved.settingsVersion || 0);
+    if (!migrated.bsbUserId) {
+      migrated.bsbUserId = generateBsbUserId();
+    }
     await chrome.storage.local.set({
-      settings: migrateSharedSettings(saved.settings || {}, saved.settingsVersion || 0),
+      settings: migrated,
       settingsVersion: SETTINGS_VERSION,
       sharedTokenOrigin: saved.sharedTokenOrigin || (saved.settings?.sharedBaseUrl as string) || "",
     });
+  } else if (!saved.settings?.bsbUserId) {
+    await ensureChromeBsbUserId(saved.settings || {});
   }
   await db.open();
   await db.recoverJobs();
@@ -68,6 +81,11 @@ async function fullSettings(): Promise<AnyRecord> {
     "sharedToken",
     "sharedTokenOrigin",
   ]);
+  const rawSettings = (data.settings as AnyRecord) || {};
+  if (!rawSettings.bsbUserId) {
+    const bsbUserId = await ensureChromeBsbUserId(rawSettings);
+    data.settings = { ...rawSettings, bsbUserId };
+  }
   return buildFullChromeSettings(data as Parameters<typeof buildFullChromeSettings>[0]);
 }
 
@@ -86,6 +104,7 @@ const service = createAnalysisService({
   gatewayPermission: ({ base }) =>
     chrome.permissions.contains({ origins: [gatewayHostPattern(base)] }),
   sharedPermission: (origin) => chrome.permissions.contains({ origins: [origin] }),
+  bsbPermission: (origin) => chrome.permissions.contains({ origins: [origin] }),
   notify(route, payload) {
     for (const tabId of subscribers.get(route) || []) {
       chrome.tabs
@@ -246,6 +265,7 @@ const UI_ONLY_TYPES = new Set([
   "LIST_ASR_MODELS",
   "TEST_GATEWAY",
   "TEST_ASR_API",
+  "LIST_BSB_SERVERS",
   "GET_SETTINGS",
   "SAVE_SETTINGS",
   "GET_CACHE",
@@ -361,6 +381,17 @@ async function handle(message: AnyRecord, sender: chrome.runtime.MessageSender) 
   await ready;
   assert(message && typeof message.type === "string", "MESSAGE", "请求格式异常。");
   const ui = trustedUI(sender, chrome.runtime);
+  if (message.type === "LIST_BSB_SERVERS") {
+    assert(ui, "SENDER", "仅允许扩展设置页执行该操作。");
+    return handleListBsbServers(service, await fullSettings());
+  }
+  if (message.type === "CHECK_BSB_PERMISSION") {
+    return handleCheckBsbPermission(message, await fullSettings());
+  }
+  if (message.type === "SUBMIT_BSB") {
+    const ref = ui ? identity(message.video) : await pageIdentity(sender, message.video);
+    return handleSubmitBsb(service, ref, message);
+  }
   if (message.type === "OPEN_OPTIONS") {
     assert(
       ui ||

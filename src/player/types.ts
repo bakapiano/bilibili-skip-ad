@@ -53,6 +53,13 @@ export interface PlayerRecord {
   manual?: boolean;
   uploaded?: boolean;
   localOnly?: boolean;
+  sharedSource?: string;
+  bsbSubmitted?: {
+    fingerprint: string;
+    serverUrl: string;
+    submittedAt: number;
+    count: number;
+  };
 }
 
 export interface NetDurationInfo {
@@ -157,6 +164,9 @@ export interface ControllerSettings extends Partial<PublicSettings> {
   shortVideoMinutes?: number;
   sharedRead?: boolean;
   sharedUpload?: boolean;
+  bsbRead?: boolean;
+  bsbServerUrl?: string;
+  bsbUserId?: string;
   asrEnabled?: boolean;
   buildVersion?: string;
   petEnabled?: boolean;

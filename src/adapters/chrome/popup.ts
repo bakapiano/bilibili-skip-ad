@@ -12,6 +12,7 @@ interface PopupBridgeOptions {
   command: (tabId: number, message: Record<string, unknown>) => Promise<unknown>;
   openOptions: () => Promise<void>;
   authorizeGateway: (gatewayUrl: string | string[]) => Promise<boolean>;
+  authorizeBsb: (origin: string) => Promise<boolean>;
 }
 
 const popupFactory = (
@@ -40,6 +41,12 @@ const unmount = popupFactory({
       return false;
     }
     return Boolean(await chrome.permissions.request({ origins }));
+  },
+  authorizeBsb: async (origin: string): Promise<boolean> => {
+    if (!origin) {
+      return false;
+    }
+    return Boolean(await chrome.permissions.request({ origins: [`${origin}/*`] }));
   },
 });
 

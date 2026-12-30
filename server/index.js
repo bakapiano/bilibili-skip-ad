@@ -1,6 +1,7 @@
 import { readConfig } from "./config.js";
 import { CacheStore } from "./store.js";
 import { createCacheServer } from "./app.js";
+import { createBsbClient } from "./bsb.js";
 
 const config = readConfig();
 process.umask(0o077);
@@ -11,9 +12,11 @@ const [command = "serve", id] = process.argv.slice(2);
 
 if (command === "serve") {
   store.prune(Date.now());
+  const bsb = process.env.BILISKIP_BSB_DISABLED === "1" ? null : createBsbClient();
   const server = createCacheServer({
     ...config,
     store,
+    bsb,
     onError: (code) => console.error(`Server error: ${code}`),
   });
   const cleanup = setInterval(() => store.prune(Date.now()), 600000);

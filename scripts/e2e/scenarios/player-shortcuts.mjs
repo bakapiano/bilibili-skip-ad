@@ -163,6 +163,7 @@ export const playerShortcutsScenario = {
         autoSkip: true,
         autoAnalyze: false,
         consent: true,
+        bsbRead: false,
         sharedRead: true,
         sharedUpload: false,
         autoUpload: false,

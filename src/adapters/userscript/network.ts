@@ -1,4 +1,5 @@
 import { DEFAULT_CDN_URL, DEFAULT_SHARED_URL, MAX_BYTES } from "../../core/constants.js";
+import { bsbOrigin, DEFAULT_BSB_SERVERS } from "../../core/bsb.js";
 import { AppError, assert } from "../../core/core.js";
 import { audioUrl } from "../../core/audio.js";
 import { gatewayBase } from "../../core/gateway.js";
@@ -10,6 +11,7 @@ import type {
 } from "../../types/globals.js";
 
 const V2_SKIP_PATH = /^\/v2\/skip\/[a-f0-9]{4}$/;
+const BSB_SKIP_PATH = /^\/api\/skipSegments(?:\/[a-f0-9]{4,64})?$/;
 const GATEWAY_PATHS = ["/models", "/chat/completions", "/responses", "/messages"];
 const ASR_API_PATHS = ["/models", "/audio/transcriptions", "/chat/completions"];
 const BILI_ALLOWED_PATHS = [
@@ -19,7 +21,7 @@ const BILI_ALLOWED_PATHS = [
   "/x/player/playurl",
 ];
 const SHARED_POST_PATHS = ["/v1/candidates", "/v1/transcripts", "/v2/segments", "/v2/feedback"];
-const SHARED_ALLOWED_PATHS = ["/v1/segments", ...SHARED_POST_PATHS];
+const SHARED_ALLOWED_PATHS = ["/v1/segments", "/v2/bsb/servers", ...SHARED_POST_PATHS];
 
 export interface CustomEndpointConfig {
   base?: string;
@@ -29,7 +31,11 @@ export interface CustomEndpointConfig {
 
 export type GatewayTargetConfig =
   | CustomEndpointConfig
-  | { gateway?: CustomEndpointConfig | null; asrApi?: CustomEndpointConfig | null }
+  | {
+      gateway?: CustomEndpointConfig | null;
+      asrApi?: CustomEndpointConfig | null;
+      bsb?: string | null;
+    }
   | null
   | undefined;
 
@@ -41,6 +47,7 @@ export interface AllowedTargetInfo {
   cdn: boolean;
   audio: boolean;
   asrApi?: boolean;
+  bsb?: boolean;
 }
 
 export interface GMFetcher {
@@ -51,18 +58,42 @@ export interface GMFetcher {
 function unpackGatewayTargets(targetConfig: GatewayTargetConfig): {
   gateway: CustomEndpointConfig | null;
   asrApi: CustomEndpointConfig | null;
+  bsb: string | null;
 } {
   if (!targetConfig) {
-    return { gateway: null, asrApi: null };
+    return { gateway: null, asrApi: null, bsb: null };
   }
-  if (Object.hasOwn(targetConfig, "gateway") || Object.hasOwn(targetConfig, "asrApi")) {
+  if (
+    Object.hasOwn(targetConfig, "gateway") ||
+    Object.hasOwn(targetConfig, "asrApi") ||
+    Object.hasOwn(targetConfig, "bsb")
+  ) {
     const wrapped = targetConfig as {
       gateway?: CustomEndpointConfig | null;
       asrApi?: CustomEndpointConfig | null;
+      bsb?: string | null;
     };
-    return { gateway: wrapped.gateway || null, asrApi: wrapped.asrApi || null };
+    return {
+      gateway: wrapped.gateway || null,
+      asrApi: wrapped.asrApi || null,
+      bsb: wrapped.bsb || null,
+    };
   }
-  return { gateway: targetConfig as CustomEndpointConfig, asrApi: null };
+  return { gateway: targetConfig as CustomEndpointConfig, asrApi: null, bsb: null };
+}
+
+function isAllowedBsbOrigin(origin: string, configuredBsb: string | null): boolean {
+  if (DEFAULT_BSB_SERVERS.some((item) => item.url === origin)) {
+    return true;
+  }
+  if (!configuredBsb) {
+    return false;
+  }
+  try {
+    return bsbOrigin(configuredBsb) === origin;
+  } catch {
+    return false;
+  }
 }
 
 function matchesCustomTarget(
@@ -108,7 +139,7 @@ export function allowedTarget(
   targetConfig: GatewayTargetConfig = null,
 ): AllowedTargetInfo {
   const url = new URL(input);
-  const { gateway, asrApi } = unpackGatewayTargets(targetConfig);
+  const { gateway, asrApi, bsb: configuredBsb } = unpackGatewayTargets(targetConfig);
   if (matchesCustomTarget(url, gateway, GATEWAY_PATHS)) {
     return { url, bili: false, shared: false, cdn: false, model: true, audio: false };
   }
@@ -125,6 +156,9 @@ export function allowedTarget(
     "HOST",
     "请求地址应为标准 HTTPS URL。",
   );
+  if (BSB_SKIP_PATH.test(url.pathname) && isAllowedBsbOrigin(url.origin, configuredBsb)) {
+    return { url, bili: false, shared: false, cdn: false, model: false, audio: false, bsb: true };
+  }
   const bili = url.hostname === "api.bilibili.com";
   const model = url.origin === "https://api.deepseek.com";
   const shared = url.origin === DEFAULT_SHARED_URL;
@@ -150,14 +184,13 @@ function buildValidatedHeaders(
     headers.Referer = "https://www.bilibili.com/";
   }
   for (const [name, value] of new Headers(options.headers).entries()) {
-    assert(
-      ["accept", "content-type", "idempotency-key"].includes(name) ||
-        (name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value)) ||
-        (name === "authorization" && (target.model || target.shared)) ||
-        (["x-api-key", "anthropic-version"].includes(name) && target.model),
-      "HEADERS",
-      "请求头超出接口授权范围。",
-    );
+    const allowedCommon = ["accept", "content-type", "idempotency-key"].includes(name);
+    const allowedAudio = name === "range" && target.audio && /^bytes=\d+-\d+$/.test(value);
+    const allowedAuth =
+      !target.bsb &&
+      ((name === "authorization" && (target.model || target.shared)) ||
+        (["x-api-key", "anthropic-version"].includes(name) && target.model));
+    assert(allowedCommon || allowedAudio || allowedAuth, "HEADERS", "请求头超出接口授权范围。");
     headers[name] = value;
   }
   return headers;
@@ -185,12 +218,28 @@ function decodeResponseBytes(response: GMXmlHttpRequestResponse): Uint8Array {
   return new Uint8Array(0);
 }
 
-function toFetchResponse(response: GMXmlHttpRequestResponse, url: URL, audio: boolean): Response {
-  assert(
-    new URL(response.finalUrl || url.href).href === url.href,
-    "REDIRECT",
-    "接口地址发生跳转，请核对服务配置。",
-  );
+function validateFinalUrl(finalUrl: URL, expected: URL, allowBsbGetRedirect: boolean): void {
+  if (!allowBsbGetRedirect) {
+    assert(finalUrl.href === expected.href, "REDIRECT", "接口地址发生跳转，请核对服务配置。");
+    return;
+  }
+  const sameEndpoint =
+    finalUrl.protocol === "https:" &&
+    !finalUrl.username &&
+    !finalUrl.password &&
+    finalUrl.pathname === expected.pathname &&
+    finalUrl.search === expected.search;
+  assert(sameEndpoint, "REDIRECT", "空降助手节点跳转异常，请核对节点配置。");
+}
+
+function toFetchResponse(
+  response: GMXmlHttpRequestResponse,
+  url: URL,
+  audio: boolean,
+  allowBsbGetRedirect = false,
+): Response {
+  const finalUrl = new URL(response.finalUrl || url.href);
+  validateFinalUrl(finalUrl, url, allowBsbGetRedirect);
   assert(response.status >= 200 && response.status <= 599, "NETWORK", "网络响应状态异常。");
   const bytes = decodeResponseBytes(response);
   assert(
@@ -251,8 +300,10 @@ export function createGMFetch(
     const method = options.method || "GET";
     const expectPost =
       (target.model && !target.url.pathname.endsWith("/models")) ||
-      SHARED_POST_PATHS.includes(target.url.pathname);
+      SHARED_POST_PATHS.includes(target.url.pathname) ||
+      Boolean(target.bsb && target.url.pathname === "/api/skipSegments");
     assert(method === (expectPost ? "POST" : "GET"), "METHOD", "请求方法与接口不匹配。");
+    const allowBsbGetRedirect = Boolean(target.bsb && method === "GET");
     const headers = buildValidatedHeaders(options, target);
 
     return new Promise<Response>((resolve, reject) => {
@@ -297,7 +348,7 @@ export function createGMFetch(
           headers,
           data: prepareRequestData(options.body, headers["content-type"]),
           responseType: "arraybuffer",
-          redirect: "error",
+          redirect: allowBsbGetRedirect ? "follow" : "error",
           anonymous: !(target.bili && options.credentials === "include"),
         });
         request.then(
@@ -306,7 +357,10 @@ export function createGMFetch(
               return;
             }
             try {
-              finish(null, toFetchResponse(response, target.url, target.audio));
+              finish(
+                null,
+                toFetchResponse(response, target.url, target.audio, allowBsbGetRedirect),
+              );
             } catch (error) {
               finish(error);
             }
@@ -327,8 +381,11 @@ export function createGMFetch(
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const target = new URL(urlStr);
     if (
-      target.origin !== "https://api.deepseek.com" &&
-      /\/(chat\/completions|responses|messages|models|audio\/transcriptions)$/.test(target.pathname)
+      (target.origin !== "https://api.deepseek.com" &&
+        /\/(chat\/completions|responses|messages|models|audio\/transcriptions)$/.test(
+          target.pathname,
+        )) ||
+      target.pathname.startsWith("/api/skipSegments")
     ) {
       return Promise.resolve(getGateway()).then((config) => dispatch(urlStr, options, config));
     }

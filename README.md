@@ -19,7 +19,7 @@
 [![广告片段](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsegments&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 [![节省时间](https://img.shields.io/endpoint?url=https%3A%2F%2Fbiliskipad.bakapiano.com%2Fv1%2Fbadges%2Fsaved-time&style=flat-square&cacheSeconds=300)](https://biliskipad.bakapiano.com/)
 
-[官网](https://biliskipad.bakapiano.com/) | [快速安装](#快速安装) | [核心功能](#核心功能) | [更新日志](docs/releases/1.4.2.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
+[官网](https://biliskipad.bakapiano.com/) | [快速安装](#快速安装) | [核心功能](#核心功能) | [更新日志](docs/releases/1.5.0.md) | [反馈问题](https://github.com/bakapiano/bilibili-skip-ad/issues)
 
 </div>
 
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  打开 <a href="https://www.bilibili.com/video/BV1Lmd2BAEad/">示例视频</a> 即可体验免 Key 共享缓存与自动跳过 ｜ 当前版本：扩展 <b>1.4.2</b> / 油猴 <b>1.4.2.1</b>
+  打开 <a href="https://www.bilibili.com/video/BV1Lmd2BAEad/">示例视频</a> 即可体验免 Key 共享缓存与自动跳过 ｜ 当前版本：扩展 <b>1.5.0</b> / 油猴 <b>1.5.0.1</b>
 </p>
 
 ---
@@ -62,7 +62,7 @@
 
 ## 核心功能
 
-- **20 万+ 历史广告库，免 Key 直接用**：完整继承清洗后的 [BilibiliSponsorBlock 归档库](https://github.com/bakapiano/bsbsb-database-archive) 并叠加阿里云 CDN 加速，热门视频与历史视频打开即跳过，无需 API Key，甚至无字幕也能命中。
+- **20 万+ 历史广告库 + 实时社区同步**：完整继承清洗后的 [BilibiliSponsorBlock 归档库](https://github.com/bakapiano/bsbsb-database-archive) 并叠加阿里云 CDN 加速，同时支持优先直连 [Re:BilibiliSponsorBlock](https://github.com/BilibiliSponsorBlock) 实时社区（默认开启、可随时关闭），人工核对后也可一键向社区贡献新广告段。
 - **AI 识别新视频，一次识别全员共享**：未命中缓存的新视频，支持接入 **DeepSeek** 或任意 **OpenAI / Anthropic 兼容接口**（内置 10+ 常用服务商预设及本地 Ollama），新结果经校验后自动脱敏回传共享库。
 - **无字幕也能语音转写**：遇到无字幕视频，可选用浏览器本机离线语音转写或外接 API 语音转写，同样自动找出恰饭段落。
 - **原生进度条 + 顺手快捷键**：在 B 站进度条直接画出金色广告区间，覆盖普通视频、合集、收藏夹与稍后再看；支持自定义快捷键（默认 `Enter` 跳过当前广告、`Backspace` 标为非广告并跳回、`Shift + S` 开关自动跳过、`;` 手动打点）以及 0.1 秒边界微调。
