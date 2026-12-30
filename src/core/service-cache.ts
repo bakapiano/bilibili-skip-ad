@@ -14,6 +14,7 @@ import type { AnyRecord, LabelsPayload, SegmentItem, StoreAdapter, VideoContext 
 export interface CacheContext {
   db: StoreAdapter;
   shared?: { lookup?: (ctx: VideoContext, settings: AnyRecord) => Promise<unknown> };
+  bsb?: { lookup?: (ctx: VideoContext, settings: AnyRecord) => Promise<unknown> };
   settings: () => Promise<AnyRecord>;
   twoTier: boolean;
   localOnly: boolean;
@@ -196,9 +197,10 @@ export function makeSharedRecord(
     canonical((list || []).map(({ start, end, brand, reason }) => [start, end, brand, reason]));
   const sameSegments =
     existing && signature(existing.segments as SegmentItem[] | undefined) === signature(segments);
+  const isBsbLive = matched.sharedSource === "bsb-live";
   const now = Date.now();
   return {
-    key: sharedRecordKey(context, (matched.tsha as string | null) || null),
+    key: sharedRecordKey(context, isBsbLive ? "bsb-live" : (matched.tsha as string | null) || null),
     version: 2,
     video: context.video,
     video_key: context.video_key,
@@ -213,7 +215,7 @@ export function makeSharedRecord(
     sharedSource: matched.sharedSource,
     createdAt: sameSegments ? existing.createdAt : now,
     savedAt: now,
-    source: "shared",
+    source: isBsbLive ? "bsb-live" : "shared",
     usage: null,
     elapsedMs: 0,
   };
@@ -229,6 +231,7 @@ export async function findLocalRecord(
     keys.push(cacheKey(context, svc.promptVersion) + (ns ? ":" + ns : ""));
     keys.push(sharedRecordKey(context, context.transcript_sha256));
   }
+  keys.push(sharedRecordKey(context, "bsb-live"));
   keys.push(sharedRecordKey(context, null));
   keys.push(manualRecordKey(svc.route.bind(svc), context.video));
   const found: AnyRecord[] = [];
@@ -346,6 +349,28 @@ async function resolveLocalResult({
   };
 }
 
+async function resolveRemoteMatch(
+  svc: CacheContext,
+  context: VideoContext,
+  settings: AnyRecord,
+): Promise<AnyRecord | null> {
+  const bsbTask =
+    settings.bsbRead && svc.bsb?.lookup ? svc.bsb.lookup(context, settings) : Promise.resolve(null);
+  const sharedTask =
+    settings.sharedRead && svc.shared?.lookup
+      ? svc.shared.lookup(context, settings)
+      : Promise.resolve(null);
+  const [bsbSettled, sharedSettled] = await Promise.allSettled([bsbTask, sharedTask]);
+  const bsbHit = bsbSettled.status === "fulfilled" ? (bsbSettled.value as AnyRecord | null) : null;
+  if (bsbHit && Array.isArray(bsbHit.segments) && bsbHit.segments.length > 0) {
+    return bsbHit;
+  }
+  if (sharedSettled.status === "fulfilled") {
+    return (sharedSettled.value as AnyRecord | null) || null;
+  }
+  throw sharedSettled.reason;
+}
+
 async function lookupSharedRecord(
   svc: CacheContext,
   context: VideoContext,
@@ -354,7 +379,7 @@ async function lookupSharedRecord(
   preferShared: boolean,
 ) {
   try {
-    const matched = (await svc.shared!.lookup!(context, settings)) as AnyRecord | null;
+    const matched = await resolveRemoteMatch(svc, context, settings);
     if (matched) {
       assert(
         matched.schemaVersion === 2 &&
@@ -382,6 +407,12 @@ async function lookupSharedRecord(
   }
 }
 
+function canQueryRemote(svc: CacheContext, settings: AnyRecord): boolean {
+  const canShared = Boolean(settings.sharedRead && svc.shared?.lookup);
+  const canBsb = Boolean(settings.bsbRead && svc.bsb?.lookup);
+  return canShared || canBsb;
+}
+
 export async function findRecord(
   svc: CacheContext,
   context: VideoContext,
@@ -396,7 +427,7 @@ export async function findRecord(
     return resolveLocalResult({ svc, context, cached, gateway, ns, warning: "" });
   }
   let warning = "";
-  if (!svc.localOnly && allowShared && settings.sharedRead && svc.shared?.lookup) {
+  if (!svc.localOnly && allowShared && canQueryRemote(svc, settings)) {
     const remote = await lookupSharedRecord(svc, context, settings, cached, preferShared);
     if (remote.hit) {
       return remote.hit;

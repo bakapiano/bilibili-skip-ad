@@ -79,6 +79,9 @@ const app = mountSettingsApp(document.getElementById("app"), {
   authorizeGateway: ensureGatewayPermission,
   authorizeAsrGateway: ensureGatewayPermission,
   authorizeShared: ensureOriginPermission,
+  authorizeBsb: ensureOriginPermission,
+  checkBsbPermission: async (origin) => chrome.permissions.contains({ origins: [`${origin}/*`] }),
+  listBsbServers: () => call({ type: "LIST_BSB_SERVERS" }),
   listGatewayModels: (draft) =>
     call<{ models?: string[]; endpoints?: Record<string, string> }>({
       type: "LIST_GATEWAY_MODELS",

@@ -1,6 +1,6 @@
 import { assert, isId, isNumber } from "./core.js";
 
-const V2_SOURCES = new Set(["official", "custom", "bsbsb"]);
+const V2_SOURCES = new Set(["official", "custom", "bsbsb", "bsb-live"]);
 export const V2_MODEL_PATTERN = /^[A-Za-z0-9._:/@+-]{1,120}$/;
 export const HEX64_PATTERN = /^[a-f0-9]{64}$/;
 
@@ -122,6 +122,7 @@ export function selectV2Match(
     list.find((entry) => entry.cid === video.cid) || list.find((entry) => entry.cid === 0) || null;
   const tsha = typeof rawTsha === "string" && HEX64_PATTERN.test(rawTsha) ? rawTsha : "";
   return (
+    pickBest(eligible.filter((entry) => entry.source === "bsb-live")) ||
     (tsha ? pickBest(eligible.filter((entry) => entry.tsha === tsha)) : null) ||
     pickBest(eligible.filter((entry) => entry.tsha === null))
   );

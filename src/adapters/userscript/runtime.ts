@@ -1,4 +1,6 @@
 import { DEFAULT_CDN_URL, DEFAULT_SHARED_URL } from "../../core/constants.js";
+import { bsbOrigin, DEFAULT_BSB_SERVER } from "../../core/bsb.js";
+import { submitRecordToBsb } from "../../core/bsb-submit.js";
 import {
   AppError,
   assert,
@@ -56,7 +58,11 @@ export class UserscriptRuntime {
     asr,
     fetcher = createGMFetch(gm, async () => {
       const saved = await gm.getValue(SETTINGS_KEY, {});
-      return { gateway: gatewayConfig(saved), asrApi: asrApiConfig(saved) };
+      return {
+        gateway: gatewayConfig(saved),
+        asrApi: asrApiConfig(saved),
+        bsb: (saved as { bsbServerUrl?: string })?.bsbServerUrl || DEFAULT_BSB_SERVER,
+      };
     }),
   }: UserscriptRuntimeOptions) {
     this.gm = gm;
@@ -75,6 +81,13 @@ export class UserscriptRuntime {
       asr,
       sharedPermission: async (origin: string) =>
         origin === `${DEFAULT_SHARED_URL}/*` || origin === `${DEFAULT_CDN_URL}/*`,
+      bsbPermission: async (origin: string) => {
+        try {
+          return Boolean(bsbOrigin(origin.replace(/\/\*$/, "")));
+        } catch {
+          return false;
+        }
+      },
       settings: () => this.settings(),
       taskLock: (name, task, signal) => this.exclusive(name, task, signal ?? null),
       gatewayPermission: async ({ base }: { base: string }) => {
@@ -351,6 +364,24 @@ export class UserscriptRuntime {
     return { ...result, settings: publicSettings(await this.settings()) };
   }
 
+  private async handleBsbMeta(type: string, message: RuntimeMessage): Promise<unknown> {
+    const settings = await this.settings();
+    if (type === "CHECK_BSB_PERMISSION") {
+      return {
+        origin: String(message.origin || settings.bsbServerUrl || DEFAULT_BSB_SERVER),
+        granted: true,
+      };
+    }
+    const directory = this.service.bsb?.listServers
+      ? await this.service.bsb.listServers(settings)
+      : { source: "fallback", servers: [] };
+    return {
+      ...(directory as Record<string, unknown>),
+      currentOrigin: settings.bsbServerUrl || DEFAULT_BSB_SERVER,
+      granted: true,
+    };
+  }
+
   async handle(message: RuntimeMessage): Promise<unknown> {
     if (message.type === "OPEN_OPTIONS") {
       await this.openOptions();
@@ -363,10 +394,21 @@ export class UserscriptRuntime {
         stats: await this.db.stats(),
       };
     }
+    if (message.type === "LIST_BSB_SERVERS" || message.type === "CHECK_BSB_PERMISSION") {
+      return this.handleBsbMeta(message.type, message);
+    }
     if (message.type === "ABORT_ANALYZE") {
       return this.handleAbortAnalyze(message.video);
     }
     const ref = this.verify(message.video);
+    if (message.type === "SUBMIT_BSB") {
+      return this.exclusive("upload", () =>
+        submitRecordToBsb(this.service, ref, {
+          key: message.key,
+          segments: message.segments,
+        }),
+      );
+    }
     if (message.type === "GET_PAGE_STATE") {
       return this.handlePageState(ref, message);
     }

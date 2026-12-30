@@ -36,7 +36,16 @@ function boot(): void {
       }
       const unmount = mountPopup({
         root,
-        async background() {
+        async background(message) {
+          if (message?.type === "SUBMIT_BSB" || message?.type === "CHECK_BSB_PERMISSION") {
+            const result = (await chrome.runtime.sendMessage(message)) as RuntimeResponse;
+            if (!result?.ok) {
+              throw Object.assign(new Error(result?.error?.message || "扩展请求未完成。"), {
+                code: result?.error?.code || "MESSAGE",
+              });
+            }
+            return result.data;
+          }
           // Public in-page snapshot only; credentials and settings writes stay in options.html.
           const state = controller.control({ action: "state" });
           return { video: state.video, settings: state.settings };

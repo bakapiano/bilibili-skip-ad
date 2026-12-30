@@ -1,4 +1,5 @@
 import { DEFAULT_SHARED_URL } from "../../core/constants.js";
+import { generateBsbUserId } from "../../core/bsb.js";
 import { AppError, assert, validateSettings } from "../../core/core.js";
 import { TWO_TIER_PROMPT_VERSION } from "../../core/two-tier.js";
 import { asrApiConfig } from "../../core/asr-api.js";
@@ -30,7 +31,12 @@ export interface PersistSettingsInput {
 }
 
 export async function loadRuntimeSettings(gm: GMApi): Promise<Settings> {
-  const settings = validateSettings(await gm.getValue(SETTINGS_KEY, {})) as Settings;
+  const rawSaved = await gm.getValue<Record<string, unknown>>(SETTINGS_KEY, {});
+  const settings = validateSettings(rawSaved) as Settings;
+  if (!settings.bsbUserId) {
+    settings.bsbUserId = generateBsbUserId();
+    await gm.setValue(SETTINGS_KEY, { ...rawSaved, bsbUserId: settings.bsbUserId });
+  }
   assert(settings.sharedBaseUrl === DEFAULT_SHARED_URL, "SETTINGS", "本版使用内置线上共享服务。");
   const gateway = gatewayConfig(settings);
   const savedGatewayKey = gateway

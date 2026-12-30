@@ -1,4 +1,5 @@
 import { asrApiScenario } from "./asr-api.mjs";
+import { bsbCommunityScenario } from "./bsb-community.mjs";
 import { collectionStressScenario } from "./collection-stress.mjs";
 import { llmGatewayScenario } from "./llm-gateway.mjs";
 import { localAsrScenario } from "./local-asr.mjs";
@@ -31,6 +32,7 @@ export const PLAYER_SCENARIOS = Object.freeze([
   longVideoAsrScenario,
   localAsrScenario,
   collectionStressScenario,
+  bsbCommunityScenario,
 ]);
 
 export const ALL_SCENARIOS = Object.freeze([...LOCAL_SCENARIOS, ...PLAYER_SCENARIOS]);

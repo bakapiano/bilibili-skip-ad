@@ -147,7 +147,12 @@ test("dual-platform parity: Chrome background and UserscriptRuntime share two-ti
       })
     ).data;
     const userscriptDefaultSettings = (await freshUser.handle({ type: "GET_ACTIVE" })).settings;
-    assert.deepEqual(userscriptDefaultSettings, chromeDefaultSettings);
+    assert.match(chromeDefaultSettings.bsbUserId, /^[a-f0-9]{36}$/);
+    assert.match(userscriptDefaultSettings.bsbUserId, /^[a-f0-9]{36}$/);
+    assert.deepEqual(
+      { ...userscriptDefaultSettings, bsbUserId: "" },
+      { ...chromeDefaultSettings, bsbUserId: "" },
+    );
     assert.equal(userscriptDefaultSettings.promptVersion, TWO_TIER_PROMPT_VERSION);
     assert.equal(freshUser.service.model.decisionMode, "two-tier");
     assert.equal(freshUser.service.model.stream, false);

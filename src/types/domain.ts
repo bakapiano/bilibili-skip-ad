@@ -47,6 +47,13 @@ export interface VideoRecord {
   segments: AdSegment[];
   manual?: boolean;
   uploaded?: boolean;
+  sharedSource?: string;
+  bsbSubmitted?: {
+    fingerprint: string;
+    serverUrl: string;
+    submittedAt: number;
+    count: number;
+  };
 }
 
 export type ThemePreference = "auto" | "light" | "dark";
@@ -85,6 +92,9 @@ export interface Settings {
   sharedRead: boolean;
   sharedUpload: boolean;
   autoUpload: boolean;
+  bsbRead: boolean;
+  bsbServerUrl: string;
+  bsbUserId: string;
   petEnabled: boolean;
   petCharacter: string;
   petScale: number;
@@ -239,6 +249,9 @@ export interface SettingsAdapter {
   authorizeGateway?: (base: string) => Promise<boolean>;
   authorizeAsrGateway?: (base: string) => Promise<boolean>;
   authorizeShared?: (origin: string) => Promise<boolean>;
+  authorizeBsb?: (origin: string) => Promise<boolean>;
+  checkBsbPermission?: (origin: string) => Promise<boolean>;
+  listBsbServers?: () => Promise<unknown>;
   listGatewayModels?: (draft: Record<string, unknown>) => Promise<string[]>;
   listAsrModels?: (draft: Record<string, unknown>) => Promise<string[]>;
   testGateway?: (draft: Record<string, unknown>) => Promise<GatewayProbeResult>;
@@ -267,4 +280,5 @@ export interface PanelAdapter {
   ) => Promise<RuntimeResponse> | RuntimeResponse;
   openOptions: () => void | Promise<void>;
   authorizeGateway?: (gatewayUrl: string | string[]) => Promise<boolean>;
+  authorizeBsb?: (origin: string) => Promise<boolean>;
 }

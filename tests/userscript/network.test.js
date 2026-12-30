@@ -331,3 +331,120 @@ test("GM adapter allows bounded Range on audio CDN, forwards Content-Range, and 
     { code: "HEADERS" },
   );
 });
+
+test("GM adapter allows BSB directory, prefix GET and direct POST with strict header isolation", async () => {
+  const f = gmFixture({
+    handler: async (details) => ({
+      status: 200,
+      responseHeaders: "content-type: application/json\r\n",
+      response: new TextEncoder().encode(JSON.stringify(details.method === "POST" ? [] : {}))
+        .buffer,
+    }),
+  });
+  const fetcher = createGMFetch(f.gm, async () => ({ bsb: "https://mirror-bsb.example.com" }));
+  assert.equal(allowedTarget("https://biliskipad.bakapiano.com/v2/bsb/servers").shared, true);
+  assert.equal(allowedTarget("https://bsb.prts.cc/api/skipSegments/a3f9").bsb, true);
+  assert.equal(
+    allowedTarget("https://mirror-bsb.example.com/api/skipSegments", {
+      bsb: "https://mirror-bsb.example.com",
+    }).bsb,
+    true,
+  );
+  assert.throws(() => allowedTarget("https://bsb.prts.cc/api/other"), { code: "HOST" });
+  assert.throws(
+    () =>
+      allowedTarget("https://mirror-bsb.example.com/api/skipSegments", {
+        bsb: "https://other.example.com",
+      }),
+    { code: "HOST" },
+  );
+  await assert.rejects(() => fetcher("https://bsb.prts.cc/api/skipSegments"), { code: "METHOD" });
+  await assert.rejects(
+    () =>
+      fetcher("https://bsb.prts.cc/api/skipSegments/a3f9", {
+        method: "POST",
+        body: "{}",
+      }),
+    { code: "METHOD" },
+  );
+  await assert.rejects(
+    () =>
+      fetcher("https://bsb.prts.cc/api/skipSegments/a3f9", {
+        headers: { Authorization: "Bearer secret" },
+      }),
+    { code: "HEADERS" },
+  );
+
+  await fetcher("https://biliskipad.bakapiano.com/v2/bsb/servers", { credentials: "include" });
+  assert.equal(f.requests[0].details.anonymous, true);
+  assert.equal(f.requests[0].details.redirect, "error");
+  await fetcher(
+    "https://mirror-bsb.example.com/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+  );
+  assert.equal(f.requests[1].details.anonymous, true);
+  assert.equal(f.requests[1].details.redirect, "follow");
+  await fetcher("https://mirror-bsb.example.com/api/skipSegments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: "{}",
+  });
+  assert.equal(f.requests[2].details.anonymous, true);
+  assert.equal(f.requests[2].details.redirect, "error");
+
+  const mirrored = gmFixture({
+    handler: async () => ({
+      status: 200,
+      finalUrl: "https://mirror.yqu.moe/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+      responseHeaders: "content-type: application/json\r\n",
+      response: new TextEncoder().encode("[]").buffer,
+    }),
+  });
+  const mirroredRes = await createGMFetch(mirrored.gm)(
+    "https://bsb.prts.cc/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+  );
+  assert.equal(mirroredRes.status, 200);
+
+  const downgraded = gmFixture({
+    handler: async () => ({
+      status: 200,
+      finalUrl: "http://mirror.yqu.moe/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+      response: new TextEncoder().encode("[]").buffer,
+    }),
+  });
+  await assert.rejects(
+    createGMFetch(downgraded.gm)(
+      "https://bsb.prts.cc/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+    ),
+    { code: "REDIRECT" },
+  );
+
+  const badPath = gmFixture({
+    handler: async () => ({
+      status: 200,
+      finalUrl: "https://mirror.yqu.moe/api/other?category=sponsor&actionType=skip",
+      response: new TextEncoder().encode("[]").buffer,
+    }),
+  });
+  await assert.rejects(
+    createGMFetch(badPath.gm)(
+      "https://bsb.prts.cc/api/skipSegments/a3f9?category=sponsor&actionType=skip",
+    ),
+    { code: "REDIRECT" },
+  );
+
+  const postRedirect = gmFixture({
+    handler: async () => ({
+      status: 200,
+      finalUrl: "https://mirror.yqu.moe/api/skipSegments",
+      response: new TextEncoder().encode("[]").buffer,
+    }),
+  });
+  await assert.rejects(
+    createGMFetch(postRedirect.gm)("https://bsb.prts.cc/api/skipSegments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }),
+    { code: "REDIRECT" },
+  );
+});

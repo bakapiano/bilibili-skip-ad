@@ -10,6 +10,8 @@ export interface PanelSettings {
   sharedRead?: boolean;
   sharedUpload?: boolean;
   autoUpload?: boolean;
+  bsbRead?: boolean;
+  bsbServerUrl?: string;
   autoSkip?: boolean;
   localOnly?: boolean;
   confidenceThreshold?: number;

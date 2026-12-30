@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { clientIp } from "./config.js";
 import { BADGE_METRICS, statsBadge } from "./badges.js";
+import { DEFAULT_BSB_SERVERS } from "./bsb.js";
 import {
   HttpError,
   validateCandidate,
@@ -102,6 +103,7 @@ export function createCacheServer({
   now = Date.now,
   onError = () => {},
   bodyTimeoutMs = 10000,
+  bsb = null,
 }) {
   const server = createServer(
     { maxHeaderSize: 8192, headersTimeout: 10000, requestTimeout: 15000 },
@@ -149,6 +151,7 @@ export function createCacheServer({
             "/v1/transcripts",
             "/v2/segments",
             "/v2/feedback",
+            "/v2/bsb/servers",
           ].includes(url.pathname) &&
           !badgeMetric &&
           !isV2Skip
@@ -158,6 +161,17 @@ export function createCacheServer({
         if (request.method === "OPTIONS") {
           response.setHeader("Access-Control-Max-Age", "600");
           send(204);
+          return;
+        }
+        if (request.method === "GET" && url.pathname === "/v2/bsb/servers") {
+          if (url.search) {
+            throw new HttpError(400, "INVALID_INPUT", "节点列表不接受额外参数。");
+          }
+          const directory = bsb
+            ? await bsb.getServers()
+            : { updatedAt: null, source: "fallback", servers: [...DEFAULT_BSB_SERVERS] };
+          response.setHeader("Cache-Control", "public, max-age=600");
+          send(200, { schema_version: 1, ...directory });
           return;
         }
         if (isV2Skip) {

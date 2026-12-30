@@ -222,6 +222,7 @@ function SettingsSectionsForm(props: {
         thresholdInput={state.thresholdInput}
         setThresholdInput={state.setThresholdInput}
         onNumberChange={state.handleNumberBlurOrChange}
+        setNoticeState={setNoticeState}
       />
       <AsrSection
         hidden={activeTab !== "asr"}

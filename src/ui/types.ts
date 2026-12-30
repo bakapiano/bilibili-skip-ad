@@ -31,6 +31,9 @@ export interface SettingsModel {
   sharedRead?: boolean;
   sharedUpload?: boolean;
   autoUpload?: boolean;
+  bsbRead?: boolean;
+  bsbServerUrl?: string;
+  bsbUserId?: string;
   hasKey?: boolean;
   hasGatewayKey?: boolean;
   hasAsrApiKey?: boolean;
@@ -113,6 +116,9 @@ export interface SettingsUiAdapter {
   authorizeGateway?: (base: string) => Promise<boolean>;
   authorizeAsrGateway?: (base: string) => Promise<boolean>;
   authorizeShared?: (origin: string) => Promise<boolean>;
+  authorizeBsb?: (origin: string) => Promise<boolean>;
+  checkBsbPermission?: (origin: string) => Promise<boolean>;
+  listBsbServers?: () => Promise<unknown>;
   listGatewayModels?: (draft: Record<string, unknown>) => Promise<{
     models?: string[];
     endpoints?: Record<string, string>;

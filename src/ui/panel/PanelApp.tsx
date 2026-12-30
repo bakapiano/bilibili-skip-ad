@@ -106,6 +106,7 @@ function SegmentsSection(): JSX.Element {
         <div id="meter" aria-label="广告时间轴" />
       </div>
       <div id="segments" />
+      <div id="bsb-sync-wrap" class="bsb-sync-wrap" hidden />
       <div id="manual-mark" class="manual-mark" hidden>
         <div class="manual-mark-row">
           <button id="mark-range" class="mark-btn" type="button">

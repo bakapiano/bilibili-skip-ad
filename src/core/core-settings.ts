@@ -3,6 +3,7 @@ import { ASR_API_PROTOCOLS, ASR_PROVIDERS, modelSource } from "./asr-config.js";
 import { validatePetSettings } from "./pet-config.js";
 import { validateShortcutSettings } from "./shortcuts.js";
 import { selectUsagePrice } from "./pricing.js";
+import { bsbOrigin, DEFAULT_BSB_SERVER, validBsbUserId } from "./bsb.js";
 import {
   GATEWAY_ENDPOINTS,
   GATEWAY_PROTOCOLS,
@@ -133,6 +134,7 @@ export function validateSettings(input: Record<string, unknown> = {}): Record<st
     "sharedRead",
     "sharedUpload",
     "autoUpload",
+    "bsbRead",
     "asrEnabled",
     "asrUpload",
     "shortVideoExempt",
@@ -147,6 +149,12 @@ export function validateSettings(input: Record<string, unknown> = {}): Record<st
     "自动跳过阈值应介于 0.75 和 1 之间。",
   );
   settings.sharedBaseUrl = sharedOrigin(settings.sharedBaseUrl);
+  settings.bsbServerUrl = bsbOrigin(settings.bsbServerUrl || DEFAULT_BSB_SERVER);
+  assert(
+    settings.bsbUserId === "" || validBsbUserId(settings.bsbUserId),
+    "SETTINGS",
+    "空降助手用户 ID 长度需不少于 30 位且不含空格。",
+  );
   assert(modelSource(settings.asrModelSource as string), "SETTINGS", "请选择内置的模型下载源。");
   assert(
     [1, 2, 4, 6, 8].includes(settings.asrConcurrency as number),
@@ -238,6 +246,7 @@ export function publicRecord(record: Record<string, unknown>, source: unknown = 
     ...(record.localOnly ? { localOnly: true } : {}),
     ...(record.skipSetId ? { skipSetId: record.skipSetId } : {}),
     ...(record.sharedSource ? { sharedSource: record.sharedSource } : {}),
+    ...(record.bsbSubmitted ? { bsbSubmitted: record.bsbSubmitted } : {}),
     createdAt: record.createdAt,
     ...(record.updatedAt ? { updatedAt: record.updatedAt } : {}),
     cueCount: record.cueCount,

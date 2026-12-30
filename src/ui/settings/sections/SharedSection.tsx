@@ -2,6 +2,7 @@ import type { JSX, RefObject } from "preact";
 import { useState } from "preact/hooks";
 import { sharedOrigin } from "../../../../extension/lib/core.js";
 import type { SettingsModel, SettingsUiAdapter } from "../../types";
+import { BsbSettingsCard } from "../components/BsbSettingsCard";
 import type { SavePatchFn } from "../hooks/useSettingsState";
 
 export interface SharedSectionProps {
@@ -25,6 +26,7 @@ export interface SharedSectionProps {
     min: number,
     max: number,
   ) => (event: Event) => void;
+  setNoticeState?: (next: { text: string; error: boolean }) => void;
 }
 
 function SharedServerFields(props: SharedSectionProps): JSX.Element | null {
@@ -174,6 +176,16 @@ export function SharedSection(props: SharedSectionProps): JSX.Element {
           onChange={onToggle("autoUpload")}
         />
       </div>
+
+      <BsbSettingsCard
+        isDrawer={isDrawer}
+        adapter={props.adapter}
+        settings={settings}
+        readyRef={props.readyRef}
+        onToggle={onToggle}
+        savePatch={props.savePatch}
+        setNoticeState={props.setNoticeState}
+      />
 
       <div style={{ paddingTop: "10px" }}>
         <button
