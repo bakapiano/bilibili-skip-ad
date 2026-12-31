@@ -198,13 +198,16 @@ export function makeSharedRecord(
   const sameSegments =
     existing && signature(existing.segments as SegmentItem[] | undefined) === signature(segments);
   const isBsbLive = matched.sharedSource === "bsb-live";
+  const isCidFallback = Boolean(matched.cidFallback);
+  const keyScope = isBsbLive ? "bsb-live" : isCidFallback ? "cid" : (matched.tsha as string | null);
   const now = Date.now();
   return {
-    key: sharedRecordKey(context, isBsbLive ? "bsb-live" : (matched.tsha as string | null) || null),
+    key: sharedRecordKey(context, keyScope || null),
     version: 2,
     video: context.video,
     video_key: context.video_key,
     transcript_sha256: (matched.tsha as string) || "",
+    ...(isCidFallback ? { cidFallback: true } : {}),
     cueCount: context.cues.length,
     summary: (matched.summary as string) || "",
     segments,
@@ -231,7 +234,7 @@ export async function findLocalRecord(
     keys.push(cacheKey(context, svc.promptVersion) + (ns ? ":" + ns : ""));
     keys.push(sharedRecordKey(context, context.transcript_sha256));
   }
-  keys.push(sharedRecordKey(context, "bsb-live"));
+  keys.push(sharedRecordKey(context, "bsb-live"), sharedRecordKey(context, "cid"));
   keys.push(sharedRecordKey(context, null));
   keys.push(manualRecordKey(svc.route.bind(svc), context.video));
   const found: AnyRecord[] = [];
@@ -263,11 +266,16 @@ async function resolveConfirmedLocal(
   cached: AnyRecord,
   warning: string,
 ) {
-  const cachedVideo = cached.video as { bvid?: string; duration?: number } | undefined;
+  const cachedVideo = cached.video as
+    { bvid?: string; cid?: number; duration?: number } | undefined;
+  const tshaMatch =
+    !cached.transcript_sha256 ||
+    cached.transcript_sha256 === context.transcript_sha256 ||
+    (Boolean(cached.cidFallback) && cachedVideo?.cid === context.video.cid);
   assert(
     cachedVideo?.bvid === context.video.bvid &&
       Math.abs((cachedVideo?.duration || 0) - context.video.duration) <= 2 &&
-      (!cached.transcript_sha256 || cached.transcript_sha256 === context.transcript_sha256),
+      tshaMatch,
     "CACHE",
     "本地共享标记与当前视频不匹配，请重新获取。",
   );
@@ -384,7 +392,7 @@ async function lookupSharedRecord(
       assert(
         matched.schemaVersion === 2 &&
           Array.isArray(matched.segments) &&
-          (context.transcript_sha256 || matched.tsha === null),
+          (context.transcript_sha256 || matched.tsha === null || Boolean(matched.cidFallback)),
         "SHARED_SCHEMA",
         "共享数据版本与当前视频不匹配。",
       );

@@ -103,6 +103,33 @@ export function validateV2Entry(entry: unknown): V2Entry {
   return e as unknown as V2Entry;
 }
 
+function isCidFallbackEligible(entry: V2Entry, videoCid: number): boolean {
+  if (entry.cid !== videoCid) {
+    return false;
+  }
+  if (entry.source === "official") {
+    return true;
+  }
+  return entry.source === "custom" && entry.s.length > 0;
+}
+
+function pickHighestPriority(list: V2Entry[], videoCid: number): V2Entry | null {
+  const bestIn = (candidates: V2Entry[]): V2Entry | null => {
+    let best: V2Entry | null = null;
+    for (const entry of candidates) {
+      // Strict ">" preserves server ordering (updated_at DESC, id DESC) on equal priority.
+      if (!best || entry.priority > best.priority) {
+        best = entry;
+      }
+    }
+    return best;
+  };
+  return (
+    bestIn(list.filter((entry) => entry.cid === videoCid)) ||
+    bestIn(list.filter((entry) => entry.cid === 0))
+  );
+}
+
 export function selectV2Match(
   entries: unknown[],
   video: { cid: number; duration: number },
@@ -118,13 +145,22 @@ export function selectV2Match(
   if (!eligible.length) {
     return null;
   }
-  const pickBest = (list: V2Entry[]) =>
-    list.find((entry) => entry.cid === video.cid) || list.find((entry) => entry.cid === 0) || null;
   const tsha = typeof rawTsha === "string" && HEX64_PATTERN.test(rawTsha) ? rawTsha : "";
+  const fallbackPool = eligible.filter(
+    (entry) => entry.tsha === null || isCidFallbackEligible(entry, video.cid),
+  );
   return (
-    pickBest(eligible.filter((entry) => entry.source === "bsb-live")) ||
-    (tsha ? pickBest(eligible.filter((entry) => entry.tsha === tsha)) : null) ||
-    pickBest(eligible.filter((entry) => entry.tsha === null))
+    pickHighestPriority(
+      eligible.filter((entry) => entry.source === "bsb-live"),
+      video.cid,
+    ) ||
+    (tsha
+      ? pickHighestPriority(
+          eligible.filter((entry) => entry.tsha === tsha),
+          video.cid,
+        )
+      : null) ||
+    pickHighestPriority(fallbackPool, video.cid)
   );
 }
 

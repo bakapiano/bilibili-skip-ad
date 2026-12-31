@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DeepSeekClient, SharedClient, deepseekRequest } from "../../extension/lib/providers.js";
+import { selectV2Match } from "../../extension/lib/providers-v2.js";
 import {
   DEFAULT_CDN_URL,
   DEFAULT_SHARED_URL,
@@ -293,6 +294,101 @@ test("v2 shared lookup prioritizes transcript match over BSBSB, uses CDN with or
       [DEFAULT_CDN_URL, DEFAULT_SHARED_URL],
     );
   }
+});
+
+test("v2 exact-cid fallback reuses ASR uploads for no-subtitle videos and guards against empty custom records", async () => {
+  const ctx = await context();
+  const otherTsha = "b".repeat(64);
+  const baseVideo = { cid: ctx.video.cid, duration: ctx.video.duration };
+  const makeEntry = (overrides) => ({
+    id: 1,
+    cid: ctx.video.cid,
+    duration: ctx.video.duration,
+    source: "official",
+    source_version: PROMPT_VERSION,
+    model: MODEL,
+    priority: 30,
+    tsha: otherTsha,
+    summary: "ok",
+    s: [[10, 20, "赞助商", "口播"]],
+    ...overrides,
+  });
+
+  // Anti-pollution: custom zero-ad (s: []) must NOT hit when transcript mismatches/missing.
+  assert.equal(
+    selectV2Match(
+      [makeEntry({ id: 2, source: "custom", model: "local", priority: 20, s: [] })],
+      baseVideo,
+      "",
+    ),
+    null,
+  );
+  // Falls back to bsbsb instead of empty custom.
+  assert.equal(
+    selectV2Match(
+      [
+        makeEntry({ id: 2, source: "custom", model: "local", priority: 20, s: [] }),
+        makeEntry({ id: 3, source: "bsbsb", model: "bsbsb", priority: 10, tsha: null }),
+      ],
+      baseVideo,
+      "",
+    )?.id,
+    3,
+  );
+  // Official zero-ad IS eligible for exact-cid fallback.
+  assert.equal(selectV2Match([makeEntry({ id: 4, s: [] })], baseVideo, "")?.id, 4);
+  // Priority ordering within fallback: official(30) > bsbsb_locked(25) > custom w/ ads(20) > bsbsb(10).
+  assert.equal(
+    selectV2Match(
+      [
+        makeEntry({ id: 10, source: "bsbsb", model: "bsbsb", priority: 10, tsha: null }),
+        makeEntry({ id: 11, source: "custom", model: "x", priority: 20 }),
+        makeEntry({ id: 12, source: "bsbsb", model: "bsbsb", priority: 25, tsha: null }),
+        makeEntry({ id: 13, source: "official", model: MODEL, priority: 30 }),
+      ],
+      baseVideo,
+      "",
+    )?.id,
+    13,
+  );
+  // Different cid or duration delta > 2s does not match; cid === 0 does not match tsha fallback.
+  assert.equal(selectV2Match([makeEntry({ id: 14, cid: ctx.video.cid + 1 })], baseVideo, ""), null);
+  assert.equal(selectV2Match([makeEntry({ id: 15, cid: 0 })], baseVideo, ""), null);
+  assert.equal(
+    selectV2Match([makeEntry({ id: 16, duration: ctx.video.duration + 3 })], baseVideo, ""),
+    null,
+  );
+
+  // SharedClient.lookup marks cidFallback=true for no-subtitle and mismatched-tsha hits.
+  let bucket = await v2Bucket(ctx, [
+    makeEntry({ id: 21, source: "custom", model: "local", priority: 20 }),
+  ]);
+  const shared = new SharedClient(
+    async () => json(bucket),
+    async () => true,
+  );
+  const readSettings = {
+    ...defaults,
+    sharedRead: true,
+    sharedBaseUrl: "https://cache.example.com",
+  };
+  const noSubHit = await shared.lookup({ ...ctx, cues: [], transcript_sha256: "" }, readSettings);
+  assert.equal(noSubHit.skipSetId, 21);
+  assert.equal(noSubHit.cidFallback, true);
+  assert.equal(noSubHit.tsha, otherTsha);
+
+  const mismatchedHit = await shared.lookup(ctx, readSettings);
+  assert.equal(mismatchedHit.skipSetId, 21);
+  assert.equal(mismatchedHit.cidFallback, true);
+
+  // Exact tsha match still wins over higher-priority mismatched-tsha entry and sets no cidFallback.
+  bucket = await v2Bucket(ctx, [
+    makeEntry({ id: 30, source: "official", priority: 30, tsha: otherTsha }),
+    makeEntry({ id: 31, source: "custom", model: "x", priority: 20, tsha: ctx.transcript_sha256 }),
+  ]);
+  const exactHit = await shared.lookup(ctx, readSettings);
+  assert.equal(exactHit.skipSetId, 31);
+  assert.equal(exactHit.cidFallback, undefined);
 });
 
 test("v2 candidate projection strips secrets, supports custom gateways and posts directly to origin", async () => {

@@ -5,6 +5,7 @@ import { llmGatewayScenario } from "./llm-gateway.mjs";
 import { localAsrScenario } from "./local-asr.mjs";
 import { longVideoAsrScenario } from "./long-video-asr.mjs";
 import { manualMarkScenario } from "./manual-mark.mjs";
+import { noSubtitleSharedScenario } from "./no-subtitle-shared.mjs";
 import { playbackUrlsScenario } from "./playback-urls.mjs";
 import { playerShortcutsScenario } from "./player-shortcuts.mjs";
 import { settingsPresetsScenario } from "./settings-presets.mjs";
@@ -33,6 +34,7 @@ export const PLAYER_SCENARIOS = Object.freeze([
   localAsrScenario,
   collectionStressScenario,
   bsbCommunityScenario,
+  noSubtitleSharedScenario,
 ]);
 
 export const ALL_SCENARIOS = Object.freeze([...LOCAL_SCENARIOS, ...PLAYER_SCENARIOS]);

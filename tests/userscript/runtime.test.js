@@ -8,7 +8,6 @@ import { ASR_VERSION } from "../../extension/lib/asr-config.js";
 import {
   DEFAULT_CDN_URL,
   DEFAULT_SHARED_URL,
-  MODEL,
   PROMPT_VERSION,
 } from "../../extension/lib/constants.js";
 import { TWO_TIER_PROMPT_VERSION } from "../../extension/lib/two-tier.js";
@@ -238,13 +237,13 @@ test("keyless userscript explicitly transcribes for shared cache with DeepSeek c
                 id: 505,
                 cid: ctx.video.cid,
                 duration: ctx.video.duration,
-                source: "official",
+                source: "custom",
                 source_version: PROMPT_VERSION,
-                model: MODEL,
-                priority: 30,
+                model: "custom-model",
+                priority: 20,
                 tsha: ctx.transcript_sha256,
-                summary: "ASR共享命中",
-                s: [[10, 20, "测试品牌", "赞助口播"]],
+                summary: "ASR无广告共享命中",
+                s: [],
               },
             ],
           },

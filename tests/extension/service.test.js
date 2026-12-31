@@ -4,7 +4,7 @@ import { AnalysisService } from "../../extension/lib/service.js";
 import { BilibiliClient } from "../../extension/lib/bilibili.js";
 import { SharedClient } from "../../extension/lib/providers.js";
 import { AppError, cacheKey } from "../../extension/lib/core.js";
-import { PROMPT_VERSION } from "../../extension/lib/constants.js";
+import { MODEL, PROMPT_VERSION } from "../../extension/lib/constants.js";
 import {
   context,
   labels,
@@ -540,6 +540,84 @@ test("BSBSB historical record hits with no subtitles, no API key and no ASR, and
   assert.equal(second.record.source, "local-cache");
   assert.equal(second.record.skipSetId, 888);
   assert.equal(lookups, 1);
+});
+
+test("exact-cid fallback reuses ASR shared records (with ads or official zero-ad) and bypasses on force analyze", async () => {
+  const otherTsha = "c".repeat(64);
+  for (const zeroAds of [false, true]) {
+    let lookups = 0;
+    let asrCalls = 0;
+    const feedbackCalls = [];
+    const f = await fixture({
+      settings: async () => ({
+        ...defaults,
+        sharedRead: true,
+        asrEnabled: true,
+      }),
+      bili: {
+        metadata: async () => ({ video }),
+        load: async () => {
+          throw new AppError("NO_SUBTITLE", "未获取到字幕");
+        },
+      },
+      asr: {
+        transcribe: async () => {
+          asrCalls++;
+          return { cues: (await context()).cues };
+        },
+      },
+      shared: {
+        lookup: async (ctx) => {
+          lookups++;
+          if (ctx.transcript_sha256 === "") {
+            return sharedMatch(ctx, {
+              skipSetId: zeroAds ? 902 : 901,
+              sharedSource: zeroAds ? "official" : "custom",
+              sourceVersion: PROMPT_VERSION,
+              model: zeroAds ? MODEL : "local-model",
+              priority: zeroAds ? 30 : 20,
+              tsha: otherTsha,
+              cidFallback: true,
+              ...(zeroAds ? { segments: [] } : {}),
+            });
+          }
+          return null;
+        },
+        feedback: async (skipSetId) => {
+          feedbackCalls.push(skipSetId);
+          return { schema_version: 2, status: "recorded", skip_set_id: skipSetId };
+        },
+      },
+    });
+    const first = await f.service.prepare(ref);
+    assert.equal(first.record.source, "shared");
+    assert.equal((await f.db.get("records", first.record.key)).cidFallback, true);
+    assert.equal(first.record.segments.length, zeroAds ? 0 : 1);
+    assert.ok(first.record.key.endsWith(":cid"));
+    assert.equal(asrCalls, 0);
+    assert.equal(f.count.model, 0);
+
+    // Reload hits local-cache under :cid without network lookup or ASR.
+    const second = await f.service.prepare(ref);
+    assert.equal(second.record.source, "local-cache");
+    assert.equal(second.record.segments.length, zeroAds ? 0 : 1);
+    assert.equal(lookups, 1);
+    assert.equal(asrCalls, 0);
+
+    if (!zeroAds) {
+      await f.service.updateSegments(ref, {
+        key: second.record.key,
+        action: "dismiss",
+        index: 0,
+      });
+      assert.deepEqual(feedbackCalls, [901]);
+    }
+
+    // Force re-analyze bypasses cid fallback and runs ASR + model.
+    await f.service.analyze(ref, { force: true });
+    assert.equal(asrCalls, 1);
+    assert.equal(f.count.model, 1);
+  }
 });
 
 test("dismissing a shared segment fires best-effort POST /v2/feedback once without breaking local dismiss", async () => {
