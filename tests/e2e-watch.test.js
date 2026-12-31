@@ -757,6 +757,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
     "local-asr",
     "collection-stress",
     "bsb-community",
+    "no-subtitle-shared",
   ]);
   assert.deepEqual(
     selectScenarios({ suite: "local", target: "chrome" }).map((s) => s.id),
@@ -773,6 +774,7 @@ test("parseArgs parses --suite and --only and selectScenarios filters modular E2
       "local-asr",
       "collection-stress",
       "bsb-community",
+      "no-subtitle-shared",
     ],
   );
   assert.deepEqual(

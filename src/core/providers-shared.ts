@@ -172,6 +172,10 @@ export class SharedClient {
     if (!matched) {
       return null;
     }
+    const cidFallback =
+      matched.tsha !== null &&
+      matched.tsha !== context.transcript_sha256 &&
+      matched.cid === video.cid;
     const segments = parseV2Segments(matched.s, video.duration, matched.duration);
     return {
       schemaVersion: 2,
@@ -181,6 +185,7 @@ export class SharedClient {
       model: matched.model,
       priority: matched.priority,
       tsha: matched.tsha,
+      ...(cidFallback ? { cidFallback: true } : {}),
       summary: matched.summary,
       segments,
     };
